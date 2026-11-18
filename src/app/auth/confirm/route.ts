@@ -13,7 +13,9 @@ export async function GET(request: NextRequest) {
   const code = searchParams.get("code");
   const nextParam = searchParams.get("next") ?? "/dashboard";
   const next =
-    nextParam.startsWith("/") && !nextParam.startsWith("//") ? nextParam : "/dashboard";
+    nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.startsWith("/\\")
+      ? nextParam
+      : "/dashboard";
 
   const supabase = await createClient();
 

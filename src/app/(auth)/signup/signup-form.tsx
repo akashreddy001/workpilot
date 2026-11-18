@@ -1,11 +1,13 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
 import { signup } from "../actions";
 import { Field, FormAlert, SubmitButton } from "../ui";
 
 export function SignupForm() {
+  const next = useSearchParams().get("next") ?? "/dashboard";
   const [state, action, pending] = useActionState(signup, undefined);
 
   if (state?.message) {
@@ -14,6 +16,7 @@ export function SignupForm() {
 
   return (
     <form action={action} className="space-y-4" noValidate>
+      <input type="hidden" name="next" value={next} />
       {state?.error && <FormAlert tone="error">{state.error}</FormAlert>}
       <Field
         label="Full name"

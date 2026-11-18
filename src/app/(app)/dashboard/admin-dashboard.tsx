@@ -1,11 +1,13 @@
 import {
   AlertTriangle,
+  ChevronRight,
   CircleCheck,
   FolderKanban,
   ListChecks,
   MailPlus,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 
 import {
   ItemList,
@@ -152,17 +154,20 @@ export async function AdminDashboard({
             </ItemList>
           </Panel>
 
-          <Card className="flex items-center gap-4 p-5">
-            <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-soft-fg">
-              <MailPlus className="size-5" aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-semibold text-fg">
-                {invites} pending {invites === 1 ? "invitation" : "invitations"}
-              </p>
-              <p className="text-sm text-muted">People invited who haven&apos;t joined yet.</p>
-            </div>
-          </Card>
+          <Link href="/people/invites" className="group block rounded-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--ring)]">
+            <Card className="flex items-center gap-4 p-5 transition-colors group-hover:border-line-strong">
+              <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent-soft text-accent-soft-fg">
+                <MailPlus className="size-5" aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-fg">
+                  {invites} pending {invites === 1 ? "invitation" : "invitations"}
+                </p>
+                <p className="text-sm text-muted">{invites ? "People invited who haven’t joined yet." : "Invite your team to WorkPilot."}</p>
+              </div>
+              <ChevronRight className="size-4 shrink-0 text-subtle group-hover:text-fg" aria-hidden />
+            </Card>
+          </Link>
         </div>
       </div>
     </div>

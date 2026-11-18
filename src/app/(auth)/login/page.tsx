@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import { AuthCard } from "../ui";
+import { SwitchAuthLink } from "../switch-link";
 import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in · WorkPilot" };
@@ -15,9 +15,9 @@ export default function LoginPage() {
       footer={
         <>
           New to WorkPilot?{" "}
-          <Link href="/signup" className="font-medium text-zinc-900 underline dark:text-zinc-50">
-            Create an account
-          </Link>
+          <Suspense fallback={<span>Create an account</span>}>
+            <SwitchAuthLink href="/signup">Create an account</SwitchAuthLink>
+          </Suspense>
         </>
       }
     >

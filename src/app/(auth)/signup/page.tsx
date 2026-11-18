@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Suspense } from "react";
 
 import { AuthCard } from "../ui";
+import { SwitchAuthLink } from "../switch-link";
 import { SignupForm } from "./signup-form";
 
 export const metadata: Metadata = { title: "Create account · WorkPilot" };
@@ -14,13 +15,16 @@ export default function SignupPage() {
       footer={
         <>
           Already have an account?{" "}
-          <Link href="/login" className="font-medium text-zinc-900 underline dark:text-zinc-50">
-            Sign in
-          </Link>
+          <Suspense fallback={<span>Sign in</span>}>
+            <SwitchAuthLink href="/login">Sign in</SwitchAuthLink>
+          </Suspense>
         </>
       }
     >
-      <SignupForm />
+      {/* useSearchParams reads the URL at request time, so it needs a boundary. */}
+      <Suspense fallback={<div className="h-72" />}>
+        <SignupForm />
+      </Suspense>
     </AuthCard>
   );
 }

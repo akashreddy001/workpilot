@@ -37,6 +37,9 @@ export default function OnboardingPage() {
             A workspace holds your team’s projects and tasks. You’ll be its
             owner and can invite admins and employees later.
           </p>
+          <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+            Joining an existing team instead? Open the invitation link you were sent.
+          </p>
           <div className="mt-6">
             <Suspense fallback={<div className="h-52" />}>
               <OnboardingGate />

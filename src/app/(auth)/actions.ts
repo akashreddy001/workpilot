@@ -74,13 +74,16 @@ export async function signup(
     process.env.NEXT_PUBLIC_SITE_URL ??
     "http://localhost:3000";
 
+  // Where to land after confirming (e.g. back to an invitation).
+  const next = safeNext(formData.get("next"));
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
     options: {
       data: { name },
-      emailRedirectTo: `${origin}/auth/confirm?next=/dashboard`,
+      emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(next)}`,
     },
   });
 
@@ -114,7 +117,7 @@ export async function signup(
   }
 
   // Email confirmation off: Supabase returns a session right away.
-  if (data.session) redirect("/dashboard");
+  if (data.session) redirect(next);
 
   return {
     message: `We sent a confirmation link to ${email}. Open it to finish signing up.`,

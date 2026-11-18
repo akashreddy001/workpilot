@@ -1,4 +1,4 @@
-import { Building2, ChevronLeft, ChevronRight, SearchX, Users } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, MailPlus, SearchX, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,7 +7,7 @@ import { ROLE_LABEL } from "@/components/app/nav";
 import { ButtonLink } from "@/components/ui/button";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canManageDepartments, isAdmin } from "@/lib/auth/permissions";
+import { canInviteMembers, canManageDepartments, isAdmin } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { cn } from "@/lib/cn";
 import { PAGE_SIZE, listDepartments, listMembers, type MemberRow } from "@/lib/people/queries";
@@ -55,10 +55,18 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
         title="People"
         description={`Everyone in ${workspace.name}.`}
         actions={
-          <ButtonLink href="/people/departments" variant="secondary">
-            <Building2 aria-hidden />
-            {canManageDepartments(actor) ? "Manage departments" : "Departments"}
-          </ButtonLink>
+          <>
+            <ButtonLink href="/people/departments" variant="secondary">
+              <Building2 aria-hidden />
+              {canManageDepartments(actor) ? "Manage departments" : "Departments"}
+            </ButtonLink>
+            {canInviteMembers(actor) && (
+              <ButtonLink href="/people/invites">
+                <MailPlus aria-hidden />
+                Invite people
+              </ButtonLink>
+            )}
+          </>
         }
       />
 

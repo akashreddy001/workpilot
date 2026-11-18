@@ -1,0 +1,129 @@
+"use server";
+
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+
+import { createClient } from "@/lib/supabase/server";
+
+export type AuthFormState =
+  | {
+      error?: string;
+      fieldErrors?: Partial<Record<"name" | "email" | "password", string>>;
+      message?: string;
+      email?: string;
+      name?: string;
+    }
+  | undefined;
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Only allow same-site relative paths, so `next` can't redirect off-site.
+function safeNext(value: FormDataEntryValue | null): string {
+  const next = typeof value === "string" ? value : "";
+  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\")
+    ? next
+    : "/dashboard";
+}
+
+export async function login(
+  _prev: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+
+  const fieldErrors: NonNullable<AuthFormState>["fieldErrors"] = {};
+  if (!EMAIL_RE.test(email)) fieldErrors.email = "Enter a valid email address.";
+  if (!password) fieldErrors.password = "Enter your password.";
+  if (Object.keys(fieldErrors).length) return { fieldErrors, email };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+
+  if (error) {
+    if (error.code === "email_not_confirmed") {
+      return {
+        error: "Confirm your email first. Check your inbox for the link.",
+        email,
+      };
+    }
+    // Same message for unknown email and wrong password.
+    return { error: "Incorrect email or password.", email };
+  }
+
+  redirect(safeNext(formData.get("next")));
+}
+
+export async function signup(
+  _prev: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const name = String(formData.get("name") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim();
+  const password = String(formData.get("password") ?? "");
+
+  const fieldErrors: NonNullable<AuthFormState>["fieldErrors"] = {};
+  if (name.length < 2) fieldErrors.name = "Enter your name.";
+  if (!EMAIL_RE.test(email)) fieldErrors.email = "Enter a valid email address.";
+  if (password.length < 8)
+    fieldErrors.password = "Use at least 8 characters.";
+  if (Object.keys(fieldErrors).length) return { fieldErrors, email, name };
+
+  const origin =
+    (await headers()).get("origin") ??
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    "http://localhost:3000";
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { name },
+      emailRedirectTo: `${origin}/auth/confirm?next=/dashboard`,
+    },
+  });
+
+  if (error) {
+    if (error.code === "weak_password") {
+      return { fieldErrors: { password: error.message }, email, name };
+    }
+    if (error.code === "email_address_invalid") {
+      return {
+        fieldErrors: { email: "This email address can’t be used. Try another one." },
+        email,
+        name,
+      };
+    }
+    if (error.code === "email_address_not_authorized") {
+      // Supabase's built-in email service only sends to project team members.
+      return {
+        error: "We can’t send a confirmation email to this address yet. Contact your WorkPilot admin.",
+        email,
+        name,
+      };
+    }
+    if (error.code === "over_email_send_rate_limit") {
+      return {
+        error: "Too many sign-up emails were sent. Try again in a few minutes.",
+        email,
+        name,
+      };
+    }
+    return { error: "Could not create the account. Try again.", email, name };
+  }
+
+  // Email confirmation off: Supabase returns a session right away.
+  if (data.session) redirect("/dashboard");
+
+  return {
+    message: `We sent a confirmation link to ${email}. Open it to finish signing up.`,
+    email,
+  };
+}
+
+export async function signOut() {
+  const supabase = await createClient();
+  await supabase.auth.signOut();
+  redirect("/login");
+}

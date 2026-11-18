@@ -1,0 +1,248 @@
+import { relations } from "drizzle-orm";
+import {
+  date,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+  varchar,
+} from "drizzle-orm/pg-core";
+
+// ---------- Enums ----------
+
+export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
+
+export const projectStatus = pgEnum("project_status", [
+  "active",
+  "on_hold",
+  "completed",
+  "archived",
+]);
+
+export const taskStatus = pgEnum("task_status", [
+  "todo",
+  "in_progress",
+  "in_review",
+  "done",
+  "cancelled",
+]);
+
+export const taskPriority = pgEnum("task_priority", [
+  "low",
+  "medium",
+  "high",
+  "urgent",
+]);
+
+// ---------- Shared columns ----------
+
+const timestamps = {
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull()
+    .$onUpdate(() => new Date()),
+};
+
+// ---------- Tables ----------
+// Every table enables row-level security with no policies. That blocks
+// Supabase's public REST/GraphQL API (anon and authenticated roles), while the
+// app's server-side connection (postgres role) bypasses RLS and works normally.
+
+// App-level user profile. `id` is the Supabase Auth user id: migration
+// 0001_auth_link adds a foreign key to auth.users(id) and a trigger that
+// creates this row when someone signs up.
+export const users = pgTable("users", {
+  id: uuid("id").primaryKey(),
+  email: varchar("email", { length: 320 }).notNull().unique(),
+  name: text("name"),
+  avatarUrl: text("avatar_url"),
+  ...timestamps,
+}).enableRLS();
+
+// A workspace is a team or company. Every project belongs to one.
+export const workspaces = pgTable("workspaces", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  slug: varchar("slug", { length: 64 }).notNull().unique(),
+  ...timestamps,
+}).enableRLS();
+
+export const workspaceMembers = pgTable(
+  "workspace_members",
+  {
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: memberRole("role").notNull().default("member"),
+    joinedAt: timestamp("joined_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.workspaceId, t.userId] }),
+    index("workspace_members_user_idx").on(t.userId),
+  ],
+).enableRLS();
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // Short code used in task keys, e.g. "WEB" -> WEB-12.
+    key: varchar("key", { length: 10 }).notNull(),
+    name: text("name").notNull(),
+    description: text("description"),
+    status: projectStatus("status").notNull().default("active"),
+    ownerId: uuid("owner_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    startDate: date("start_date"),
+    dueDate: date("due_date"),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("projects_workspace_key_idx").on(t.workspaceId, t.key),
+    index("projects_workspace_idx").on(t.workspaceId),
+  ],
+).enableRLS();
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    // Per-project sequence number, shown as `${project.key}-${number}`.
+    number: integer("number").notNull(),
+    title: text("title").notNull(),
+    description: text("description"),
+    status: taskStatus("status").notNull().default("todo"),
+    priority: taskPriority("priority").notNull().default("medium"),
+    assigneeId: uuid("assignee_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    reporterId: uuid("reporter_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    dueDate: date("due_date"),
+    // Ordering within a status column (board view).
+    position: integer("position").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("tasks_project_number_idx").on(t.projectId, t.number),
+    index("tasks_project_status_idx").on(t.projectId, t.status),
+    index("tasks_assignee_idx").on(t.assigneeId),
+    index("tasks_due_date_idx").on(t.dueDate),
+  ],
+).enableRLS();
+
+export const taskComments = pgTable(
+  "task_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    authorId: uuid("author_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    body: text("body").notNull(),
+    ...timestamps,
+  },
+  (t) => [index("task_comments_task_idx").on(t.taskId)],
+).enableRLS();
+
+// ---------- Relations (for db.query.* with `with:`) ----------
+
+export const usersRelations = relations(users, ({ many }) => ({
+  memberships: many(workspaceMembers),
+  ownedProjects: many(projects),
+  assignedTasks: many(tasks, { relationName: "assignee" }),
+  reportedTasks: many(tasks, { relationName: "reporter" }),
+  comments: many(taskComments),
+}));
+
+export const workspacesRelations = relations(workspaces, ({ many }) => ({
+  members: many(workspaceMembers),
+  projects: many(projects),
+}));
+
+export const workspaceMembersRelations = relations(
+  workspaceMembers,
+  ({ one }) => ({
+    workspace: one(workspaces, {
+      fields: [workspaceMembers.workspaceId],
+      references: [workspaces.id],
+    }),
+    user: one(users, {
+      fields: [workspaceMembers.userId],
+      references: [users.id],
+    }),
+  }),
+);
+
+export const projectsRelations = relations(projects, ({ one, many }) => ({
+  workspace: one(workspaces, {
+    fields: [projects.workspaceId],
+    references: [workspaces.id],
+  }),
+  owner: one(users, { fields: [projects.ownerId], references: [users.id] }),
+  tasks: many(tasks),
+}));
+
+export const tasksRelations = relations(tasks, ({ one, many }) => ({
+  project: one(projects, {
+    fields: [tasks.projectId],
+    references: [projects.id],
+  }),
+  assignee: one(users, {
+    fields: [tasks.assigneeId],
+    references: [users.id],
+    relationName: "assignee",
+  }),
+  reporter: one(users, {
+    fields: [tasks.reporterId],
+    references: [users.id],
+    relationName: "reporter",
+  }),
+  comments: many(taskComments),
+}));
+
+export const taskCommentsRelations = relations(taskComments, ({ one }) => ({
+  task: one(tasks, { fields: [taskComments.taskId], references: [tasks.id] }),
+  author: one(users, {
+    fields: [taskComments.authorId],
+    references: [users.id],
+  }),
+}));
+
+// ---------- Inferred types ----------
+
+export type User = typeof users.$inferSelect;
+export type NewUser = typeof users.$inferInsert;
+export type Workspace = typeof workspaces.$inferSelect;
+export type NewWorkspace = typeof workspaces.$inferInsert;
+export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
+export type Project = typeof projects.$inferSelect;
+export type NewProject = typeof projects.$inferInsert;
+export type Task = typeof tasks.$inferSelect;
+export type NewTask = typeof tasks.$inferInsert;
+export type TaskComment = typeof taskComments.$inferSelect;
+export type NewTaskComment = typeof taskComments.$inferInsert;

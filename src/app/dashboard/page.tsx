@@ -1,28 +1,53 @@
 import { eq } from "drizzle-orm";
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { signOut } from "@/app/(auth)/actions";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { requireUser } from "@/lib/auth/dal";
-import { getUserWorkspaces } from "@/lib/workspaces";
+import {
+  canCreateProject,
+  canDeleteProject,
+  canDeleteTask,
+  canDeleteWorkspace,
+  canInviteMembers,
+  canUpdateWorkspace,
+  type Actor,
+} from "@/lib/auth/permissions";
+import { requireActiveWorkspace } from "@/lib/auth/workspace";
 
 export const metadata: Metadata = { title: "Dashboard · WorkPilot" };
 
 const ROLE_LABEL = { owner: "Owner", admin: "Admin", member: "Employee" } as const;
 
-async function DashboardContent() {
-  const sessionUser = await requireUser();
-  const [profile, memberships] = await Promise.all([
-    db.query.users.findFirst({ where: eq(users.id, sessionUser.id) }),
-    getUserWorkspaces(sessionUser.id),
-  ]);
+function accessList(actor: Actor) {
+  return [
+    { label: "View projects, tasks and comments", allowed: true },
+    { label: "Create tasks and comment", allowed: true },
+    {
+      label:
+        actor.role === "member"
+          ? "Edit tasks assigned to or reported by you"
+          : "Edit any task",
+      allowed: true,
+    },
+    { label: "Create and edit projects", allowed: canCreateProject(actor) },
+    {
+      label: "Delete projects and tasks",
+      allowed: canDeleteProject(actor) && canDeleteTask(actor),
+    },
+    { label: "Invite and manage members", allowed: canInviteMembers(actor) },
+    { label: "Edit workspace settings", allowed: canUpdateWorkspace(actor) },
+    { label: "Delete the workspace", allowed: canDeleteWorkspace(actor) },
+  ];
+}
 
-  // Everyone needs a workspace before anything else works.
-  if (memberships.length === 0) redirect("/onboarding");
-  const workspace = memberships[0];
+async function DashboardContent() {
+  // Redirects to /onboarding when the user has no workspace yet.
+  const { user: sessionUser, actor, workspace } = await requireActiveWorkspace();
+  const profile = await db.query.users.findFirst({
+    where: eq(users.id, sessionUser.id),
+  });
 
   const displayName = profile?.name ?? profile?.email ?? sessionUser.email;
 
@@ -31,7 +56,7 @@ async function DashboardContent() {
       <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">
         {workspace.name}{" "}
         <span className="ml-1 rounded-full bg-zinc-200 px-2 py-0.5 text-xs text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-          {ROLE_LABEL[workspace.role]}
+          {ROLE_LABEL[actor.role]}
         </span>
       </p>
       <h1 className="mt-2 text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
@@ -46,6 +71,45 @@ async function DashboardContent() {
           auth-link migration has been applied.
         </p>
       )}
+      <section
+        aria-labelledby="access-heading"
+        className="mt-8 max-w-md rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+      >
+        <h2
+          id="access-heading"
+          className="text-sm font-semibold text-zinc-900 dark:text-zinc-50"
+        >
+          Your access as {ROLE_LABEL[actor.role].toLowerCase()}
+        </h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {accessList(actor).map((item) => (
+            <li key={item.label} className="flex items-start gap-2">
+              <span
+                aria-hidden
+                className={
+                  item.allowed
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : "text-zinc-400 dark:text-zinc-600"
+                }
+              >
+                {item.allowed ? "✓" : "—"}
+              </span>
+              <span
+                className={
+                  item.allowed
+                    ? "text-zinc-800 dark:text-zinc-200"
+                    : "text-zinc-400 line-through dark:text-zinc-600"
+                }
+              >
+                <span className="sr-only">
+                  {item.allowed ? "Allowed: " : "Not allowed: "}
+                </span>
+                {item.label}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </>
   );
 }

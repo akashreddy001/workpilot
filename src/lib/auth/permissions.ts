@@ -1,13 +1,16 @@
 // WorkPilot permission rules. Pure functions with no framework or database
-// imports, so they can be unit tested and shared by pages, Server Actions and
-// (later) mirrored in RLS policies.
+// imports, so they can be unit tested and shared by pages and Server Actions.
+// They must match docs/roles-and-permissions.md and the RLS policies in
+// drizzle/0003_authz_rls.sql (checked by `npm run db:test-rls`).
 //
-// Roles (workspace_members.role):
-//   owner  - full control, including deleting the workspace
-//   admin  - manages members, projects, tasks and comments
-//   member - "employee": works on tasks and comments within the workspace
+// Workspace roles (workspace_members.role), highest first:
+//   owner   - full control, including deleting the workspace
+//   admin   - manages members, workspace settings, projects, tasks, comments
+//   manager - creates and edits projects, edits and assigns any task
+//   member  - "employee": works on their tasks and comments
+// Super Admin is a platform role (platform_admins), not handled here.
 
-export type Role = "owner" | "admin" | "member";
+export type Role = "owner" | "admin" | "manager" | "member";
 
 export type Actor = {
   userId: string;
@@ -17,12 +20,13 @@ export type Actor = {
 // A rule that only depends on the actor's role.
 type Check = (actor: Actor) => boolean;
 
-const RANK: Record<Role, number> = { member: 1, admin: 2, owner: 3 };
+const RANK: Record<Role, number> = { member: 1, manager: 2, admin: 3, owner: 4 };
 
 export function hasRole(actor: Actor, minimum: Role): boolean {
   return RANK[actor.role] >= RANK[minimum];
 }
 
+export const isManager = (actor: Actor) => hasRole(actor, "manager");
 export const isAdmin = (actor: Actor) => hasRole(actor, "admin");
 export const isOwner = (actor: Actor) => actor.role === "owner";
 
@@ -38,8 +42,9 @@ export const canViewMembers: Check = () => true;
 export const canInviteMembers = isAdmin;
 
 /**
- * Change someone's role. Admins manage employees and other admins; only the
- * owner can grant or take away ownership, or change another owner.
+ * Change someone's role. Admins manage employees, managers and other admins;
+ * managers and employees can't change roles. Only the owner can grant or take
+ * away ownership, or change another owner.
  * Nobody changes their own role here (prevents locking yourself out).
  */
 export function canChangeMemberRole(
@@ -71,8 +76,8 @@ export function canRemoveMember(
 // ---------- Projects ----------
 
 export const canViewProjects: Check = () => true;
-export const canCreateProject = isAdmin;
-export const canUpdateProject = isAdmin;
+export const canCreateProject = isManager;
+export const canUpdateProject = isManager;
 export const canDeleteProject = isAdmin;
 
 // ---------- Tasks ----------
@@ -85,19 +90,19 @@ export type TaskRef = {
 export const canViewTasks: Check = () => true;
 export const canCreateTask: Check = () => true;
 
-/** Employees can update tasks assigned to them or that they reported. */
+/** Managers+ update any task; employees only tasks assigned to or reported by them. */
 export function canUpdateTask(actor: Actor, task: TaskRef): boolean {
-  if (isAdmin(actor)) return true;
+  if (isManager(actor)) return true;
   return task.assigneeId === actor.userId || task.reporterId === actor.userId;
 }
 
-/** Reassigning work is an admin decision; employees can only take unassigned tasks. */
+/** Managers+ assign freely; employees can only take an unassigned task for themselves. */
 export function canAssignTask(
   actor: Actor,
   task: TaskRef,
   newAssigneeId: string | null,
 ): boolean {
-  if (isAdmin(actor)) return true;
+  if (isManager(actor)) return true;
   return task.assigneeId === null && newAssigneeId === actor.userId;
 }
 

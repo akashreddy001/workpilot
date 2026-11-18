@@ -1,0 +1,83 @@
+# WorkPilot roles and permissions
+
+This is the single source of truth for who can do what. The app rules in
+`src/lib/auth/permissions.ts`, the database policies in the `0003_authz_rls`
+migration and the RLS test script (`npm run db:test-rls`) must all match it.
+
+## Two kinds of role
+
+| Kind | Roles | Where it lives | Who grants it |
+|---|---|---|---|
+| **Workspace role** | Owner, Admin, Manager, Employee | `workspace_members.role` (one per workspace) | Owners and admins of that workspace |
+| **Platform role** | Super Admin | `platform_admins` table | Only the database owner, by running SQL |
+
+A person can have both. A Super Admin who is also an employee in a workspace
+is just an employee *inside* that workspace. Their platform powers only work
+through the audited admin screens, never through normal workspace pages.
+
+## Workspace roles
+
+Ranked: **Owner > Admin > Manager > Employee**. In the database, Employee is
+stored as `member`.
+
+| Action | Owner | Admin | Manager | Employee |
+|---|:-:|:-:|:-:|:-:|
+| See the workspace, its members, projects, tasks, comments | ✓ | ✓ | ✓ | ✓ |
+| Rename workspace / change its URL | ✓ | ✓ | – | – |
+| Delete the workspace | ✓ | – | – | – |
+| Add members, change roles up to Admin, suspend or remove members | ✓ | ✓ | – | – |
+| Grant, change or remove the Owner role | ✓ | – | – | – |
+| Change **their own** role | – | – | – | – |
+| Leave the workspace | only if another owner remains | ✓ | ✓ | ✓ |
+| Create and edit projects | ✓ | ✓ | ✓ | – |
+| Delete projects | ✓ | ✓ | – | – |
+| Create tasks (as reporter) | ✓ | ✓ | ✓ | ✓ |
+| Edit tasks | any | any | any | assigned to or reported by them |
+| Assign or reassign tasks | any | any | any | take an unassigned task for themselves |
+| Delete tasks | ✓ | ✓ | – | – |
+| Comment / edit own comments | ✓ | ✓ | ✓ | ✓ |
+| Delete other people's comments | ✓ | ✓ | – | – |
+
+Always true:
+
+- A workspace always has at least one active owner (enforced by a database
+  trigger, even for the server).
+- Suspended members, members of suspended workspaces and suspended users
+  have no access at all.
+- Nobody can move a project, task or membership into another workspace.
+
+## Super Admin (platform operator)
+
+The people who run WorkPilot. Not a customer-facing role.
+
+| Can | Cannot |
+|---|---|
+| View any workspace (read-only), for support | Edit projects, tasks or comments in customers' workspaces |
+| Recover ownership: make a member the owner when the owner is gone or locked out | Grant Super Admin to anyone (only SQL as the database owner can) |
+| Suspend or unsuspend a workspace | Use the Supabase API to bypass RLS (there is no bypass) |
+| Suspend or unsuspend a user account | Edit or delete audit log entries |
+
+How it's enforced:
+
+- Super Admin powers run only on the server, behind `requireSuperAdmin()`,
+  which checks `platform_admins`.
+- Every Super Admin action, including viewing a workspace, writes a row to
+  `admin_audit_log` in the same transaction. The log is append-only: no
+  update, delete or truncate, even by the server.
+- `platform_admins` and `admin_audit_log` have no API grants and no policies:
+  only the database owner can read or write them.
+
+### Granting and removing Super Admin
+
+Run in the Supabase SQL editor (as the project owner):
+
+```sql
+-- grant (the user must have signed up first)
+insert into public.platform_admins (user_id, granted_by, note)
+select id, 'your name via SQL editor', 'reason'
+from public.users where email = 'person@example.com';
+
+-- remove
+delete from public.platform_admins
+where user_id = (select id from public.users where email = 'person@example.com');
+```

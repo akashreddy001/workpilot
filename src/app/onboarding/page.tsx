@@ -3,16 +3,21 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { requireUser } from "@/lib/auth/dal";
-import { getUserWorkspaces } from "@/lib/workspaces";
+import { getUserWorkspaces, isUserSuspended } from "@/lib/workspaces";
 
 import { OnboardingForm } from "./onboarding-form";
 
 export const metadata: Metadata = { title: "Create your workspace · WorkPilot" };
 
-// Users who already belong to a workspace skip onboarding.
+// Users who already belong to a workspace (even a suspended one) skip
+// onboarding; suspended accounts can't create workspaces.
 async function OnboardingGate() {
   const user = await requireUser();
-  const memberships = await getUserWorkspaces(user.id);
+  const [suspended, memberships] = await Promise.all([
+    isUserSuspended(user.id),
+    getUserWorkspaces(user.id),
+  ]);
+  if (suspended) redirect("/suspended");
   if (memberships.length > 0) redirect("/dashboard");
   return <OnboardingForm />;
 }

@@ -11,6 +11,7 @@ import {
   canDeleteTask,
   canDeleteWorkspace,
   canInviteMembers,
+  canUpdateTask,
   canUpdateWorkspace,
   type Actor,
 } from "@/lib/auth/permissions";
@@ -18,17 +19,21 @@ import { requireActiveWorkspace } from "@/lib/auth/workspace";
 
 export const metadata: Metadata = { title: "Dashboard · WorkPilot" };
 
-const ROLE_LABEL = { owner: "Owner", admin: "Admin", member: "Employee" } as const;
+const ROLE_LABEL = {
+  owner: "Owner",
+  admin: "Admin",
+  manager: "Manager",
+  member: "Employee",
+} as const;
 
 function accessList(actor: Actor) {
   return [
     { label: "View projects, tasks and comments", allowed: true },
     { label: "Create tasks and comment", allowed: true },
     {
-      label:
-        actor.role === "member"
-          ? "Edit tasks assigned to or reported by you"
-          : "Edit any task",
+      label: canUpdateTask(actor, { assigneeId: null, reporterId: null })
+        ? "Edit and assign any task"
+        : "Edit tasks assigned to or reported by you",
       allowed: true,
     },
     { label: "Create and edit projects", allowed: canCreateProject(actor) },

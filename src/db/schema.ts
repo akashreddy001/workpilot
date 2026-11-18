@@ -1,8 +1,10 @@
 import { relations } from "drizzle-orm";
 import {
+  bigint,
   date,
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   primaryKey,
@@ -15,7 +17,17 @@ import {
 
 // ---------- Enums ----------
 
-export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
+// Workspace roles, highest first. "member" is shown as "Employee" in the app.
+// See docs/roles-and-permissions.md. Super Admin is NOT here: it's a platform
+// role stored in platform_admins.
+export const memberRole = pgEnum("member_role", [
+  "owner",
+  "admin",
+  "manager",
+  "member",
+]);
+
+export const memberStatus = pgEnum("member_status", ["active", "suspended"]);
 
 export const projectStatus = pgEnum("project_status", [
   "active",
@@ -64,6 +76,9 @@ export const users = pgTable("users", {
   email: varchar("email", { length: 320 }).notNull().unique(),
   name: text("name"),
   avatarUrl: text("avatar_url"),
+  // Platform-wide suspension, set only by Super Admins (server-side).
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspendedReason: text("suspended_reason"),
   ...timestamps,
 }).enableRLS();
 
@@ -72,6 +87,9 @@ export const workspaces = pgTable("workspaces", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull(),
   slug: varchar("slug", { length: 64 }).notNull().unique(),
+  // Platform-wide suspension, set only by Super Admins (server-side).
+  suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+  suspendedReason: text("suspended_reason"),
   ...timestamps,
 }).enableRLS();
 
@@ -85,6 +103,7 @@ export const workspaceMembers = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     role: memberRole("role").notNull().default("member"),
+    status: memberStatus("status").notNull().default("active"),
     joinedAt: timestamp("joined_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -167,6 +186,44 @@ export const taskComments = pgTable(
     ...timestamps,
   },
   (t) => [index("task_comments_task_idx").on(t.taskId)],
+).enableRLS();
+
+// ---------- Platform (Super Admin) ----------
+// No API grants and no policies (see migration 0003): only the database owner
+// can read or write these. Super Admin is granted only via SQL.
+
+export const platformAdmins = pgTable("platform_admins", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  grantedAt: timestamp("granted_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  grantedBy: text("granted_by").notNull(),
+  note: text("note"),
+}).enableRLS();
+
+// Append-only (trigger in 0003). No foreign keys, so entries outlive the
+// workspaces and users they mention.
+export const adminAuditLog = pgTable(
+  "admin_audit_log",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    actorId: uuid("actor_id").notNull(),
+    actorEmail: text("actor_email").notNull(),
+    action: text("action").notNull(),
+    workspaceId: uuid("workspace_id"),
+    targetUserId: uuid("target_user_id"),
+    reason: text("reason"),
+    details: jsonb("details").notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("admin_audit_log_workspace_idx").on(t.workspaceId, t.createdAt.desc()),
+    index("admin_audit_log_actor_idx").on(t.actorId, t.createdAt.desc()),
+  ],
 ).enableRLS();
 
 // ---------- Relations (for db.query.* with `with:`) ----------

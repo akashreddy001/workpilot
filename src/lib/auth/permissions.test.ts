@@ -169,6 +169,49 @@ describe("comments", () => {
   });
 });
 
+describe("manager", () => {
+  const manager: Actor = { userId: "mgr-1", role: "manager" };
+  const someoneElses = { assigneeId: "emp-2", reporterId: "admin-1" };
+
+  it("ranks between admin and employee", () => {
+    expect(hasRole(manager, "manager")).toBe(true);
+    expect(hasRole(manager, "member")).toBe(true);
+    expect(hasRole(manager, "admin")).toBe(false);
+    expect(hasRole(employee, "manager")).toBe(false);
+  });
+
+  it("creates and edits projects but can't delete them", () => {
+    expect(canCreateProject(manager)).toBe(true);
+    expect(canUpdateProject(manager)).toBe(true);
+    expect(canDeleteProject(manager)).toBe(false);
+  });
+
+  it("edits and assigns any task but can't delete tasks", () => {
+    expect(canUpdateTask(manager, someoneElses)).toBe(true);
+    expect(canAssignTask(manager, someoneElses, "emp-1")).toBe(true);
+    expect(canDeleteTask(manager, someoneElses)).toBe(false);
+  });
+
+  it("can't touch workspace settings, members or roles", () => {
+    expect(canUpdateWorkspace(manager)).toBe(false);
+    expect(canDeleteWorkspace(manager)).toBe(false);
+    expect(canInviteMembers(manager)).toBe(false);
+    expect(canChangeMemberRole(manager, otherEmployee, "manager")).toBe(false);
+    expect(canChangeMemberRole(manager, manager, "admin")).toBe(false);
+    expect(canRemoveMember(manager, otherEmployee)).toBe(false);
+  });
+
+  it("moderates only their own comments", () => {
+    expect(canDeleteComment(manager, { authorId: "emp-2" })).toBe(false);
+    expect(canDeleteComment(manager, { authorId: "mgr-1" })).toBe(true);
+  });
+
+  it("admins can promote to manager and demote managers", () => {
+    expect(canChangeMemberRole(admin, otherEmployee, "manager")).toBe(true);
+    expect(canChangeMemberRole(admin, { userId: "mgr-1", role: "manager" }, "member")).toBe(true);
+  });
+});
+
 describe("assertAllowed", () => {
   it("throws PermissionError when not allowed", () => {
     expect(() => assertAllowed(false)).toThrow(PermissionError);

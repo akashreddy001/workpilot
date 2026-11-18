@@ -5,29 +5,63 @@ import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
+import type { Role } from "@/lib/auth/permissions";
 
 export type WorkspaceMembership = {
   id: string;
   name: string;
   slug: string;
-  role: "owner" | "admin" | "member";
+  role: Role;
+  /** Membership active AND workspace not suspended. */
+  active: boolean;
+  /** Why it's inactive, if it is. */
+  inactiveReason: "member_suspended" | "workspace_suspended" | null;
 };
 
-// Workspaces the user belongs to, oldest membership first.
+// Every workspace the user belongs to (including suspended ones, so the app
+// can explain why access is blocked), oldest membership first.
 export async function getUserWorkspaces(
   userId: string,
 ): Promise<WorkspaceMembership[]> {
-  return db
+  const rows = await db
     .select({
       id: workspaces.id,
       name: workspaces.name,
       slug: workspaces.slug,
       role: workspaceMembers.role,
+      status: workspaceMembers.status,
+      workspaceSuspendedAt: workspaces.suspendedAt,
     })
     .from(workspaceMembers)
     .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
     .where(eq(workspaceMembers.userId, userId))
     .orderBy(asc(workspaceMembers.joinedAt));
+
+  return rows.map((r) => {
+    const inactiveReason = r.workspaceSuspendedAt
+      ? ("workspace_suspended" as const)
+      : r.status !== "active"
+        ? ("member_suspended" as const)
+        : null;
+    return {
+      id: r.id,
+      name: r.name,
+      slug: r.slug,
+      role: r.role,
+      active: inactiveReason === null,
+      inactiveReason,
+    };
+  });
+}
+
+/** True when a Super Admin has suspended this user account platform-wide. */
+export async function isUserSuspended(userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ suspendedAt: users.suspendedAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return Boolean(row?.suspendedAt);
 }
 
 export class SlugTakenError extends Error {

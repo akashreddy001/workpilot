@@ -1,12 +1,12 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { db } from "@/db";
-import { workspaceMembers, workspaces } from "@/db/schema";
-import { getUserWorkspaces } from "@/lib/workspaces";
+import { users, workspaceMembers, workspaces } from "@/db/schema";
+import { getUserWorkspaces, isUserSuspended } from "@/lib/workspaces";
 
 import { requireUser, type SessionUser } from "./dal";
 import { PermissionError, hasRole, type Actor, type Role } from "./permissions";
@@ -20,8 +20,9 @@ export type WorkspaceContext = {
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// The signed-in user's membership in one workspace, or null if they are not a
-// member (or the id is malformed). Memoized per request.
+// The signed-in user's ACTIVE membership in one workspace, or null. "Active"
+// matches the database's private.my_role(): membership active, workspace not
+// suspended, user not suspended. Memoized per request.
 export const getWorkspaceContext = cache(
   async (workspaceId: string): Promise<WorkspaceContext | null> => {
     const user = await requireUser();
@@ -36,10 +37,14 @@ export const getWorkspaceContext = cache(
       })
       .from(workspaceMembers)
       .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+      .innerJoin(users, eq(users.id, workspaceMembers.userId))
       .where(
         and(
           eq(workspaceMembers.workspaceId, workspaceId),
           eq(workspaceMembers.userId, user.id),
+          eq(workspaceMembers.status, "active"),
+          isNull(workspaces.suspendedAt),
+          isNull(users.suspendedAt),
         ),
       )
       .limit(1);
@@ -86,16 +91,24 @@ export async function requireWorkspaceRole(
 }
 
 /**
- * Phase 1 has one workspace per user: their first membership. Sends users
- * without a workspace to onboarding.
+ * Phase 1 has one workspace per user: their first ACTIVE membership.
+ * - suspended account -> /suspended
+ * - no memberships at all -> /onboarding
+ * - memberships, but none active (suspended) -> /suspended
  */
 export async function requireActiveWorkspace(): Promise<WorkspaceContext> {
   const user = await requireUser();
-  const [first] = await getUserWorkspaces(user.id);
-  if (!first) redirect("/onboarding");
+  const [suspended, memberships] = await Promise.all([
+    isUserSuspended(user.id),
+    getUserWorkspaces(user.id),
+  ]);
+  if (suspended) redirect("/suspended");
+  if (memberships.length === 0) redirect("/onboarding");
+  const active = memberships.find((m) => m.active);
+  if (!active) redirect("/suspended");
   return {
     user,
-    actor: { userId: user.id, role: first.role },
-    workspace: { id: first.id, name: first.name, slug: first.slug },
+    actor: { userId: user.id, role: active.role },
+    workspace: { id: active.id, name: active.name, slug: active.slug },
   };
 }

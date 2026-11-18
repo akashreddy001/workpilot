@@ -15,6 +15,27 @@
       "when": 1794988936783,
       "tag": "0001_auth_link",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794998934503,
+      "tag": "0002_roles_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794998957531,
+      "tag": "0003_authz_rls",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794999255036,
+      "tag": "0004_fix_task_claim",
+      "breakpoints": true
     }
   ]
 }

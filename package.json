@@ -12,7 +12,8 @@
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:test-rls": "node scripts/db/test-rls.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

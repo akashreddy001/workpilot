@@ -7,6 +7,7 @@ import {
   SlugTakenError,
   createWorkspaceWithOwner,
   getUserWorkspaces,
+  isUserSuspended,
 } from "@/lib/workspaces";
 
 export type OnboardingState =
@@ -25,6 +26,7 @@ export async function createWorkspace(
   formData: FormData,
 ): Promise<OnboardingState> {
   const user = await requireUser();
+  if (await isUserSuspended(user.id)) redirect("/suspended");
 
   const name = String(formData.get("name") ?? "").trim();
   const slug = String(formData.get("slug") ?? "").trim().toLowerCase();

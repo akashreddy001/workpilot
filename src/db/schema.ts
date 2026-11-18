@@ -1,6 +1,7 @@
-import { relations } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   bigint,
+  check,
   date,
   index,
   integer,
@@ -10,6 +11,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   varchar,
@@ -53,14 +55,17 @@ export const taskPriority = pgEnum("task_priority", [
 
 // ---------- Shared columns ----------
 
+// Both are owned by the database (trigger private.set_timestamps, migration
+// 0005): set on insert, updated_at bumped on every update. The app never
+// writes them, so there is deliberately no Drizzle $onUpdate here (it would
+// send updated_at, which `authenticated` may not update under RLS).
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
-    .notNull()
-    .$onUpdate(() => new Date()),
+    .notNull(),
 };
 
 // ---------- Tables ----------
@@ -104,6 +109,10 @@ export const workspaceMembers = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: memberRole("role").notNull().default("member"),
     status: memberStatus("status").notNull().default("active"),
+    // Employee profile, per workspace. The department must be in the same
+    // workspace: composite FK added by hand in migration 0005.
+    departmentId: uuid("department_id"),
+    jobTitle: text("job_title"),
     joinedAt: timestamp("joined_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -111,6 +120,60 @@ export const workspaceMembers = pgTable(
   (t) => [
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index("workspace_members_user_idx").on(t.userId),
+    index("workspace_members_department_idx").on(t.departmentId),
+    check(
+      "workspace_members_job_title_length",
+      sql`${t.jobTitle} IS NULL OR char_length(${t.jobTitle}) <= 120`,
+    ),
+  ],
+).enableRLS();
+
+export const departments = pgTable(
+  "departments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    ...timestamps,
+  },
+  (t) => [
+    // Target of the same-workspace composite FKs (migration 0005).
+    unique("departments_id_workspace_id_unique").on(t.id, t.workspaceId),
+    uniqueIndex("departments_workspace_name_idx").on(t.workspaceId, sql`lower(${t.name})`),
+    check("departments_name_length", sql`char_length(${t.name}) BETWEEN 1 AND 80`),
+  ],
+).enableRLS();
+
+// Only a SHA-256 hash of the invite token is stored, and it is NOT readable
+// through the API: always select explicit columns, never select */returning().
+export const workspaceInvites = pgTable(
+  "workspace_invites",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    email: varchar("email", { length: 320 }).notNull(),
+    role: memberRole("role").notNull().default("member"),
+    departmentId: uuid("department_id"),
+    jobTitle: text("job_title"),
+    tokenHash: text("token_hash").notNull().unique(),
+    invitedBy: uuid("invited_by").references(() => users.id, { onDelete: "set null" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    acceptedBy: uuid("accepted_by").references(() => users.id, { onDelete: "set null" }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("workspace_invites_pending_idx")
+      .on(t.workspaceId, t.email)
+      .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
+    check("workspace_invites_email_lowercase", sql`${t.email} = lower(${t.email})`),
+    check("workspace_invites_not_owner", sql`${t.role} <> 'owner'`),
+    check("workspace_invites_token_hash_format", sql`${t.tokenHash} ~ '^[0-9a-f]{64}$'`),
   ],
 ).enableRLS();
 
@@ -131,6 +194,8 @@ export const projects = pgTable(
     }),
     startDate: date("start_date"),
     dueDate: date("due_date"),
+    // Per-project task counter, managed by the database (migration 0005).
+    taskSeq: integer("task_seq").notNull().default(0),
     ...timestamps,
   },
   (t) => [
@@ -147,7 +212,10 @@ export const tasks = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     // Per-project sequence number, shown as `${project.key}-${number}`.
-    number: integer("number").notNull(),
+    // Assigned by the database on insert (trigger private.assign_task_number);
+    // $defaultFn only makes it optional in TypeScript (no database default);
+    // whatever the app sends is always replaced by the trigger.
+    number: integer("number").notNull().$defaultFn(() => 0),
     title: text("title").notNull(),
     description: text("description"),
     status: taskStatus("status").notNull().default("todo"),

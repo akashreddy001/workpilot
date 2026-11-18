@@ -7,7 +7,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 
 import { db } from "./index";
 import { withRls } from "./rls";
-import { projects, workspaceMembers, workspaces } from "./schema";
+import { departments, projects, taskComments, tasks, workspaceMembers, workspaces } from "./schema";
 
 // Real-database checks for withRls(): queries run as the user, RLS applies,
 // and nothing leaks onto the pooled connection afterwards.
@@ -96,6 +96,49 @@ describe("withRls", () => {
     }).catch(() => {});
     const [row] = await db.execute<{ role: string }>(sql`select current_user as role`);
     expect(row.role).toBe("postgres");
+  });
+
+  // Regression for the 0005 amendment: Drizzle's insert() lists every column
+  // (DEFAULT for unset ones), which column-level INSERT grants used to reject.
+  it("supports real Drizzle inserts and updates under RLS", async () => {
+    const result = await withRls(asUser(ids.alice), async (tx) => {
+      const [project] = await tx
+        .insert(projects)
+        .values({ workspaceId: wsA, key: "DZ", name: "Drizzle project", ownerId: ids.alice })
+        .returning({ id: projects.id, taskSeq: projects.taskSeq });
+      const [t1] = await tx
+        .insert(tasks)
+        .values({ projectId: project.id, title: "First", reporterId: ids.alice })
+        .returning({ id: tasks.id, number: tasks.number, createdAt: tasks.createdAt });
+      const [t2] = await tx
+        .insert(tasks)
+        .values({ projectId: project.id, title: "Second", reporterId: ids.alice, number: 999 })
+        .returning({ number: tasks.number });
+      await tx.insert(taskComments).values({ taskId: t1.id, authorId: ids.alice, body: "hello" });
+      const [dept] = await tx
+        .insert(departments)
+        .values({ workspaceId: wsA, name: "Engineering" })
+        .returning({ id: departments.id });
+      await tx
+        .update(workspaceMembers)
+        .set({ jobTitle: "Founder", departmentId: dept.id })
+        .where(eq(workspaceMembers.userId, ids.alice));
+      return { project, t1, t2 };
+    });
+    expect(result.project.taskSeq).toBe(0);
+    expect(result.t1.number).toBe(1);
+    expect(result.t2.number).toBe(2); // the client's 999 was replaced
+
+    // A later update (new transaction) bumps updated_at via the trigger.
+    await new Promise((r) => setTimeout(r, 20));
+    const [updated] = await withRls(asUser(ids.alice), (tx) =>
+      tx
+        .update(tasks)
+        .set({ status: "in_progress" })
+        .where(eq(tasks.id, result.t1.id))
+        .returning({ createdAt: tasks.createdAt, updatedAt: tasks.updatedAt }),
+    );
+    expect(updated.updatedAt.getTime()).toBeGreaterThan(updated.createdAt.getTime());
   });
 
   it("refuses claims that don't match the session user", async () => {

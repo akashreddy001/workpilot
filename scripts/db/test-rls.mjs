@@ -80,6 +80,11 @@ async function main() {
       const [taskOpen] = await tx`insert into public.tasks (project_id, number, title, reporter_id) values (${projA.id}, 3, 'Unassigned', ${U.admin}) returning id`;
       const [taskB] = await tx`insert into public.tasks (project_id, number, title, reporter_id) values (${projB.id}, 1, 'B task', ${U.otherOwner}) returning id`;
       const [commentEmp2] = await tx`insert into public.task_comments (task_id, author_id, body) values (${taskOthers.id}, ${U.employee2}, 'hi') returning id`;
+      // 0005 fixtures: departments in A and B, and one pending invite in A.
+      const [deptA] = await tx`insert into public.departments (workspace_id, name) values (${wsA.id}, 'Engineering') returning id`;
+      const [deptB] = await tx`insert into public.departments (workspace_id, name) values (${wsB.id}, 'B Sales') returning id`;
+      const [inviteA] = await tx`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at)
+        values (${wsA.id}, 'new.hire@workpilot.test', 'member', ${"a".repeat(64)}, ${U.admin}, now() + interval '7 days') returning id`;
       const [commentB] = await tx`insert into public.task_comments (task_id, author_id, body) values (${taskB.id}, ${U.otherOwner}, 'secret') returning id`;
 
       // ---------- Helpers ----------
@@ -170,9 +175,9 @@ async function main() {
       await as("employee", "employee cannot assign an unassigned task to a colleague", "deny", (t) => t`update public.tasks set assignee_id = ${U.employee2} where id = ${taskOpen.id}`);
       await as("employee", "employee cannot reassign own task to a colleague", "deny", (t) => t`update public.tasks set assignee_id = ${U.employee2} where id = ${taskMine.id}`);
       await as("employee", "employee cannot move task to workspace B project", "deny", (t) => t`update public.tasks set project_id = ${projB.id} where id = ${taskMine.id}`);
-      await as("employee", "employee can create a task as reporter", 1, (t) => t`insert into public.tasks (project_id, number, title, reporter_id) values (${projA.id}, 10, 'New', ${U.employee})`);
-      await as("employee", "employee cannot create a task as someone else", "deny", (t) => t`insert into public.tasks (project_id, number, title, reporter_id) values (${projA.id}, 11, 'Forged', ${U.admin})`);
-      await as("employee", "employee cannot create a task assigned to a colleague", "deny", (t) => t`insert into public.tasks (project_id, number, title, reporter_id, assignee_id) values (${projA.id}, 12, 'Push', ${U.employee}, ${U.employee2})`);
+      await as("employee", "employee can create a task as reporter", 1, (t) => t`insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'New', ${U.employee})`);
+      await as("employee", "employee cannot create a task as someone else", "deny", (t) => t`insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'Forged', ${U.admin})`);
+      await as("employee", "employee cannot create a task assigned to a colleague", "deny", (t) => t`insert into public.tasks (project_id, title, reporter_id, assignee_id) values (${projA.id}, 'Push', ${U.employee}, ${U.employee2})`);
       await as("employee", "employee cannot delete a task", "deny", (t) => t`delete from public.tasks where id = ${taskMine.id}`);
       await as("manager", "manager can reassign any task", 1, (t) => t`update public.tasks set assignee_id = ${U.employee} where id = ${taskOthers.id}`);
       await as("manager", "manager cannot delete a task", "deny", (t) => t`delete from public.tasks where id = ${taskOthers.id}`);
@@ -206,6 +211,74 @@ async function main() {
       await as("bannedUser", "platform-suspended admin can't change roles", "deny", (t) => t`update public.workspace_members set role = 'admin' where user_id = ${U.employee} and workspace_id = ${wsA.id}`);
       await as("bannedUser", "suspended user can't un-suspend themselves", "deny", (t) => t`update public.users set suspended_at = null where id = ${U.bannedUser}`);
 
+      // ---------- 0005: departments ----------
+      await as("employee", "employee sees own workspace's departments", "allow", (t) => t`select * from public.departments where id = ${deptA.id}`);
+      await as("employee", "employee can't see another workspace's departments", "deny", (t) => t`select * from public.departments where id = ${deptB.id}`);
+      await as("employee", "employee can't create a department", "deny", (t) => t`insert into public.departments (workspace_id, name) values (${wsA.id}, 'Mine')`);
+      await as("manager", "manager can't create a department", "deny", (t) => t`insert into public.departments (workspace_id, name) values (${wsA.id}, 'Mgr')`);
+      await as("admin", "admin can create a department", 1, (t) => t`insert into public.departments (workspace_id, name) values (${wsA.id}, 'Design')`);
+      await as("admin", "department names are unique per workspace (case-insensitive)", "deny", (t) => t`insert into public.departments (workspace_id, name) values (${wsA.id}, 'engineering')`);
+      await as("otherOwner", "owner of B can't create a department in A", "deny", (t) => t`insert into public.departments (workspace_id, name) values (${wsA.id}, 'Intrusion')`);
+      await as("admin", "admin can rename a department", 1, (t) => t`update public.departments set name = 'Platform' where id = ${deptA.id}`);
+      await as("manager", "manager can't delete a department", "deny", (t) => t`delete from public.departments where id = ${deptA.id}`);
+
+      // ---------- 0005: employee profile fields ----------
+      await as("admin", "admin can set an employee's department and title", 1, (t) => t`update public.workspace_members set department_id = ${deptA.id}, job_title = 'Engineer' where user_id = ${U.employee} and workspace_id = ${wsA.id}`);
+      await as("admin", "admin can't use another workspace's department", "deny", (t) => t`update public.workspace_members set department_id = ${deptB.id} where user_id = ${U.employee} and workspace_id = ${wsA.id}`);
+      await as("employee", "employee can't change their own title", "deny", (t) => t`update public.workspace_members set job_title = 'CEO' where user_id = ${U.employee} and workspace_id = ${wsA.id}`);
+      await as("manager", "manager can't change an employee's department", "deny", (t) => t`update public.workspace_members set department_id = ${deptA.id} where user_id = ${U.employee} and workspace_id = ${wsA.id}`);
+
+      // ---------- 0005: invitations ----------
+      await as("admin", "admin can invite an employee", 1, (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'second@workpilot.test', 'member', ${"b".repeat(64)}, ${U.admin}, now() + interval '7 days')`);
+      await as("admin", "admin can invite a manager or admin", 1, (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'lead@workpilot.test', 'admin', ${"c".repeat(64)}, ${U.admin}, now() + interval '7 days')`);
+      await as("owner", "nobody can invite an owner", "deny", (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'boss@workpilot.test', 'owner', ${"d".repeat(64)}, ${U.owner}, now() + interval '7 days')`);
+      await as("admin", "admin can't attribute an invite to someone else", "deny", (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'x@workpilot.test', 'member', ${"e".repeat(64)}, ${U.owner}, now() + interval '7 days')`);
+      await as("admin", "only one pending invite per email", "deny", (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'new.hire@workpilot.test', 'member', ${"f".repeat(64)}, ${U.admin}, now() + interval '7 days')`);
+      await as("admin", "invite emails must be lowercase", "deny", (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'Mixed@Workpilot.test', 'member', ${"1".repeat(64)}, ${U.admin}, now() + interval '7 days')`);
+      await as("manager", "manager can't invite", "deny", (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at) values (${wsA.id}, 'm@workpilot.test', 'member', ${"2".repeat(64)}, ${U.manager}, now() + interval '7 days')`);
+      await as("employee", "employee can't see invites", "deny", (t) => t`select id from public.workspace_invites`);
+      await as("admin", "admin sees the workspace's invites", "allow", (t) => t`select id, email from public.workspace_invites where id = ${inviteA.id}`);
+      await as("admin", "nobody can read invite token hashes via the API", "deny", (t) => t`select token_hash from public.workspace_invites`);
+      await as("otherOwner", "owner of B can't see A's invites", "deny", (t) => t`select id from public.workspace_invites where workspace_id = ${wsA.id}`);
+      await as("admin", "admin can revoke an invite", 1, (t) => t`update public.workspace_invites set revoked_at = now() where id = ${inviteA.id}`);
+      await as("admin", "admin can't mark an invite accepted via the API", "deny", (t) => t`update public.workspace_invites set accepted_at = now() where id = ${inviteA.id}`);
+      await as("owner", "invites can't be deleted (history is kept)", "deny", (t) => t`delete from public.workspace_invites where id = ${inviteA.id}`);
+
+      // ---------- 0005: task numbers ----------
+      await as("employee", "new task gets the next number from the database", 1, (t) => t`with ins as (insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'Numbered', ${U.employee}) returning number) select * from ins where number = 4`);
+      await as("employee", "a client-chosen task number is replaced by the database", 1, (t) => t`with ins as (insert into public.tasks (project_id, number, title, reporter_id) values (${projA.id}, 99, 'Chosen', ${U.employee}) returning number) select * from ins where number = 4`);
+      await as("employee", "a rejected insert doesn't consume a number", 1, async (t) => {
+        await t`savepoint inner_sp`;
+        await t`insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'Forged', ${U.admin})`.catch(() => {});
+        await t`rollback to savepoint inner_sp`;
+        return t`with ins as (insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'Next', ${U.employee}) returning number) select * from ins where number = 4`;
+      });
+
+      // ---------- 0005 amendment: Drizzle-style inserts (every column listed) ----------
+      await as("employee", "Drizzle-style comment insert (all columns, DEFAULTs) works", 1, (t) => t`insert into public.task_comments (id, task_id, author_id, body, created_at, updated_at) values (default, ${taskMine.id}, ${U.employee}, 'drizzle', default, default)`);
+      await as("manager", "Drizzle-style project insert works", 1, (t) => t`insert into public.projects (id, workspace_id, key, name, description, status, owner_id, start_date, due_date, task_seq, created_at, updated_at) values (default, ${wsA.id}, 'DZ', 'Drizzle', default, default, default, default, default, default, default, default)`);
+      await as("employee", "Drizzle-style task insert works", 1, (t) => t`insert into public.tasks (id, project_id, number, title, description, status, priority, assignee_id, reporter_id, due_date, position, completed_at, created_at, updated_at) values (default, ${projA.id}, default, 'Drizzle task', default, default, default, default, ${U.employee}, default, default, default, default, default)`);
+      await as("admin", "Drizzle-style department insert works", 1, (t) => t`insert into public.departments (id, workspace_id, name, created_at, updated_at) values (default, ${wsA.id}, 'Ops', default, default)`);
+      await as("employee", "client-supplied created_at is overridden", 1, (t) => t`with ins as (insert into public.task_comments (task_id, author_id, body, created_at, updated_at) values (${taskMine.id}, ${U.employee}, 'old', '2000-01-01', '2000-01-01') returning created_at, updated_at) select * from ins where created_at > '2001-01-01' and updated_at > '2001-01-01'`);
+      await as("manager", "a new project's task counter always starts at 0", 1, async (t) => {
+        const [p] = await t`insert into public.projects (workspace_id, key, name, task_seq) values (${wsA.id}, 'SQ', 'Seq', 500) returning id`;
+        return t`with ins as (insert into public.tasks (project_id, title, reporter_id) values (${p.id}, 'first', ${U.manager}) returning number) select * from ins where number = 1`;
+      });
+      await as("admin", "admin can add a member (joined_at forced by the database)", 1, (t) => t`with ins as (insert into public.workspace_members (workspace_id, user_id, role, joined_at) values (${wsA.id}, ${U.outsider}, 'member', '2000-01-01') returning joined_at) select * from ins where joined_at > '2001-01-01'`);
+      await as("admin", "admin can't create an invite that's already accepted", "deny", (t) => t`insert into public.workspace_invites (workspace_id, email, role, token_hash, invited_by, expires_at, accepted_by) values (${wsA.id}, 'pre@workpilot.test', 'member', ${"3".repeat(64)}, ${U.admin}, now() + interval '7 days', ${U.admin})`);
+      await as("admin", "Drizzle-style invite insert works (without returning the hash)", 1, (t) => t`insert into public.workspace_invites (id, workspace_id, email, role, department_id, job_title, token_hash, invited_by, expires_at, accepted_at, accepted_by, revoked_at, created_at) values (default, ${wsA.id}, 'dz@workpilot.test', 'member', default, default, ${"4".repeat(64)}, ${U.admin}, now() + interval '7 days', default, default, default, default)`);
+      await as("employee2", "author can't rewrite their comment's created_at", "deny", (t) => t`update public.task_comments set created_at = '2000-01-01' where id = ${commentEmp2.id}`);
+
+      // ---------- 0005: assignment integrity ----------
+      await as("manager", "can't assign a task to a non-member", "deny", (t) => t`update public.tasks set assignee_id = ${U.outsider} where id = ${taskOthers.id}`);
+      await as("manager", "can't assign a task to a suspended member", "deny", (t) => t`update public.tasks set assignee_id = ${U.suspended} where id = ${taskOthers.id}`);
+      await as("manager", "can't make a non-member project owner", "deny", (t) => t`update public.projects set owner_id = ${U.outsider} where id = ${projA.id}`);
+      await as("manager", "can make an active member project owner", 1, (t) => t`update public.projects set owner_id = ${U.employee} where id = ${projA.id}`);
+
+      // ---------- 0005: updated_at ----------
+      await as("employee", "updates work without updated_at permission", 1, (t) => t`update public.tasks set status = 'in_review' where id = ${taskMine.id}`);
+      await as("employee", "clients can't set updated_at directly", "deny", (t) => t`update public.tasks set updated_at = now() where id = ${taskMine.id}`);
+
       // ---------- Server-side Super Admin actions (postgres role) ----------
       const server = async (name, expect, fn) => {
         await tx`savepoint t`;
@@ -230,6 +303,26 @@ async function main() {
         tx`update public.workspace_members set role = 'owner' where workspace_id = ${wsA.id} and user_id = ${U.admin}`);
       await server("Super Admin can suspend a workspace", "allow", () =>
         tx`update public.workspaces set suspended_at = now(), suspended_reason = 'abuse' where id = ${wsB.id}`);
+
+      // 0005 rules apply to the server connection too.
+      await server("database overrides updated_at (even for the server)", "allow", async () => {
+        const [r] = await tx`update public.tasks set updated_at = '2000-01-01' where id = ${taskMine.id} returning updated_at`;
+        if (new Date(r.updated_at).getUTCFullYear() === 2000) throw new Error("updated_at was not overridden");
+      });
+      await server("task numbers are never reused after a delete", "allow", async () => {
+        const [a] = await tx`insert into public.tasks (project_id, title) values (${projB.id}, 'temp') returning id, number`;
+        await tx`delete from public.tasks where id = ${a.id}`;
+        const [b] = await tx`insert into public.tasks (project_id, title) values (${projB.id}, 'after') returning number`;
+        if (b.number !== a.number + 1) throw new Error(`expected ${a.number + 1}, got ${b.number}`);
+      });
+      await server("server can't assign a task to a non-member either", "deny", () =>
+        tx`insert into public.tasks (project_id, title, assignee_id) values (${projA.id}, 'x', ${U.outsider})`);
+      await server("deleting a department clears it from members, keeps the membership", "allow", async () => {
+        await tx`update public.workspace_members set department_id = ${deptA.id} where user_id = ${U.employee2} and workspace_id = ${wsA.id}`;
+        await tx`delete from public.departments where id = ${deptA.id}`;
+        const [m] = await tx`select workspace_id, department_id from public.workspace_members where user_id = ${U.employee2} and workspace_id = ${wsA.id}`;
+        if (!m || m.department_id !== null || m.workspace_id !== wsA.id) throw new Error("membership changed unexpectedly");
+      });
 
       // ---------- Server path still works (postgres role, like onboarding) ----------
       await tx`savepoint t`;

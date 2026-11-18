@@ -36,6 +36,13 @@
       "when": 1794999255036,
       "tag": "0004_fix_task_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795003032698,
+      "tag": "0005_people_invites",
+      "breakpoints": true
     }
   ]
 }

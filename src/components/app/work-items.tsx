@@ -6,6 +6,7 @@ import {
   ChevronsUp,
   Minus,
 } from "lucide-react";
+import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Avatar, Badge, type Tone } from "@/components/ui/display";
@@ -182,11 +183,17 @@ export function TaskRow({
 export function ProjectRow({ project, today }: { project: ProjectHealth; today: string }) {
   const pct = progressPercent(project.done, project.total, project.cancelled);
   return (
-    <li className="px-5 py-4 transition-colors hover:bg-surface-hover/60">
+    <li className="relative px-5 py-4 transition-colors hover:bg-surface-hover/60">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm font-medium text-fg">
-            <span className="truncate">{project.name}</span>
+            {/* The link covers the whole row (after:inset-0) for a big click target. */}
+            <Link
+              href={`/projects/${project.id}`}
+              className="truncate after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:ring-4 focus-visible:after:ring-[var(--ring)]"
+            >
+              {project.name}
+            </Link>
             <span className="shrink-0 rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">
               {project.key}
             </span>

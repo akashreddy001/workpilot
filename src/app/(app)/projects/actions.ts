@@ -1,0 +1,80 @@
+"use server";
+
+import { redirect } from "next/navigation";
+
+import { withRls } from "@/db/rls";
+import { PermissionError } from "@/lib/auth/permissions";
+import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { UserFacingError } from "@/lib/people/mutations";
+import { FieldError, createProject, deleteProject, updateProject } from "@/lib/projects/mutations";
+import { fieldErrors, projectInputSchema } from "@/lib/projects/schemas";
+
+export type ProjectFormState =
+  | {
+      error?: string;
+      fieldErrors?: Record<string, string>;
+      /** What was submitted, so the form keeps it after an error. */
+      values?: Record<string, string>;
+    }
+  | undefined;
+
+const FIELDS = ["name", "key", "description", "status", "ownerId", "startDate", "dueDate"] as const;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function readForm(fd: FormData) {
+  return Object.fromEntries(FIELDS.map((f) => [f, String(fd.get(f) ?? "")])) as Record<(typeof FIELDS)[number], string>;
+}
+
+function toState(error: unknown, values: Record<string, string>): ProjectFormState {
+  if (error instanceof FieldError) return { fieldErrors: { [error.field]: error.message }, values };
+  if (error instanceof PermissionError || error instanceof UserFacingError) return { error: error.message, values };
+  console.error("project action failed", error);
+  return { error: "Something went wrong. Please try again.", values };
+}
+
+export async function createProjectAction(_prev: ProjectFormState, fd: FormData): Promise<ProjectFormState> {
+  const values = readForm(fd);
+  const parsed = projectInputSchema.safeParse(values);
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  let id: string;
+  try {
+    id = await withRls(user, (tx) => createProject(tx, actor, workspace.id, parsed.data));
+  } catch (error) {
+    return toState(error, values);
+  }
+  redirect(`/projects/${id}`);
+}
+
+export async function updateProjectAction(_prev: ProjectFormState, fd: FormData): Promise<ProjectFormState> {
+  const projectId = String(fd.get("projectId") ?? "");
+  const values = readForm(fd);
+  if (!UUID_RE.test(projectId)) return { error: "Invalid request.", values };
+  const parsed = projectInputSchema.safeParse(values);
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  try {
+    await withRls(user, (tx) => updateProject(tx, actor, workspace.id, projectId, parsed.data));
+  } catch (error) {
+    return toState(error, values);
+  }
+  redirect(`/projects/${projectId}`);
+}
+
+export async function deleteProjectAction(_prev: ProjectFormState, fd: FormData): Promise<ProjectFormState> {
+  const projectId = String(fd.get("projectId") ?? "");
+  const expectedKey = String(fd.get("expectedKey") ?? "");
+  const typedKey = String(fd.get("confirmKey") ?? "").trim().toUpperCase();
+  if (!UUID_RE.test(projectId)) return { error: "Invalid request." };
+  if (typedKey !== expectedKey) return { fieldErrors: { confirmKey: `Type ${expectedKey} to confirm.` } };
+
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  try {
+    await withRls(user, (tx) => deleteProject(tx, actor, workspace.id, projectId));
+  } catch (error) {
+    return toState(error, {});
+  }
+  redirect("/projects");
+}

@@ -25,6 +25,7 @@ export type NavItem = {
  */
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
+  { href: "/people", label: "People", icon: "people" },
 ];
 
 export const ROLE_LABEL: Record<Role, string> = {

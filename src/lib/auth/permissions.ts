@@ -73,6 +73,34 @@ export function canRemoveMember(
   return true;
 }
 
+/**
+ * Suspend or reactivate someone. Same target rules as changing a role:
+ * admins manage employees, managers and admins; only an owner can suspend an
+ * owner; nobody suspends themselves (they'd lock themselves out).
+ */
+export function canSetMemberStatus(
+  actor: Actor,
+  target: { userId: string; role: Role },
+): boolean {
+  if (actor.userId === target.userId) return false;
+  if (!isAdmin(actor)) return false;
+  if (target.role === "owner") return isOwner(actor);
+  return true;
+}
+
+/** Department and job title are set by admins (also for themselves). */
+export const canEditMemberProfile = isAdmin;
+
+/** Create, rename and delete departments. */
+export const canManageDepartments = isAdmin;
+
+/** Roles an actor may grant when changing someone's role (UI choices). */
+export function assignableRoles(actor: Actor): Role[] {
+  if (isOwner(actor)) return ["owner", "admin", "manager", "member"];
+  if (isAdmin(actor)) return ["admin", "manager", "member"];
+  return [];
+}
+
 // ---------- Projects ----------
 
 export const canViewProjects: Check = () => true;

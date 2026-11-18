@@ -72,6 +72,7 @@ async function main() {
       await tx`update public.users set suspended_at = now(), suspended_reason = 'test' where id = ${U.bannedUser}`;
       const [wsC] = await tx`insert into public.workspaces (name, slug, suspended_at) values ('RLS C', 'rls-test-c', now()) returning id`;
       await member(wsC.id, U.frozenOwner, "owner");
+      await member(wsC.id, U.otherOwner, "member"); // a colleague in the suspended workspace
 
       const [projA] = await tx`insert into public.projects (workspace_id, key, name) values (${wsA.id}, 'A', 'Project A') returning id`;
       const [projB] = await tx`insert into public.projects (workspace_id, key, name) values (${wsB.id}, 'B', 'Project B') returning id`;
@@ -191,6 +192,14 @@ async function main() {
       await as("employee2", "author can edit own comment", 1, (t) => t`update public.task_comments set body = 'edited' where id = ${commentEmp2.id}`);
       await as("admin", "admin can delete any comment", 1, (t) => t`delete from public.task_comments where id = ${commentEmp2.id}`);
       await as("employee", "employee cannot comment on workspace B task", "deny", (t) => t`insert into public.task_comments (task_id, author_id, body) values (${taskB.id}, ${U.employee}, 'x')`);
+
+      // ---------- 0006: profile visibility follows has_role() ----------
+      await as("admin", "admin can see a suspended member's profile", "allow", (t) => t`select id from public.users where id = ${U.suspended}`);
+      await as("employee", "colleagues can see a suspended member's name", "allow", (t) => t`select id from public.users where id = ${U.suspended}`);
+      await as("frozenOwner", "member of a suspended workspace can't see colleagues", "deny", (t) => t`select id from public.users where id = ${U.otherOwner}`);
+      await as("bannedUser", "platform-suspended user can't see colleagues", "deny", (t) => t`select id from public.users where id = ${U.admin}`);
+      await as("bannedUser", "suspended users can still read their own profile", 1, (t) => t`select id from public.users where id = ${U.bannedUser}`);
+      await as("suspended", "suspended member can't see colleagues", "deny", (t) => t`select id from public.users where id = ${U.admin}`);
 
       // ---------- Profiles ----------
       await as("employee", "employee can edit own name", 1, (t) => t`update public.users set name = 'Me' where id = ${U.employee}`);

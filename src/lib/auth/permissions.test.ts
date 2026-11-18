@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   PermissionError,
   assertAllowed,
+  assignableRoles,
   canAssignTask,
   canChangeMemberRole,
   canCreateComment,
@@ -12,8 +13,11 @@ import {
   canDeleteProject,
   canDeleteTask,
   canDeleteWorkspace,
+  canEditMemberProfile,
   canInviteMembers,
+  canManageDepartments,
   canRemoveMember,
+  canSetMemberStatus,
   canUpdateComment,
   canUpdateProject,
   canUpdateTask,
@@ -209,6 +213,49 @@ describe("manager", () => {
   it("admins can promote to manager and demote managers", () => {
     expect(canChangeMemberRole(admin, otherEmployee, "manager")).toBe(true);
     expect(canChangeMemberRole(admin, { userId: "mgr-1", role: "manager" }, "member")).toBe(true);
+  });
+});
+
+describe("member management", () => {
+  const manager: Actor = { userId: "mgr-1", role: "manager" };
+  const otherOwner = { userId: "owner-2", role: "owner" as const };
+
+  it("canSetMemberStatus follows the role-change target rules", () => {
+    expect(canSetMemberStatus(admin, otherEmployee)).toBe(true);
+    expect(canSetMemberStatus(admin, { userId: "admin-2", role: "admin" })).toBe(true);
+    expect(canSetMemberStatus(admin, otherOwner)).toBe(false);
+    expect(canSetMemberStatus(owner, otherOwner)).toBe(true);
+    expect(canSetMemberStatus(manager, otherEmployee)).toBe(false);
+    expect(canSetMemberStatus(employee, otherEmployee)).toBe(false);
+  });
+
+  it("nobody suspends themselves", () => {
+    expect(canSetMemberStatus(owner, owner)).toBe(false);
+    expect(canSetMemberStatus(admin, admin)).toBe(false);
+  });
+
+  it("profile fields and departments are admin-managed", () => {
+    expect(canEditMemberProfile(owner)).toBe(true);
+    expect(canEditMemberProfile(admin)).toBe(true);
+    expect(canEditMemberProfile(manager)).toBe(false);
+    expect(canEditMemberProfile(employee)).toBe(false);
+    expect(canManageDepartments(admin)).toBe(true);
+    expect(canManageDepartments(manager)).toBe(false);
+  });
+
+  it("assignableRoles: owners can grant owner, admins up to admin, others nothing", () => {
+    expect(assignableRoles(owner)).toEqual(["owner", "admin", "manager", "member"]);
+    expect(assignableRoles(admin)).toEqual(["admin", "manager", "member"]);
+    expect(assignableRoles(manager)).toEqual([]);
+    expect(assignableRoles(employee)).toEqual([]);
+  });
+
+  it("every assignable role passes canChangeMemberRole for a non-owner target", () => {
+    for (const actor of [owner, admin]) {
+      for (const role of assignableRoles(actor)) {
+        expect(canChangeMemberRole(actor, otherEmployee, role)).toBe(true);
+      }
+    }
   });
 });
 

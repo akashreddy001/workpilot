@@ -1,0 +1,204 @@
+import { ArrowLeft, CalendarCheck, CalendarClock, CalendarPlus, FolderKanban, UserRound } from "lucide-react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense, type ReactNode } from "react";
+
+import { DueText, PriorityIcon, StatusBadge } from "@/components/app/work-items";
+import { Avatar, Card, CardHeader, Skeleton } from "@/components/ui/display";
+import { withRls } from "@/db/rls";
+import {
+  canAssignTask,
+  canDeleteComment,
+  canDeleteTask,
+  canUpdateComment,
+  canUpdateTask,
+  isManager,
+} from "@/lib/auth/permissions";
+import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { PRIORITY_LABEL, isOpen, todayIso } from "@/lib/dashboard/logic";
+import { uuid } from "@/lib/people/schemas";
+import { listActiveMemberOptions } from "@/lib/projects/queries";
+import { getTask, listComments } from "@/lib/tasks/queries";
+import { nextStatus } from "@/lib/tasks/schemas";
+
+import { Comments, type CommentView } from "./comments";
+import { AssigneeControl, DeleteTask, DetailsEditor, StatusControl } from "./task-controls";
+
+export const metadata: Metadata = { title: "Task · WorkPilot" };
+
+const fmtDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+function Row({ icon: Icon, label, children }: { icon: typeof UserRound; label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3 py-2.5">
+      <dt className="flex items-center gap-1.5 text-xs font-medium text-muted">
+        <Icon className="size-3.5" aria-hidden /> {label}
+      </dt>
+      <dd className="min-w-0 text-right text-sm text-fg">{children}</dd>
+    </div>
+  );
+}
+
+function Person({ id, name }: { id: string | null; name: string | null }) {
+  if (!id || !name) return <span className="text-subtle">Nobody</span>;
+  return (
+    <Link href={`/people/${id}`} className="inline-flex items-center gap-2 hover:underline">
+      <Avatar name={name} seed={id} size="sm" /> <span className="truncate">{name}</span>
+    </Link>
+  );
+}
+
+async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
+  const { taskId } = await params;
+  if (!uuid.safeParse(taskId).success) notFound();
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  const today = todayIso();
+
+  const data = await withRls(user, async (tx) => {
+    const task = await getTask(tx, workspace.id, taskId);
+    if (!task) return null;
+    const [comments, members] = await Promise.all([
+      listComments(tx, workspace.id, taskId),
+      isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
+    ]);
+    return { task, comments, members };
+  });
+  if (!data) notFound();
+  const { task, comments, members } = data;
+
+  const ref = { assigneeId: task.assigneeId, reporterId: task.reporterId };
+  const canEdit = canUpdateTask(actor, ref);
+  const canAssignAny = isManager(actor);
+  const canClaim = !canAssignAny && task.assigneeId === null && canAssignTask(actor, ref, user.id);
+  const key = `${task.projectKey}-${task.number}`;
+  // A current assignee who's no longer active still shows in the picker.
+  const memberOptions =
+    task.assigneeId && !members.some((m) => m.userId === task.assigneeId)
+      ? [{ userId: task.assigneeId, name: `${task.assigneeName ?? "Former member"} (inactive)` }, ...members]
+      : members;
+
+  const commentViews: CommentView[] = comments.map((c) => ({
+    id: c.id,
+    body: c.body,
+    authorId: c.authorId,
+    authorName: c.authorName,
+    createdAt: c.createdAt.toISOString(),
+    edited: c.updatedAt.getTime() - c.createdAt.getTime() > 1000,
+    canEdit: canUpdateComment(actor, c),
+    canDelete: canDeleteComment(actor, c),
+  }));
+
+  return (
+    <div className="space-y-6">
+      <Link href={`/projects/${task.projectId}`} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
+        <ArrowLeft className="size-4" aria-hidden /> {task.projectName}
+      </Link>
+
+      {/* Grid order: task, side panel, comments. On mobile that puts the
+          progress controls right under the task; on desktop the side panel
+          spans both rows of the right column. */}
+      <div className="grid gap-6 xl:grid-cols-3">
+          <Card className="p-5 sm:p-6 xl:col-span-2">
+            <DetailsEditor
+              taskId={task.id}
+              task={{ title: task.title, description: task.description, priority: task.priority, dueDate: task.dueDate }}
+              canEdit={canEdit}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md bg-surface-2 px-2 py-0.5 font-mono text-xs font-medium text-muted">{key}</span>
+                <StatusBadge status={task.status} />
+                <span className="inline-flex items-center gap-1 text-xs text-muted">
+                  {/* PriorityIcon already announces "High priority" to screen readers. */}
+                  <PriorityIcon priority={task.priority} /> <span aria-hidden>{PRIORITY_LABEL[task.priority]}</span>
+                </span>
+              </div>
+              <h1 className="mt-3 text-2xl font-semibold tracking-tight text-fg">{task.title}</h1>
+              {task.description ? (
+                <p className="mt-3 whitespace-pre-line break-words text-sm leading-relaxed text-fg/90">{task.description}</p>
+              ) : (
+                <p className="mt-3 text-sm text-subtle">No description.</p>
+              )}
+            </DetailsEditor>
+          </Card>
+
+        <aside className="space-y-6 xl:col-start-3 xl:row-span-2 xl:row-start-1" aria-label="Task details">
+          <Card>
+            <CardHeader title="Progress" />
+            <div className="p-5">
+              {canEdit ? (
+                <StatusControl taskId={task.id} status={task.status} next={nextStatus(task.status)} canEdit={canEdit} />
+              ) : (
+                <div className="space-y-2">
+                  <StatusBadge status={task.status} />
+                  <p className="text-xs text-muted">Only the assignee, the reporter, or a manager can update this task.</p>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title="Details" />
+            <dl className="divide-y divide-line px-5">
+              <Row icon={UserRound} label="Assignee">
+                <Person id={task.assigneeId} name={task.assigneeName} />
+              </Row>
+              {(canAssignAny || canClaim) && (
+                <div className="py-3">
+                  <AssigneeControl
+                    taskId={task.id}
+                    assigneeId={task.assigneeId}
+                    members={memberOptions}
+                    canAssignAny={canAssignAny}
+                    canClaim={canClaim}
+                  />
+                </div>
+              )}
+              <Row icon={CalendarClock} label="Due">
+                {task.dueDate ? <DueText due={task.dueDate} today={today} open={isOpen(task.status)} /> : <span className="text-subtle">No due date</span>}
+              </Row>
+              <Row icon={FolderKanban} label="Project">
+                <Link href={`/projects/${task.projectId}`} className="hover:underline">{task.projectName}</Link>
+              </Row>
+              <Row icon={UserRound} label="Reporter">
+                <Person id={task.reporterId} name={task.reporterName} />
+              </Row>
+              <Row icon={CalendarPlus} label="Created">{fmtDate(task.createdAt)}</Row>
+              {task.completedAt && <Row icon={CalendarCheck} label="Completed">{fmtDate(task.completedAt)}</Row>}
+            </dl>
+            {canDeleteTask(actor) && (
+              <div className="border-t border-line p-3">
+                <DeleteTask taskId={task.id} projectId={task.projectId} label={key} />
+              </div>
+            )}
+          </Card>
+        </aside>
+
+          <Card className="xl:col-span-2">
+            <CardHeader title="Comments" description={`${comments.length} ${comments.length === 1 ? "comment" : "comments"}`} />
+            <div className="p-5 sm:p-6">
+              <Comments taskId={task.id} comments={commentViews} />
+            </div>
+          </Card>
+      </div>
+    </div>
+  );
+}
+
+export default function TaskPage(props: PageProps<"/tasks/[taskId]">) {
+  return (
+    <Suspense
+      fallback={
+        <div className="space-y-6">
+          <Skeleton className="h-4 w-32" />
+          <div className="grid gap-6 xl:grid-cols-3">
+            <Skeleton className="h-96 rounded-xl xl:col-span-2" />
+            <Skeleton className="h-96 rounded-xl" />
+          </div>
+        </div>
+      }
+    >
+      <TaskView params={props.params} />
+    </Suspense>
+  );
+}

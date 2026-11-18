@@ -9,11 +9,13 @@ import { DueText, ItemList, ProgressBar, StatusDistribution, TaskRow } from "@/c
 import { ButtonLink } from "@/components/ui/button";
 import { Avatar, Card, CardHeader, EmptyState, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canUpdateProject } from "@/lib/auth/permissions";
+import { canCreateTask, canUpdateProject, isManager } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { dueState, progressPercent, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
-import { getProject, listProjectTasks } from "@/lib/projects/queries";
+import { getProject, listActiveMemberOptions, listProjectTasks } from "@/lib/projects/queries";
+
+import { NewTask } from "./new-task";
 
 export const metadata: Metadata = { title: "Project · WorkPilot" };
 
@@ -29,11 +31,16 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
   const data = await withRls(user, async (tx) => {
     const project = await getProject(tx, workspace.id, projectId, today);
     if (!project) return null;
-    const tasks = await listProjectTasks(tx, workspace.id, projectId);
-    return { project, tasks };
+    const [tasks, members] = await Promise.all([
+      listProjectTasks(tx, workspace.id, projectId),
+      // Managers can assign anyone active; employees only themselves.
+      isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
+    ]);
+    return { project, tasks, members };
   });
   if (!data) notFound();
-  const { project, tasks } = data;
+  const { project, tasks, members } = data;
+  const assigneeOptions = isManager(actor) ? members : [{ userId: user.id, name: "Me" }];
   const pct = progressPercent(project.done, project.total, project.cancelled);
   const open = project.status === "active" || project.status === "on_hold";
 
@@ -54,11 +61,16 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
             <p className="mt-2 max-w-3xl whitespace-pre-line text-sm text-muted">{project.description}</p>
           )}
         </div>
-        {canUpdateProject(actor) && (
-          <ButtonLink href={`/projects/${project.id}/edit`} variant="secondary">
-            <Pencil aria-hidden /> Edit project
-          </ButtonLink>
-        )}
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {canUpdateProject(actor) && (
+            <ButtonLink href={`/projects/${project.id}/edit`} variant="secondary">
+              <Pencil aria-hidden /> Edit project
+            </ButtonLink>
+          )}
+          {canCreateTask(actor) && (
+            <NewTask projectId={project.id} projectKey={project.key} assigneeOptions={assigneeOptions} />
+          )}
+        </div>
       </div>
 
       <Card>
@@ -120,7 +132,7 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
             description={`${project.open} open · ${project.done} done${project.overdue > 0 ? ` · ${project.overdue} overdue` : ""}`}
           />
           {tasks.length === 0 ? (
-            <EmptyState icon={ListChecks} title="No tasks yet" description="Tasks for this project will be listed here." className="py-10" />
+            <EmptyState icon={ListChecks} title="No tasks yet" description="Use “New task” to add the first one." className="py-10" />
           ) : (
             <ItemList>
               {tasks.map((t) => (

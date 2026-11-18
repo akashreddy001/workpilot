@@ -1,0 +1,155 @@
+"use server";
+
+import { refresh } from "next/cache";
+import { redirect } from "next/navigation";
+
+import { withRls } from "@/db/rls";
+import { PermissionError } from "@/lib/auth/permissions";
+import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { UserFacingError } from "@/lib/people/mutations";
+import { FieldError } from "@/lib/projects/mutations";
+import { fieldErrors } from "@/lib/projects/schemas";
+import {
+  addComment,
+  assignTask,
+  createTask,
+  deleteComment,
+  deleteTask,
+  editComment,
+  setTaskStatus,
+  updateTaskDetails,
+} from "@/lib/tasks/mutations";
+import {
+  assigneeSchema,
+  commentBodySchema,
+  taskCreateSchema,
+  taskDetailsSchema,
+  taskStatusSchema,
+} from "@/lib/tasks/schemas";
+
+export type TaskActionState =
+  | {
+      ok?: boolean;
+      error?: string;
+      message?: string;
+      fieldErrors?: Record<string, string>;
+      values?: Record<string, string>;
+    }
+  | undefined;
+
+type Ctx = Awaited<ReturnType<typeof requireActiveWorkspace>>;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const str = (fd: FormData, k: string) => String(fd.get(k) ?? "");
+
+function failure(error: unknown, values?: Record<string, string>): TaskActionState {
+  if (error instanceof FieldError) return { fieldErrors: { [error.field]: error.message }, values };
+  if (error instanceof PermissionError || error instanceof UserFacingError) return { error: error.message, values };
+  console.error("task action failed", error);
+  return { error: "Something went wrong. Please try again.", values };
+}
+
+/** Run a mutation as the user (RLS), refresh the page on success. */
+async function run(
+  message: string,
+  fn: (ctx: Ctx) => Promise<unknown>,
+  values?: Record<string, string>,
+): Promise<TaskActionState> {
+  const ctx = await requireActiveWorkspace();
+  try {
+    await fn(ctx);
+  } catch (error) {
+    return failure(error, values);
+  }
+  refresh();
+  return { ok: true, message };
+}
+
+export async function createTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const values = Object.fromEntries(
+    ["projectId", "title", "description", "priority", "assigneeId", "dueDate"].map((k) => [k, str(fd, k)]),
+  );
+  const parsed = taskCreateSchema.safeParse(values);
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  let id: string;
+  try {
+    ({ id } = await withRls(user, (tx) => createTask(tx, actor, workspace.id, parsed.data)));
+  } catch (error) {
+    return failure(error, values);
+  }
+  redirect(`/tasks/${id}`);
+}
+
+export async function updateTaskDetailsAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  const values = Object.fromEntries(["title", "description", "priority", "dueDate"].map((k) => [k, str(fd, k)]));
+  if (!UUID_RE.test(taskId)) return { error: "Invalid request." };
+  const parsed = taskDetailsSchema.safeParse(values);
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
+  return run("Task updated.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => updateTaskDetails(tx, actor, workspace.id, taskId, parsed.data)), values);
+}
+
+export async function setTaskStatusAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  const status = taskStatusSchema.safeParse(str(fd, "status"));
+  if (!UUID_RE.test(taskId) || !status.success) return { error: "Invalid request." };
+  return run("Status updated.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => setTaskStatus(tx, actor, workspace.id, taskId, status.data)));
+}
+
+export async function assignTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  const assignee = assigneeSchema.safeParse(str(fd, "assigneeId"));
+  if (!UUID_RE.test(taskId) || !assignee.success) return { error: "Invalid request." };
+  return run(assignee.data ? "Assignee updated." : "Task unassigned.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => assignTask(tx, actor, workspace.id, taskId, assignee.data)));
+}
+
+/** "Take this task": assign it to yourself (employees may do this for unassigned tasks). */
+export async function claimTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  if (!UUID_RE.test(taskId)) return { error: "Invalid request." };
+  return run("The task is yours.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => assignTask(tx, actor, workspace.id, taskId, user.id)));
+}
+
+export async function deleteTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  const projectId = str(fd, "projectId");
+  if (!UUID_RE.test(taskId) || !UUID_RE.test(projectId)) return { error: "Invalid request." };
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  try {
+    await withRls(user, (tx) => deleteTask(tx, actor, workspace.id, taskId));
+  } catch (error) {
+    return failure(error);
+  }
+  redirect(`/projects/${projectId}`);
+}
+
+// ---------- Comments ----------
+
+export async function addCommentAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  const body = commentBodySchema.safeParse(str(fd, "body"));
+  if (!UUID_RE.test(taskId)) return { error: "Invalid request." };
+  if (!body.success) return { fieldErrors: { body: body.error.issues[0].message }, values: { body: str(fd, "body") } };
+  return run("Comment added.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => addComment(tx, actor, workspace.id, taskId, body.data)), { body: str(fd, "body") });
+}
+
+export async function editCommentAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const commentId = str(fd, "commentId");
+  const body = commentBodySchema.safeParse(str(fd, "body"));
+  if (!UUID_RE.test(commentId)) return { error: "Invalid request." };
+  if (!body.success) return { fieldErrors: { body: body.error.issues[0].message }, values: { body: str(fd, "body") } };
+  return run("Comment updated.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => editComment(tx, actor, workspace.id, commentId, body.data)), { body: str(fd, "body") });
+}
+
+export async function deleteCommentAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const commentId = str(fd, "commentId");
+  if (!UUID_RE.test(commentId)) return { error: "Invalid request." };
+  return run("Comment deleted.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => deleteComment(tx, actor, workspace.id, commentId)));
+}

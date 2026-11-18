@@ -141,10 +141,18 @@ export function TaskRow({
   showAssignee?: boolean;
 }) {
   return (
-    <li className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover/60">
+    <li className="relative flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover/60">
       <PriorityIcon priority={task.priority} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-fg">{task.title}</p>
+        <p className="truncate text-sm font-medium text-fg">
+          {/* The link covers the whole row (after:inset-0) for a big click target. */}
+          <Link
+            href={`/tasks/${task.id}`}
+            className="after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:ring-4 focus-visible:after:ring-[var(--ring)]"
+          >
+            {task.title}
+          </Link>
+        </p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <span className="font-mono">
             {task.projectKey}-{task.number}

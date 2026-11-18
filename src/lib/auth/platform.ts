@@ -56,8 +56,14 @@ export async function withAdminAudit<T>(
     details?: Record<string, unknown>;
   },
   run: (tx: Tx) => Promise<T>,
+  /**
+   * Where to run. Defaults to the privileged connection. Integration tests
+   * pass an outer transaction (Drizzle then uses a savepoint) and roll it
+   * back, because audit rows can never be deleted once committed.
+   */
+  conn: { transaction: typeof db.transaction } = db,
 ): Promise<T> {
-  return db.transaction(async (tx) => {
+  return conn.transaction(async (tx) => {
     const result = await run(tx);
     await tx.insert(adminAuditLog).values({
       actorId: admin.id,

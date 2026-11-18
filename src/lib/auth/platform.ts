@@ -1,22 +1,25 @@
 import "server-only";
 
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 
 import { db } from "@/db";
-import { adminAuditLog, platformAdmins } from "@/db/schema";
+import { adminAuditLog, platformAdmins, users } from "@/db/schema";
 
 import { requireUser, type SessionUser } from "./dal";
 
 // Super Admin = platform operator (see docs/roles-and-permissions.md).
 // Granted only via SQL into platform_admins; there is no API or UI to grant it.
 
+// A suspended account is never a Super Admin, even if its platform_admins row
+// is still there.
 export const isSuperAdmin = cache(async (userId: string): Promise<boolean> => {
   const [row] = await db
     .select({ userId: platformAdmins.userId })
     .from(platformAdmins)
-    .where(eq(platformAdmins.userId, userId))
+    .innerJoin(users, eq(users.id, platformAdmins.userId))
+    .where(and(eq(platformAdmins.userId, userId), isNull(users.suspendedAt)))
     .limit(1);
   return Boolean(row);
 });

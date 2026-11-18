@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { platformAdmins, users, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
@@ -19,7 +19,12 @@ type Tx = Parameters<Parameters<typeof withAdminAudit>[2]>[0];
 type Conn = Parameters<typeof withAdminAudit>[3];
 
 async function assertSuperAdmin(tx: Tx, admin: SessionUser) {
-  const [r] = await tx.select({ id: platformAdmins.userId }).from(platformAdmins).where(eq(platformAdmins.userId, admin.id)).limit(1);
+  const [r] = await tx
+    .select({ id: platformAdmins.userId })
+    .from(platformAdmins)
+    .innerJoin(users, eq(users.id, platformAdmins.userId))
+    .where(and(eq(platformAdmins.userId, admin.id), isNull(users.suspendedAt)))
+    .limit(1);
   if (!r) throw new PermissionError("Only platform Super Admins can do that.");
 }
 
@@ -70,6 +75,9 @@ export async function setUserSuspended(admin: SessionUser, userId: string, suspe
         .where(eq(users.id, userId))
         .returning({ id: users.id });
       if (rows.length !== 1) throw new UserFacingError("That user doesn't exist.");
+      // Sign them out everywhere now (refresh tokens cascade). Their current
+      // access tokens are then rejected by the live-session check.
+      if (suspend) await tx.execute(sql`delete from auth.sessions where user_id = ${userId}`);
     },
     conn,
   );

@@ -6,6 +6,8 @@ import { cache } from "react";
 
 import { createClient } from "@/lib/supabase/server";
 
+import { isSessionLive } from "./session";
+
 export type SessionUser = {
   id: string;
   email: string | null;
@@ -17,24 +19,45 @@ export type SessionUser = {
   claims: Record<string, unknown>;
 };
 
-// Verified current user (JWT checked by getClaims), or null when signed out.
-export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
+type SessionState =
+  | { status: "signed_in"; user: SessionUser }
+  | { status: "signed_out" }
+  /** Valid token, but its session was revoked or the user deleted/banned. */
+  | { status: "revoked" };
+
+// Verified current session, memoized per request.
+export const getSessionState = cache(async (): Promise<SessionState> => {
   // Always verify at request time. With Partial Prefetching, cookie reads can
   // run while prerendering the app shell, and token checks use Date.now().
   await connection();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.getClaims();
-  if (error || !data?.claims?.sub) return null;
+  if (error || !data?.claims?.sub) return { status: "signed_out" };
+  const claims = data.claims as Record<string, unknown>;
+  // The signature only proves the token was issued; check it wasn't revoked since.
+  if (!(await isSessionLive(data.claims.sub, claims.session_id))) return { status: "revoked" };
   return {
-    id: data.claims.sub,
-    email: typeof data.claims.email === "string" ? data.claims.email : null,
-    claims: data.claims as Record<string, unknown>,
+    status: "signed_in",
+    user: {
+      id: data.claims.sub,
+      email: typeof data.claims.email === "string" ? data.claims.email : null,
+      claims,
+    },
   };
 });
 
+// Verified current user, or null when signed out (or the session was revoked).
+export async function getSessionUser(): Promise<SessionUser | null> {
+  const state = await getSessionState();
+  return state.status === "signed_in" ? state.user : null;
+}
+
 // Use in pages, Server Actions and Route Handlers that need a signed-in user.
 export async function requireUser(): Promise<SessionUser> {
-  const user = await getSessionUser();
-  if (!user) redirect("/login");
-  return user;
+  const state = await getSessionState();
+  // A revoked session still has cookies, which would bounce /login back to the
+  // app; /auth/signout clears them first.
+  if (state.status === "revoked") redirect("/auth/signout");
+  if (state.status === "signed_out") redirect("/login");
+  return state.user;
 }

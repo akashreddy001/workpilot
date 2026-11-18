@@ -102,9 +102,14 @@ describe("admin actions (rolled back, nothing persists)", () => {
         await setWorkspaceSuspended(A, ws, false, "Resolved with customer", tx);
         expect((await tx.select({ s: workspaces.suspendedAt }).from(workspaces).where(eq(workspaces.id, ws)))[0].s).toBeNull();
 
-        // Suspend + unsuspend a user.
+        // Suspend + unsuspend a user. Suspending signs them out everywhere.
+        const sessionsOf = async (id: string) =>
+          Number((await tx.execute<{ n: number }>(sql`select count(*)::int as n from auth.sessions where user_id = ${id}`))[0].n);
+        await tx.execute(sql`insert into auth.sessions (id, user_id, created_at, updated_at) values (gen_random_uuid(), ${owner}, now(), now()), (gen_random_uuid(), ${owner}, now(), now())`);
+        expect(await sessionsOf(owner)).toBe(2);
         await setUserSuspended(A, owner, true, "Chargeback fraud", tx);
         expect((await tx.select({ s: users.suspendedAt }).from(users).where(eq(users.id, owner)))[0].s).toBeInstanceOf(Date);
+        expect(await sessionsOf(owner)).toBe(0);
         await setUserSuspended(A, owner, false, "Cleared after review", tx);
 
         // Ownership recovery: a suspended member becomes an active owner.
@@ -131,6 +136,11 @@ describe("admin actions (rolled back, nothing persists)", () => {
           { action: "user.unsuspend", reason: "Cleared after review", ws: null, target: owner },
           { action: "ownership.recover", reason: "Original owner left the company", ws, target: member },
         ]);
+
+        // A suspended account loses Super Admin powers even with its platform_admins row.
+        await tx.update(users).set({ suspendedAt: new Date() }).where(eq(users.id, admin));
+        await expect(setWorkspaceSuspended(A, ws, true, "Admin is suspended", tx)).rejects.toBeInstanceOf(PermissionError);
+        await tx.update(users).set({ suspendedAt: null }).where(eq(users.id, admin));
 
         // The audit log stays append-only, even inside this transaction.
         await tx.execute(sql`savepoint try_edit`);

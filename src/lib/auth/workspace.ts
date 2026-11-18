@@ -96,7 +96,8 @@ export async function requireWorkspaceRole(
  * - no memberships at all -> /onboarding
  * - memberships, but none active (suspended) -> /suspended
  */
-export async function requireActiveWorkspace(): Promise<WorkspaceContext> {
+// Memoized per request: the app layout and the page both call it.
+export const requireActiveWorkspace = cache(async (): Promise<WorkspaceContext> => {
   const user = await requireUser();
   const [suspended, memberships] = await Promise.all([
     isUserSuspended(user.id),
@@ -111,4 +112,4 @@ export async function requireActiveWorkspace(): Promise<WorkspaceContext> {
     actor: { userId: user.id, role: active.role },
     workspace: { id: active.id, name: active.name, slug: active.slug },
   };
-}
+});

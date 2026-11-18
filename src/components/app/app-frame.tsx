@@ -1,0 +1,252 @@
+"use client";
+
+import {
+  ChevronsUpDown,
+  FolderKanban,
+  LayoutDashboard,
+  ListChecks,
+  LogOut,
+  Menu as MenuIcon,
+  Settings,
+  ShieldCheck,
+  Users,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { signOut } from "@/app/(auth)/actions";
+import { Avatar, Badge } from "@/components/ui/display";
+import { Menu, MenuLabel, MenuSeparator, menuItemClass } from "@/components/ui/menu";
+import { cn } from "@/lib/cn";
+
+import type { NavIcon, NavItem } from "./nav";
+
+const ICONS: Record<NavIcon, LucideIcon> = {
+  dashboard: LayoutDashboard,
+  projects: FolderKanban,
+  tasks: ListChecks,
+  people: Users,
+  settings: Settings,
+  admin: ShieldCheck,
+};
+
+export type FrameProps = {
+  workspace: { name: string; roleLabel: string };
+  user: { id: string; name: string; email: string };
+  nav: { workspace: NavItem[]; platform: NavItem[] };
+  children: ReactNode;
+};
+
+function Logo() {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="inline-flex size-7 items-center justify-center rounded-lg bg-accent text-sm font-bold text-accent-fg shadow-sm">
+        W
+      </span>
+      <span className="text-[15px] font-semibold tracking-tight text-fg">WorkPilot</span>
+    </span>
+  );
+}
+
+function NavLinks({
+  items,
+  pathname,
+  onNavigate,
+}: {
+  items: NavItem[];
+  pathname: string;
+  onNavigate?: () => void;
+}) {
+  return (
+    <ul className="space-y-0.5">
+      {items.map((item) => {
+        const Icon = ICONS[item.icon];
+        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+        return (
+          <li key={item.href}>
+            <Link
+              href={item.href}
+              onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
+              className={cn(
+                "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150",
+                active
+                  ? "bg-surface text-fg shadow-sm ring-1 ring-line"
+                  : "text-muted hover:bg-surface-hover hover:text-fg",
+              )}
+            >
+              <Icon
+                aria-hidden
+                className={cn(
+                  "size-4 shrink-0 transition-colors",
+                  active ? "text-accent" : "text-subtle group-hover:text-fg",
+                )}
+              />
+              {item.label}
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function Sidebar({
+  workspace,
+  user,
+  nav,
+  pathname,
+  onNavigate,
+}: Omit<FrameProps, "children"> & { pathname: string; onNavigate?: () => void }) {
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex h-14 items-center px-4">
+        <Link href="/dashboard" onClick={onNavigate} aria-label="WorkPilot home">
+          <Logo />
+        </Link>
+      </div>
+
+      <div className="px-3">
+        <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2.5 shadow-sm">
+          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-sm font-semibold text-accent-soft-fg">
+            {workspace.name.charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-fg">{workspace.name}</p>
+            <p className="text-xs text-muted">{workspace.roleLabel}</p>
+          </div>
+        </div>
+      </div>
+
+      <nav aria-label="Main" className="mt-5 flex-1 space-y-6 overflow-y-auto px-3">
+        <NavLinks items={nav.workspace} pathname={pathname} onNavigate={onNavigate} />
+        {nav.platform.length > 0 && (
+          <div>
+            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">
+              Platform
+            </p>
+            <NavLinks items={nav.platform} pathname={pathname} onNavigate={onNavigate} />
+          </div>
+        )}
+      </nav>
+
+      <div className="border-t border-line p-3">
+        <Menu
+          label="Account menu"
+          align="start"
+          side="top"
+          className="w-full"
+          trigger={
+            <span className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-hover">
+              <Avatar name={user.name} seed={user.id} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-fg">{user.name}</span>
+                <span className="block truncate text-xs text-muted">{user.email}</span>
+              </span>
+              <ChevronsUpDown className="size-4 text-subtle" aria-hidden />
+            </span>
+          }
+        >
+          <MenuLabel>
+            Signed in as <span className="font-medium text-fg">{user.email}</span>
+          </MenuLabel>
+          <MenuSeparator />
+          <form action={signOut}>
+            <button type="submit" role="menuitem" className={menuItemClass}>
+              <LogOut aria-hidden />
+              Sign out
+            </button>
+          </form>
+        </Menu>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Responsive app layout: fixed sidebar from lg (1024px) up; below that a top
+ * bar with a slide-out drawer.
+ */
+export function AppFrame({ workspace, user, nav, children }: FrameProps) {
+  const pathname = usePathname();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  // Close the drawer on Escape; lock page scroll while it's open.
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [drawerOpen]);
+
+  const sidebarProps = { workspace, user, nav, pathname };
+
+  return (
+    <div className="min-h-dvh bg-bg">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-surface focus:px-4 focus:py-2 focus:shadow-md"
+      >
+        Skip to content
+      </a>
+
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface-2/60 backdrop-blur lg:block">
+        <Sidebar {...sidebarProps} />
+      </aside>
+
+      {/* Mobile / tablet top bar */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/85 px-4 backdrop-blur lg:hidden">
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          aria-label="Open navigation"
+          aria-expanded={drawerOpen}
+          className="-ml-2 inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
+        >
+          <MenuIcon className="size-5" aria-hidden />
+        </button>
+        <Link href="/dashboard" aria-label="WorkPilot home">
+          <Logo />
+        </Link>
+        <Badge tone="accent">{workspace.roleLabel}</Badge>
+      </header>
+
+      {/* Mobile / tablet drawer */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <div
+            className="absolute inset-0 bg-black/40 backdrop-blur-[2px] animate-fade-in"
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden
+          />
+          <div className="absolute inset-y-0 left-0 w-[min(18rem,85vw)] border-r border-line bg-surface-2 shadow-lg animate-slide-in-left">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close navigation"
+              className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
+            >
+              <X className="size-4" aria-hidden />
+            </button>
+            <Sidebar {...sidebarProps} onNavigate={() => setDrawerOpen(false)} />
+          </div>
+        </div>
+      )}
+
+      <main id="main" className="lg:pl-64">
+        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+          {children}
+        </div>
+      </main>
+    </div>
+  );
+}

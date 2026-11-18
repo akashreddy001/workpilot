@@ -9,6 +9,12 @@ import { createClient } from "@/lib/supabase/server";
 export type SessionUser = {
   id: string;
   email: string | null;
+  /**
+   * The verified JWT claims (signature checked by getClaims). Used by withRls()
+   * to run database queries as this user, so RLS applies. Never sent to the
+   * browser.
+   */
+  claims: Record<string, unknown>;
 };
 
 // Verified current user (JWT checked by getClaims), or null when signed out.
@@ -22,6 +28,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
   return {
     id: data.claims.sub,
     email: typeof data.claims.email === "string" ? data.claims.email : null,
+    claims: data.claims as Record<string, unknown>,
   };
 });
 

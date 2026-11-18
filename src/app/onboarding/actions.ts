@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth/dal";
+import { workspaceNameSchema, workspaceSlugSchema } from "@/lib/settings/schemas";
 import {
   SlugTakenError,
   createWorkspaceWithOwner,
@@ -19,7 +20,6 @@ export type OnboardingState =
     }
   | undefined;
 
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,46}[a-z0-9])$/;
 
 export async function createWorkspace(
   _prev: OnboardingState,
@@ -31,12 +31,12 @@ export async function createWorkspace(
   const name = String(formData.get("name") ?? "").trim();
   const slug = String(formData.get("slug") ?? "").trim().toLowerCase();
 
+  // Same rules as workspace settings (src/lib/settings/schemas.ts).
+  const parsedName = workspaceNameSchema.safeParse(name);
+  const parsedSlug = workspaceSlugSchema.safeParse(slug);
   const fieldErrors: NonNullable<OnboardingState>["fieldErrors"] = {};
-  if (name.length < 2 || name.length > 80)
-    fieldErrors.name = "Use 2 to 80 characters.";
-  if (!SLUG_RE.test(slug))
-    fieldErrors.slug =
-      "Use 3 to 48 lowercase letters, numbers or hyphens, starting and ending with a letter or number.";
+  if (!parsedName.success) fieldErrors.name = parsedName.error.issues[0].message;
+  if (!parsedSlug.success) fieldErrors.slug = parsedSlug.error.issues[0].message;
   if (Object.keys(fieldErrors).length) return { fieldErrors, name, slug };
 
   // Phase 1: one workspace per user, created here as its owner.

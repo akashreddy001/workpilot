@@ -28,6 +28,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: "tasks" },
   { href: "/projects", label: "Projects", icon: "projects" },
   { href: "/people", label: "People", icon: "people" },
+  { href: "/settings", label: "Settings", icon: "settings", minRole: "admin" },
 ];
 
 export const ROLE_LABEL: Record<Role, string> = {

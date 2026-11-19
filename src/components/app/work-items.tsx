@@ -4,12 +4,14 @@ import {
   ArrowUp,
   CalendarClock,
   ChevronsUp,
+  ListChecks,
   Minus,
 } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Avatar, Badge, type Tone } from "@/components/ui/display";
+import { checklistBadge } from "@/lib/checklists/logic";
 import { cn } from "@/lib/cn";
 import {
   PRIORITY_LABEL,
@@ -29,6 +31,9 @@ import type {
   Workload,
 } from "@/lib/dashboard/queries";
 
+import type { Label } from "@/lib/labels/logic";
+
+import { LabelChips } from "./label-chip";
 import { ROLE_LABEL } from "./nav";
 
 // ---------- Small pieces ----------
@@ -99,6 +104,23 @@ export function DueText({
   );
 }
 
+/** "3/5" with a checklist icon; green once everything is ticked. Nothing when there's no checklist. */
+export function ChecklistBadge({ progress }: { progress?: { done: number; total: number } }) {
+  const text = checklistBadge(progress);
+  if (!text || !progress) return null;
+  const complete = progress.done === progress.total;
+  return (
+    <span
+      className={cn("inline-flex items-center gap-1 tabular-nums", complete ? "text-success" : "text-muted")}
+      title={`Checklist: ${progress.done} of ${progress.total} done`}
+    >
+      <ListChecks className="size-3.5" aria-hidden />
+      <span aria-hidden>{text}</span>
+      <span className="sr-only">Checklist {progress.done} of {progress.total} done</span>
+    </span>
+  );
+}
+
 export function ProgressBar({ value, label }: { value: number; label: string }) {
   return (
     <div
@@ -135,10 +157,15 @@ export function TaskRow({
   task,
   today,
   showAssignee = true,
+  labels,
+  checklist,
 }: {
   task: TaskSummary;
   today: string;
   showAssignee?: boolean;
+  /** Optional (task list): the task's labels and checklist progress. */
+  labels?: Label[];
+  checklist?: { done: number; total: number };
 }) {
   return (
     <li className="relative flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover/60">
@@ -164,6 +191,8 @@ export function TaskRow({
           <span className="@md:hidden">
             <DueText due={task.dueDate} today={today} open={isOpen(task.status)} />
           </span>
+          <ChecklistBadge progress={checklist} />
+          {labels && labels.length > 0 && <LabelChips labels={labels} />}
         </p>
       </div>
       <div className="hidden shrink-0 @lg:block">

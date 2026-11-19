@@ -1,13 +1,21 @@
 "use client";
 
 import { Loader2, Search } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Input, Select } from "@/components/ui/field";
 
-/** Search, status and priority filters for /tasks, kept in the URL. */
-export function TaskFilters({ hideStatus = false }: { hideStatus?: boolean }) {
+/** Search, status, priority and label filters for /tasks, kept in the URL. */
+export function TaskFilters({
+  hideStatus = false,
+  labels = [],
+}: {
+  hideStatus?: boolean;
+  /** The workspace's labels (migration 0011), A to Z. */
+  labels?: { id: string; name: string }[];
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -71,6 +79,16 @@ export function TaskFilters({ hideStatus = false }: { hideStatus?: boolean }) {
           <option value="medium">Medium</option>
           <option value="low">Low</option>
         </Select>
+        <label htmlFor="task-label" className="sr-only">Label</label>
+        <Select id="task-label" value={params.get("label") ?? ""} onChange={(e) => update({ label: e.target.value })} className="sm:w-40">
+          <option value="">Any label</option>
+          {labels.map((l) => (
+            <option key={l.id} value={l.id}>{l.name}</option>
+          ))}
+        </Select>
+        <Link href="/labels" className="self-center whitespace-nowrap text-sm text-muted hover:text-fg hover:underline">
+          Labels
+        </Link>
       </div>
     </div>
   );

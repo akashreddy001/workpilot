@@ -132,6 +132,9 @@ export async function listTasks(
         ? eq(tasks.status, "done")
         : undefined,
     query.priority ? eq(tasks.priority, query.priority) : undefined,
+    query.label
+      ? sql`exists (select 1 from public.task_labels tl where tl.task_id = ${tasks.id} and tl.label_id = ${query.label}::uuid)`
+      : undefined,
     term
       ? or(
           ilike(tasks.title, term),
@@ -188,7 +191,7 @@ export async function listBoardTasks(
   tx: RlsTx,
   workspaceId: string,
   userId: string,
-  query: Pick<TaskListQuery, "view" | "priority" | "q">,
+  query: Pick<TaskListQuery, "view" | "priority" | "q" | "label">,
 ): Promise<BoardData> {
   const term = query.q ? `%${escapeLike(query.q)}%` : null;
   const where = and(
@@ -202,6 +205,9 @@ export async function listBoardTasks(
           ? isNull(tasks.assigneeId)
           : undefined,
     query.priority ? eq(tasks.priority, query.priority) : undefined,
+    query.label
+      ? sql`exists (select 1 from public.task_labels tl where tl.task_id = ${tasks.id} and tl.label_id = ${query.label}::uuid)`
+      : undefined,
     term ? or(ilike(tasks.title, term), ilike(sql`${projects.key} || '-' || ${tasks.number}`, term)) : undefined,
   );
   const ranked = tx
@@ -324,6 +330,12 @@ export async function exportTasks(tx: RlsTx, workspaceId: string) {
       dueDate: tasks.dueDate,
       createdAt: tasks.createdAt,
       completedAt: tasks.completedAt,
+      // Migration 0011. "3 of 5", not "3/5", so spreadsheets don't read it as a date.
+      labels: sql<string | null>`(select string_agg(l.name, ', ' order by lower(l.name))
+        from public.task_labels tl join public.labels l on l.id = tl.label_id where tl.task_id = ${tasks.id})`,
+      checklist: sql<string | null>`(select case when count(*) = 0 then null
+        else (count(*) filter (where c.is_done))::text || ' of ' || count(*)::text end
+        from public.task_checklist_items c where c.task_id = ${tasks.id})`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))

@@ -14,7 +14,7 @@ export async function GET() {
   if (!isAdmin(actor)) return NextResponse.json({ error: "Only admins and owners can export tasks." }, { status: 403 });
   const rows = await withRls(user, (tx) => exportTasks(tx, workspace.id));
   const csv = toCsv(
-    ["Task", "Title", "Project", "Status", "Priority", "Assignee", "Reporter", "Due date", "Created (UTC)", "Completed (UTC)"],
+    ["Task", "Title", "Project", "Status", "Priority", "Assignee", "Reporter", "Due date", "Created (UTC)", "Completed (UTC)", "Labels", "Checklist"],
     rows.map((r) => [
       r.key,
       r.title,
@@ -26,6 +26,8 @@ export async function GET() {
       r.dueDate,
       r.createdAt,
       r.completedAt,
+      r.labels,
+      r.checklist,
     ]),
   );
   return csvResponse(csv, exportFileName("tasks", workspace.slug, todayIso()));

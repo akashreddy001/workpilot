@@ -538,6 +538,136 @@ async function main() {
         console.log("(0010 owner step-down not present: its cases are skipped)\n");
       }
 
+      // ---------- 0011: checklists and labels (only when the tables exist) ----------
+      const [{ has0011 }] = await tx`select to_regclass('public.task_checklist_items') is not null as has0011`;
+      if (has0011) {
+        const asUser = async (t, who) => {
+          await t`select set_config('request.jwt.claims', ${JSON.stringify({ sub: U[who], role: "authenticated" })}, true)`;
+          await t.unsafe("set local role authenticated");
+        };
+        // Passes only when the statement fails with this exact error code.
+        const asErr = async (who, name, code, fn) => {
+          await tx`savepoint t`;
+          let got;
+          try {
+            if (who) await asUser(tx, who);
+            else await tx.unsafe("set local role anon");
+            await fn(tx);
+            got = "ok";
+          } catch (e) {
+            got = e.code;
+          }
+          await tx`rollback to savepoint t`;
+          results.push({ pass: got === code, who: who ?? "anon", name, expect: code, got });
+        };
+        // Passes when fn (run as `who`) returns true.
+        const asCheck = async (who, name, fn) => {
+          await tx`savepoint t`;
+          let got;
+          try {
+            await asUser(tx, who);
+            got = (await fn(tx)) === true ? "true" : "false";
+          } catch (e) {
+            got = `${e.code} ${e.message}`;
+          }
+          await tx`rollback to savepoint t`;
+          results.push({ pass: got === "true", who, name, expect: "true", got });
+        };
+
+        // Fixtures (as postgres): one item on taskMine (assigned to employee),
+        // a label in each workspace.
+        const [item] = await tx`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Draft') returning id`;
+        const [labelA] = await tx`insert into public.labels (workspace_id, name, color) values (${wsA.id}, 'Urgent', 'red') returning id`;
+        const [labelB] = await tx`insert into public.labels (workspace_id, name) values (${wsB.id}, 'B only') returning id`;
+
+        // Seeing
+        await as("employee2", "0011: members see checklist items of any task in their workspace", 1, (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
+        await as("otherOwner", "0011: other workspaces can't see checklist items", "deny", (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
+        await as("suspended", "0011: a suspended member can't see checklist items", "deny", (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
+        await as(null, "0011: anon can't see checklist items", "deny", (t) => t`select id from public.task_checklist_items`);
+        await as("employee", "0011: members see the workspace's labels", 1, (t) => t`select id from public.labels where id = ${labelA.id}`);
+        await as("otherOwner", "0011: other workspaces can't see labels", "deny", (t) => t`select id from public.labels where id = ${labelA.id}`);
+
+        // Adding checklist items: the task's edit rule
+        await as("employee", "0011: the assignee adds a checklist item", 1, (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Mine') returning id`);
+        await as("admin", "0011: the reporter adds a checklist item", 1, (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'As reporter') returning id`);
+        await as("manager", "0011: a manager adds to anyone's task", 1, (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOthers.id}, 'Manager') returning id`);
+        await asErr("employee", "0011: an employee can't add to a colleague's task", "42501", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOthers.id}, 'Nope')`);
+        await asErr("employee", "0011: an employee can't add to an unassigned task (take it first)", "42501", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOpen.id}, 'Nope')`);
+        await asErr("otherOwner", "0011: another workspace can't add here (its task is invisible: 'Task not found')", "23503", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Nope')`);
+        await asErr(null, "0011: anon can't add checklist items", "42501", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Nope')`);
+
+        // The database decides workspace, creator, position and completion
+        await asCheck("employee", "0011: workspace, creator and position are set by the database", async (t) => {
+          const [r] = await t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Next') returning workspace_id, created_by, position, is_done`;
+          return r.workspace_id === wsA.id && r.created_by === U.employee && r.position === 2 && r.is_done === false;
+        });
+        await asErr("employee", "0011: a forged workspace can't be sent (column not granted)", "42501", (t) => t`insert into public.task_checklist_items (task_id, body, workspace_id) values (${taskMine.id}, 'x', ${wsB.id})`);
+        await asErr("employee", "0011: 'completed by' can't be sent (column not granted)", "42501", (t) => t`update public.task_checklist_items set completed_by = ${U.employee} where id = ${item.id}`);
+        await asErr("employee", "0011: an item can't be moved to another task (column not granted)", "42501", (t) => t`update public.task_checklist_items set task_id = ${taskOthers.id} where id = ${item.id}`);
+        await asCheck("employee", "0011: ticking records who and when; unticking clears them", async (t) => {
+          const [on] = await t`update public.task_checklist_items set is_done = true where id = ${item.id} returning completed_by, completed_at`;
+          const [off] = await t`update public.task_checklist_items set is_done = false where id = ${item.id} returning completed_by, completed_at`;
+          return on.completed_by === U.employee && on.completed_at !== null && off.completed_by === null && off.completed_at === null;
+        });
+        await as("employee2", "0011: an employee can't tick a colleague's checklist", 0, (t) => t`update public.task_checklist_items set is_done = true where id = ${item.id} returning id`);
+        await as("employee2", "0011: an employee can't delete from a colleague's checklist", 0, (t) => t`delete from public.task_checklist_items where id = ${item.id} returning id`);
+        await as("employee", "0011: the assignee deletes an item", 1, (t) => t`delete from public.task_checklist_items where id = ${item.id} returning id`);
+        await asErr("employee", "0011: at most 50 items per task", "23514", async (t) => {
+          await t.unsafe("reset role");
+          await t`insert into public.task_checklist_items (task_id, body) select ${taskMine.id}, 'Item ' || g from generate_series(1, 49) g`;
+          await asUser(t, "employee");
+          await t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'One too many')`;
+        });
+
+        // Labels: managed by managers+
+        await as("manager", "0011: a manager creates a label", 1, (t) => t`insert into public.labels (workspace_id, name, color) values (${wsA.id}, 'Design', 'blue') returning id`);
+        await asErr("employee", "0011: an employee can't create labels", "42501", (t) => t`insert into public.labels (workspace_id, name) values (${wsA.id}, 'Mine')`);
+        await asErr("manager", "0011: a manager can't create labels in another workspace", "42501", (t) => t`insert into public.labels (workspace_id, name) values (${wsB.id}, 'Sneaky')`);
+        await asErr("manager", "0011: label names are unique per workspace, ignoring capitals", "23505", (t) => t`insert into public.labels (workspace_id, name) values (${wsA.id}, 'URGENT')`);
+        await asErr("manager", "0011: only the 10 palette colours are accepted", "23514", (t) => t`insert into public.labels (workspace_id, name, color) values (${wsA.id}, 'Odd', 'javascript:alert(1)')`);
+        await as("manager", "0011: a manager renames a label", 1, (t) => t`update public.labels set name = 'Hot' where id = ${labelA.id} returning id`);
+        await as("employee", "0011: an employee can't rename a label", 0, (t) => t`update public.labels set name = 'Mine' where id = ${labelA.id} returning id`);
+        await asErr("manager", "0011: a label can't be moved to another workspace (column not granted)", "42501", (t) => t`update public.labels set workspace_id = ${wsB.id} where id = ${labelA.id}`);
+
+        // Labels on tasks: the task's edit rule, same workspace only
+        await as("employee", "0011: the assignee labels their task", 1, (t) => t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelA.id}) returning task_id`);
+        await asErr("employee", "0011: an employee can't label a colleague's task", "42501", (t) => t`insert into public.task_labels (task_id, label_id) values (${taskOthers.id}, ${labelA.id})`);
+        await asErr("employee", "0011: a label from another workspace is refused", "23503", (t) => t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelB.id})`);
+        await asErr("otherOwner", "0011: another workspace can't put this workspace's label on its task", "23503", (t) => t`insert into public.task_labels (task_id, label_id) values (${taskB.id}, ${labelA.id})`);
+        await asCheck("employee", "0011: a task label's workspace and creator are set by the database", async (t) => {
+          const [r] = await t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelA.id}) returning workspace_id, created_by`;
+          return r.workspace_id === wsA.id && r.created_by === U.employee;
+        });
+        await asErr("manager", "0011: at most 10 labels per task", "23514", async (t) => {
+          await t.unsafe("reset role");
+          const ids = await t`insert into public.labels (workspace_id, name) select ${wsA.id}, 'L' || g from generate_series(1, 11) g returning id`;
+          for (const l of ids.slice(0, 10)) await t`insert into public.task_labels (task_id, label_id) values (${taskOthers.id}, ${l.id})`;
+          await asUser(t, "manager");
+          await t`insert into public.task_labels (task_id, label_id) values (${taskOthers.id}, ${ids[10].id})`;
+        });
+        await asCheck("manager", "0011: deleting a label removes it from tasks", async (t) => {
+          await t.unsafe("reset role");
+          await t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelA.id})`;
+          await asUser(t, "manager");
+          await t`delete from public.labels where id = ${labelA.id}`;
+          const [{ n }] = await t`select count(*)::int as n from public.task_labels where label_id = ${labelA.id}`;
+          return n === 0;
+        });
+        await as("employee", "0011: an employee can't delete a label", 0, (t) => t`delete from public.labels where id = ${labelA.id} returning id`);
+
+        // Server path: deleting a task removes its checklist and labels
+        await tx`savepoint t`;
+        await tx`insert into public.task_labels (task_id, label_id) values (${taskOpen.id}, ${labelA.id})`;
+        await tx`insert into public.task_checklist_items (task_id, body) values (${taskOpen.id}, 'Goes with the task')`;
+        await tx`delete from public.tasks where id = ${taskOpen.id}`;
+        const [{ left }] = await tx`select (select count(*) from public.task_checklist_items where task_id = ${taskOpen.id}) + (select count(*) from public.task_labels where task_id = ${taskOpen.id}) as left`;
+        results.push({ pass: Number(left) === 0, who: "server", name: "0011: deleting a task deletes its checklist and labels", expect: 0, got: Number(left) });
+        await tx`rollback to savepoint t`;
+      } else {
+        console.log("(0011 checklists and labels not present: their cases are skipped)\n");
+      }
+
       throw ROLLBACK; // always discard everything
     })
     .catch((e) => {

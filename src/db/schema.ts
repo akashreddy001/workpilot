@@ -1,8 +1,10 @@
 import { relations, sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -148,6 +150,7 @@ export const workspaceMembers = pgTable(
     primaryKey({ columns: [t.workspaceId, t.userId] }),
     index("workspace_members_user_idx").on(t.userId),
     index("workspace_members_department_idx").on(t.departmentId),
+    index("workspace_members_workspace_department_idx").on(t.workspaceId, t.departmentId),
     check(
       "workspace_members_job_title_length",
       sql`${t.jobTitle} IS NULL OR char_length(${t.jobTitle}) <= 120`,
@@ -195,6 +198,9 @@ export const workspaceInvites = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (t) => [
+    index("workspace_invites_invited_by_idx").on(t.invitedBy),
+    index("workspace_invites_accepted_by_idx").on(t.acceptedBy),
+    index("workspace_invites_department_idx").on(t.workspaceId, t.departmentId),
     uniqueIndex("workspace_invites_pending_idx")
       .on(t.workspaceId, t.email)
       .where(sql`${t.acceptedAt} IS NULL AND ${t.revokedAt} IS NULL`),
@@ -228,6 +234,7 @@ export const projects = pgTable(
   (t) => [
     uniqueIndex("projects_workspace_key_idx").on(t.workspaceId, t.key),
     index("projects_workspace_idx").on(t.workspaceId),
+    index("projects_owner_idx").on(t.ownerId),
   ],
 ).enableRLS();
 
@@ -264,6 +271,7 @@ export const tasks = pgTable(
     index("tasks_project_status_idx").on(t.projectId, t.status),
     index("tasks_assignee_idx").on(t.assigneeId),
     index("tasks_due_date_idx").on(t.dueDate),
+    index("tasks_reporter_idx").on(t.reporterId),
   ],
 ).enableRLS();
 
@@ -280,7 +288,7 @@ export const taskComments = pgTable(
     body: text("body").notNull(),
     ...timestamps,
   },
-  (t) => [index("task_comments_task_idx").on(t.taskId)],
+  (t) => [index("task_comments_task_idx").on(t.taskId), index("task_comments_author_idx").on(t.authorId)],
 ).enableRLS();
 
 // ---------- Notifications (migration 0007) ----------
@@ -315,6 +323,8 @@ export const notifications = pgTable(
     index("notifications_recipient_created_idx").on(t.recipientId, t.createdAt.desc()),
     index("notifications_recipient_unread_idx").on(t.recipientId).where(sql`${t.readAt} IS NULL`),
     index("notifications_task_idx").on(t.taskId),
+    index("notifications_workspace_idx").on(t.workspaceId),
+    index("notifications_actor_idx").on(t.actorId),
     index("notifications_comment_idx").on(t.commentId).where(sql`${t.commentId} IS NOT NULL`),
     uniqueIndex("notifications_due_soon_once_idx")
       .on(t.recipientId, t.taskId, t.dueDate)
@@ -372,6 +382,7 @@ export const taskAttachments = pgTable(
   (t) => [
     index("task_attachments_task_idx").on(t.taskId, t.createdAt),
     index("task_attachments_workspace_idx").on(t.workspaceId),
+    index("task_attachments_uploaded_by_idx").on(t.uploadedBy),
     index("task_attachments_pending_idx").on(t.createdAt).where(sql`${t.uploadedAt} IS NULL`),
     check("task_attachments_file_name_length", sql`char_length(${t.fileName}) BETWEEN 1 AND 255`),
     check("task_attachments_size", sql`${t.sizeBytes} BETWEEN 1 AND 10485760`),
@@ -379,6 +390,96 @@ export const taskAttachments = pgTable(
       "task_attachments_content_type",
       sql.raw(`"content_type" IN (${ATTACHMENT_TYPES.map((x) => `'${x}'`).join(", ")})`),
     ),
+  ],
+).enableRLS();
+
+// ---------- Checklists and labels (migration 0011) ----------
+// Checklist items and task labels belong to a task and follow its edit rule
+// (managers+, or the task's assignee/reporter); everyone in the workspace can
+// see them. Labels are a per-workspace list managed by managers+. The
+// database sets workspace, creator and completion details itself (triggers
+// in 0011), caps counts under per-task / per-workspace locks, and the
+// composite FK keeps a task's labels in the task's own workspace.
+
+export { LABEL_COLORS } from "../lib/labels/colors";
+
+export const taskChecklistItems = pgTable(
+  "task_checklist_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    // Set by the database from the task (trigger), never by the caller.
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    position: integer("position").notNull().default(0),
+    isDone: boolean("is_done").notNull().default(false),
+    // Set by the database when is_done changes.
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    completedBy: uuid("completed_by").references(() => users.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    index("task_checklist_items_task_idx").on(t.taskId, t.position),
+    index("task_checklist_items_workspace_idx").on(t.workspaceId),
+    index("task_checklist_items_completed_by_idx").on(t.completedBy),
+    index("task_checklist_items_created_by_idx").on(t.createdBy),
+    check("task_checklist_items_body_length", sql`char_length(${t.body}) BETWEEN 1 AND 200`),
+    check("task_checklist_items_done_consistent", sql`${t.isDone} = (${t.completedAt} IS NOT NULL)`),
+  ],
+).enableRLS();
+
+export const labels = pgTable(
+  "labels",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    color: text("color").notNull().default("gray"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ...timestamps,
+  },
+  (t) => [
+    // Target of task_labels' same-workspace composite FK.
+    unique("labels_id_workspace_id_unique").on(t.id, t.workspaceId),
+    uniqueIndex("labels_workspace_name_idx").on(t.workspaceId, sql`lower(${t.name})`),
+    index("labels_created_by_idx").on(t.createdBy),
+    check("labels_name_length", sql`char_length(${t.name}) BETWEEN 1 AND 40`),
+    check("labels_color", sql`${t.color} IN ('gray', 'red', 'orange', 'amber', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink')`),
+  ],
+).enableRLS();
+
+export const taskLabels = pgTable(
+  "task_labels",
+  {
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    labelId: uuid("label_id").notNull(),
+    // Set by the database from the task (trigger), never by the caller.
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.taskId, t.labelId] }),
+    // The label must be in the task's workspace; deleting a label removes it from tasks.
+    foreignKey({
+      name: "task_labels_label_workspace_fk",
+      columns: [t.labelId, t.workspaceId],
+      foreignColumns: [labels.id, labels.workspaceId],
+    }).onDelete("cascade"),
+    index("task_labels_label_idx").on(t.labelId, t.workspaceId),
+    index("task_labels_workspace_idx").on(t.workspaceId),
+    index("task_labels_created_by_idx").on(t.createdBy),
   ],
 ).enableRLS();
 

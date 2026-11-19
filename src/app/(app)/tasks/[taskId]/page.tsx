@@ -11,6 +11,8 @@ import { withRls } from "@/db/rls";
 import {
   canAssignTask,
   canDeleteComment,
+  canEditChecklist,
+  canManageLabels,
   canDeleteTask,
   canUpdateComment,
   canUpdateTask,
@@ -21,6 +23,8 @@ import { PRIORITY_LABEL, isOpen, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
 import { listActivity } from "@/lib/activity/queries";
 import { listAttachments } from "@/lib/attachments/attachments";
+import { listChecklist } from "@/lib/checklists/data";
+import { labelsForTasks, listLabels } from "@/lib/labels/data";
 import { canAttach, canDeleteAttachment } from "@/lib/attachments/rules";
 import { extractMentionIds } from "@/lib/notifications/mentions";
 import { namesFor } from "@/lib/notifications/queries";
@@ -29,8 +33,10 @@ import { getTask, listComments } from "@/lib/tasks/queries";
 import { nextStatus } from "@/lib/tasks/schemas";
 
 import { Attachments, type AttachmentItem } from "./attachments";
+import { Checklist, type ChecklistItemView } from "./checklist";
 import { Comments, type CommentView } from "./comments";
 import { AssigneeControl, DeleteTask, DetailsEditor, StatusControl } from "./task-controls";
+import { TaskLabels } from "./task-labels";
 
 export const metadata: Metadata = { title: "Task · WorkPilot" };
 
@@ -66,18 +72,28 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     const task = await getTask(tx, workspace.id, taskId);
     if (!task) return null;
     // Active members feed both the assignee picker (managers+) and @mentions (everyone).
-    const [comments, activeMembers, attachments, activity] = await Promise.all([
+    const [comments, activeMembers, attachments, activity, checklist, taskLabels, allLabels] = await Promise.all([
       listComments(tx, workspace.id, taskId),
       listActiveMemberOptions(tx, workspace.id),
       listAttachments(tx, workspace.id, taskId),
       listActivity(tx, workspace.id, { kind: "task", taskId }),
+      listChecklist(tx, workspace.id, taskId),
+      labelsForTasks(tx, workspace.id, [taskId]),
+      listLabels(tx, workspace.id),
     ]);
     // Names for everyone mentioned, including people who have since left.
     const mentionNames = await namesFor(tx, [...new Set(comments.flatMap((c) => extractMentionIds(c.body)))]);
-    return { task, comments, activeMembers, mentionNames, attachments, activity };
+    return { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels: taskLabels.get(taskId) ?? [], allLabels };
   });
   if (!data) notFound();
-  const { task, comments, activeMembers, mentionNames, attachments, activity } = data;
+  const { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels, allLabels } = data;
+  const checklistItems: ChecklistItemView[] = checklist.map((c) => ({
+    id: c.id,
+    body: c.body,
+    isDone: c.isDone,
+    completedAt: c.completedAt?.toISOString() ?? null,
+    completedByName: c.completedByName,
+  }));
   const attachmentItems: AttachmentItem[] = attachments.map((a) => ({
     id: a.id,
     fileName: a.fileName,
@@ -91,6 +107,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
 
   const ref = { assigneeId: task.assigneeId, reporterId: task.reporterId };
   const canEdit = canUpdateTask(actor, ref);
+  const canEditList = canEditChecklist(actor, ref);
   const canAssignAny = isManager(actor);
   const canClaim = !canAssignAny && task.assigneeId === null && canAssignTask(actor, ref, user.id);
   const key = `${task.projectKey}-${task.number}`;
@@ -160,6 +177,19 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
           </Card>
 
           <Card>
+            <CardHeader title="Labels" />
+            <div className="p-5">
+              <TaskLabels
+                taskId={task.id}
+                labels={labels}
+                allLabels={allLabels.map((l) => ({ id: l.id, name: l.name, color: l.color }))}
+                canEdit={canEditList}
+                canManage={canManageLabels(actor)}
+              />
+            </div>
+          </Card>
+
+          <Card>
             <CardHeader title="Details" />
             <dl className="divide-y divide-line px-5">
               <Row icon={UserRound} label="Assignee">
@@ -195,6 +225,13 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
             )}
           </Card>
         </aside>
+
+          <Card className="xl:col-span-2">
+            <CardHeader title="Checklist" />
+            <div className="p-5 sm:p-6">
+              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList} />
+            </div>
+          </Card>
 
           <Card className="xl:col-span-2">
             <CardHeader

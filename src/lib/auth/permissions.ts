@@ -157,6 +157,17 @@ export function canAssignTask(
 export const canDeleteTask: (actor: Actor, task?: TaskRef) => boolean = (actor) =>
   isAdmin(actor);
 
+/**
+ * Checklist items and a task's labels (migration 0011) follow the task's edit
+ * rule: managers+, or the task's assignee or reporter. No exception for
+ * unassigned tasks: take the task first. private.can_edit_task enforces the
+ * same rule in the database.
+ */
+export const canEditChecklist = (actor: Actor, task: TaskRef): boolean => canUpdateTask(actor, task);
+export const canLabelTask = canEditChecklist;
+/** Create, rename, recolour and delete the workspace's labels: managers, admins and owners. */
+export const canManageLabels = (actor: Actor): boolean => isManager(actor);
+
 // ---------- Comments ----------
 
 export type CommentRef = { authorId: string | null };

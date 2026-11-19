@@ -1,0 +1,111 @@
+-- =============================================================================
+-- APPLIED TO DEVELOPMENT ONLY (2026-11-20, owner-approved). NOT applied to
+-- production (needs 0010 first and a separate approval).
+-- Migration 0011 (Phase 4, stage 11): task checklists
+-- and labels, plus indexes on the 10 foreign keys db:audit has flagged.
+-- The SQL to apply is drizzle/0011_checklists_labels.sql (this file explains
+-- it). Plan approved 2026-11-19 with decisions D1-D4 as recommended:
+--   D1 labels are managed by managers, admins and owners
+--   D2 no activity-history entries for checklists/labels in this stage
+--   D3 include the 10 foreign-key indexes
+--   D4 employees can't edit an unassigned task's checklist (take it first)
+--
+-- ORDER: needs migration 0010 first. Production is at 0009; Drizzle would
+-- apply 0010 then 0011, in one transaction.
+--
+-- NEW TABLES (all with RLS; no existing table, policy or grant changes)
+--   task_checklist_items  id, task, workspace*, body (1-200), position*,
+--                         is_done, completed_at*, completed_by*, created_by*,
+--                         created_at*, updated_at*
+--   labels                id, workspace, name (1-40, unique per workspace
+--                         ignoring capitals), color (10-colour palette),
+--                         created_by*, timestamps*
+--   task_labels           task, label, workspace*, created_by*, created_at*
+--   (* = set by the database, never by the caller)
+--
+-- WHO CAN DO WHAT
+--   See checklist items, labels and task labels: active members of the
+--     workspace (private.has_role(workspace, 'member'): suspended members,
+--     accounts and workspaces excluded). anon: nothing.
+--   Add / edit / tick / reorder / delete checklist items, and add or remove
+--     a task's labels: whoever may edit the task, via the new
+--     private.can_edit_task(task): managers+, or the task's assignee or
+--     reporter. Unlike tasks_update, NO exception for unassigned tasks (D4).
+--   Create / rename / recolour / delete labels: managers+ (D1).
+--
+-- HOW THE DATABASE ENFORCES IT
+--   - Column grants: callers may send only checklist (task_id, body) on
+--     insert and (body, position, is_done) on update; labels (workspace_id,
+--     name, color) / (name, color); task_labels (task_id, label_id).
+--   - Triggers (invoker rights, search_path '') set the workspace from the
+--     task, the creator from auth.uid(), positions (appended at the end),
+--     timestamps, and who/when an item was completed. Task, workspace and
+--     creator can never change on update.
+--   - task_labels has a composite FK (label_id, workspace_id) ->
+--     labels(id, workspace_id): a label from another workspace can't be put
+--     on a task, even by a hand-crafted request.
+--   - Limits: 50 checklist items per task, 10 labels per task, 100 labels per
+--     workspace, each checked under a per-task / per-workspace advisory
+--     transaction lock, so simultaneous requests can't exceed them.
+--   - Deleting a task, label or workspace removes the related rows (FK
+--     cascade); deleting a user keeps their items (created_by/completed_by
+--     set to null).
+--
+-- CONCURRENCY
+--   - Two additions at once: the per-task lock queues them; positions stay
+--     unique, and only one can take the 50th slot.
+--   - Ticking sets a value (is_done = true/false), not a toggle, so a double
+--     click can't undo itself.
+--   - Reordering (app): swaps two items' positions in one transaction, locking
+--     both rows in id order, so two reorders queue instead of deadlocking.
+--   - A label deleted while being added to a task: the FK fails cleanly
+--     (shown as "That label no longer exists").
+--
+-- RISKS
+--   - New SECURITY-relevant code: can_edit_task and 4 trigger functions. All
+--     are invoker rights (no SECURITY DEFINER), so RLS still applies inside.
+--   - The 10 new indexes are built with a normal CREATE INDEX: it briefly
+--     blocks writes to those tables. At this size, milliseconds.
+--   - A caller from another workspace gets "Task not found" (23503) rather
+--     than a permission error, because the trigger can't see the task. This
+--     is intended: it doesn't reveal that the task exists (same as
+--     attachments).
+--   - Rollback deletes all checklists and labels (see the rollback file).
+--
+-- TESTS (development database; migration applied ONLY inside rolled-back
+-- transactions, nothing kept)
+--   node scripts/db/test-rls.mjs --dry-run drizzle/0011_checklists_labels.sql
+--   -> 251/251: the 212 existing cases plus 39 new ones covering seeing,
+--      adding (assignee, reporter, manager allowed; colleague's task,
+--      unassigned task, other workspace, anon refused), database-set fields,
+--      forged columns refused, tick/untick records, colleague can't
+--      tick/delete, 50-item cap, label management (manager yes, employee no,
+--      other workspace no, unique names, palette only, no moving), task
+--      labels (edit rule, cross-workspace labels refused both ways, 10-label
+--      cap, label delete cascades), task delete cascades.
+--   Migration + rollback in one rolled-back run: back to 212/212 with the
+--   0011 cases skipped.
+--   Audit checks with 0011 applied: RLS on every table, no anon grants, new
+--   functions pin search_path and aren't executable by anon, and NO
+--   unindexed foreign keys (the long-standing db:audit warning goes away).
+--   node scripts/db/test-checklist-race.mjs (two real sessions, committed
+--   test data, always deleted): runs once 0011 is applied to development.
+--
+-- RESULTS ON DEVELOPMENT, AFTER APPLYING
+--   Before applying: verified that .env.local's refs all point at the
+--   development project and differ from production's.
+--   - test-checklist-race.mjs: PASS (two additions at once get distinct
+--     positions; two people adding the 50th item: one succeeds, 50 items).
+--   - db:test-rls 251/251, db:audit 0 fail and 0 warnings (the long-standing
+--     unindexed-foreign-key warning is gone).
+--
+-- PLAN (each step needs approval)
+--   1. Apply to DEVELOPMENT (`npm run db:migrate`) after checking the
+--      connection points at the development project.
+--   2. On development: race test, db:audit, db:test-rls, then build the app
+--      (checklist card, labels, /labels page, filters, chips, CSV columns)
+--      with unit, integration and browser tests; visual checks.
+--   3. Production: after 0010, the same rehearsal there, then apply.
+--
+-- ROLLBACK: docs/proposals/0011-checklists-labels-rollback.sql
+-- =============================================================================

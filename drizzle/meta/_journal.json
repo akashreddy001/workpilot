@@ -78,6 +78,13 @@
       "when": 1795103431818,
       "tag": "0010_owner_step_down",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795109733617,
+      "tag": "0011_checklists_labels",
+      "breakpoints": true
     }
   ]
 }

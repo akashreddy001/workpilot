@@ -260,6 +260,76 @@ test.describe("reports (Stage 10)", () => {
   });
 });
 
+test.describe("checklists and labels (Stage 11)", () => {
+  test("the assignee works through a checklist: add, tick, rename, reorder, delete", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto(`/tasks/${f().taskId}`);
+    const add = page.getByLabel("New checklist item");
+    for (const item of ["Collect screenshots", "Write intro", "Proofread"]) {
+      await add.fill(item);
+      await page.getByRole("button", { name: "Add", exact: true }).click();
+      await expect(page.getByText(item, { exact: true })).toBeVisible();
+    }
+    await expect(page.getByLabel("New checklist item")).toHaveValue("");
+
+    await page.getByRole("checkbox", { name: "Collect screenshots" }).check();
+    await expect(page.getByText("1 of 3 done")).toBeVisible();
+    await expect(page.getByText(/Done by Ezra Employee/)).toBeVisible();
+
+    await page.getByRole("button", { name: 'Actions for "Write intro"' }).click();
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await page.getByLabel("Item text").fill("Write the intro");
+    await page.getByRole("button", { name: "Save" }).click();
+    await expect(page.getByText("Write the intro", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: 'Actions for "Proofread"' }).click();
+    await page.getByRole("menuitem", { name: "Move up" }).click();
+    await expect(page.locator("li label").filter({ hasText: /^(Collect screenshots|Write the intro|Proofread)$/ })).toHaveText(["Collect screenshots", "Proofread", "Write the intro"]);
+
+    await page.getByRole("button", { name: 'Actions for "Write the intro"' }).click();
+    await page.getByRole("menuitem", { name: "Delete" }).click();
+    await expect(page.getByText("Write the intro", { exact: true })).toHaveCount(0);
+
+    // Everything was saved.
+    await page.reload();
+    await expect(page.getByText("1 of 2 done")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "Collect screenshots" })).toBeChecked();
+  });
+
+  test("a colleague who isn't on the task sees the checklist read-only", async ({ page }) => {
+    await signIn(page, f().longmail.email);
+    await page.goto(`/tasks/${f().taskId}`);
+    await expect(page.getByRole("heading", { name: "Checklist" })).toBeVisible();
+    await expect(page.getByLabel("New checklist item")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Edit labels" })).toHaveCount(0);
+    for (const box of await page.getByRole("checkbox").all()) await expect(box).toBeDisabled();
+  });
+
+  test("a manager creates a label, puts it on a task, and filters the list and board by it", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/labels");
+    await page.getByLabel("New label").fill("Launch");
+    await page.getByText("Purple", { exact: true }).locator("..").click();
+    await page.getByRole("button", { name: "Create label" }).click();
+    await expect(page.getByRole("main").getByText('Created "Launch".')).toBeVisible();
+
+    await page.goto(`/tasks/${f().taskId}`);
+    await page.getByRole("button", { name: "Edit labels" }).click();
+    await page.getByRole("dialog").getByRole("checkbox", { name: /Launch/ }).check();
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("main").getByText("Launch", { exact: true }).filter({ visible: true })).toHaveCount(1);
+
+    await page.goto("/tasks?view=all");
+    await page.getByLabel("Label").selectOption({ label: "Launch" });
+    await expect(page).toHaveURL(/label=/);
+    await expect(page.getByRole("main").getByRole("link", { name: "Prepare launch notes" })).toBeVisible();
+    await expect(page.getByRole("main")).toContainText("1 task");
+
+    await page.goto(page.url().replace("/tasks?", "/tasks?layout=board&"));
+    await expect(page.getByRole("main").getByText("Launch", { exact: true }).filter({ visible: true })).toHaveCount(1);
+  });
+});
+
 test.describe("layout on phones", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 
@@ -329,5 +399,6 @@ test.describe("permissions", () => {
     const text = Buffer.concat(body).toString("utf8");
     expect(text.charCodeAt(0)).toBe(0xfeff);
     expect(text).toContain(`${f().taskKey},Prepare launch notes,End to end`);
+    expect(text.split("\r\n")[0]).toMatch(/,Labels,Checklist$/);
   });
 });

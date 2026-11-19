@@ -98,7 +98,7 @@ export function Menu({
 }
 
 export const menuItemClass =
-  "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-fg hover:bg-surface-hover focus:bg-surface-hover focus:outline-none [&_svg]:size-4 [&_svg]:text-muted";
+  "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-fg hover:bg-surface-hover focus:bg-surface-hover focus:outline-none disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4 [&_svg]:text-muted";
 
 export function MenuLabel({ children }: { children: ReactNode }) {
   return <div className="px-2.5 py-2 text-xs text-muted">{children}</div>;

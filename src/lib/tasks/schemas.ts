@@ -89,6 +89,8 @@ export const taskListQuerySchema = z.object({
   status: z.enum(["open", "done", "all"]).catch("open"),
   priority: z.enum(TASK_PRIORITIES).optional().catch(undefined),
   q: z.string().trim().max(100).catch(""),
+  // A label id (migration 0011); anything else means "any label".
+  label: z.string().uuid().optional().catch(undefined),
   page: z.coerce.number().int().min(1).max(10_000).catch(1),
 });
 export type TaskListQuery = z.infer<typeof taskListQuerySchema>;

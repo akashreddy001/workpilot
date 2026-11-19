@@ -13,10 +13,12 @@ import {
   canDeleteProject,
   canDeleteTask,
   canDeleteWorkspace,
+  canEditChecklist,
   canExportReports,
   canEditMemberProfile,
   canInviteMembers,
   canLeaveWorkspace,
+  canManageLabels,
   canManageDepartments,
   canRemoveMember,
   canSetMemberStatus,
@@ -120,6 +122,23 @@ describe("leaving the workspace", () => {
     expect(canStepDown(owner, 0)).toBe(false);
     expect(canStepDown(admin, 1)).toBe(false);
     expect(canStepDown(employee, 3)).toBe(false);
+  });
+});
+
+describe("checklists and labels (0011)", () => {
+  const manager: Actor = { userId: "m", role: "manager" };
+  it("checklists follow the task's edit rule, with no unassigned-task exception", () => {
+    expect(canEditChecklist(employee, { assigneeId: employee.userId, reporterId: null })).toBe(true);
+    expect(canEditChecklist(employee, { assigneeId: null, reporterId: employee.userId })).toBe(true);
+    expect(canEditChecklist(employee, { assigneeId: "someone", reporterId: "else" })).toBe(false);
+    expect(canEditChecklist(employee, { assigneeId: null, reporterId: "else" })).toBe(false);
+    expect(canEditChecklist(manager, { assigneeId: "someone", reporterId: "else" })).toBe(true);
+  });
+  it("labels are managed by managers, admins and owners", () => {
+    expect(canManageLabels(employee)).toBe(false);
+    expect(canManageLabels(manager)).toBe(true);
+    expect(canManageLabels(admin)).toBe(true);
+    expect(canManageLabels(owner)).toBe(true);
   });
 });
 

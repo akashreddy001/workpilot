@@ -4,9 +4,11 @@ import { ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
 import Link from "next/link";
 import { useOptimistic, useState, useTransition, type DragEvent } from "react";
 
-import { DueText, PriorityIcon } from "@/components/app/work-items";
+import { LabelChips } from "@/components/app/label-chip";
+import { ChecklistBadge, DueText, PriorityIcon } from "@/components/app/work-items";
 import { ActionMessage } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
+import type { Label } from "@/lib/labels/logic";
 import { STATUS_LABEL, isOpen } from "@/lib/dashboard/logic";
 import { BOARD_COLUMNS, neighbourColumn, type BoardStatus } from "@/lib/tasks/board";
 
@@ -22,6 +24,8 @@ export type BoardCardView = {
   projectName: string;
   assigneeName: string | null;
   canMove: boolean;
+  labels: Label[];
+  checklist?: { done: number; total: number };
 };
 
 type Move = { id: string; to: BoardStatus };
@@ -130,7 +134,9 @@ export function TaskBoard({ cards, counts, today }: { cards: BoardCardView[]; co
                         <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                           <span className="font-mono">{c.key}</span>
                           <DueText due={c.dueDate} today={today} open={isOpen(c.status)} />
+                          <ChecklistBadge progress={c.checklist} />
                         </p>
+                        {c.labels.length > 0 && <LabelChips labels={c.labels} max={2} className="mt-1.5" />}
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <span className="truncate text-xs text-subtle">{c.assigneeName ?? "Unassigned"}</span>
                           {c.canMove && (

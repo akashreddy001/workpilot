@@ -12,6 +12,8 @@ import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { cn } from "@/lib/cn";
 import { todayIso } from "@/lib/dashboard/logic";
 import { BOARD_COLUMNS } from "@/lib/tasks/board";
+import { checklistSummaries } from "@/lib/checklists/data";
+import { labelsForTasks, listLabels } from "@/lib/labels/data";
 import { TASK_PAGE_SIZE, listBoardTasks, listTasks } from "@/lib/tasks/queries";
 import { taskListQuerySchema, type TaskListQuery } from "@/lib/tasks/schemas";
 
@@ -96,7 +98,16 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
   );
 
   if (board) {
-    const data = await withRls(user, (tx) => listBoardTasks(tx, workspace.id, user.id, query));
+    const { data, labelMap, checklists, allLabels } = await withRls(user, async (tx) => {
+      const data = await listBoardTasks(tx, workspace.id, user.id, query);
+      const ids = BOARD_COLUMNS.flatMap((c) => data.columns[c].map((t) => t.id));
+      const [labelMap, checklists, allLabels] = await Promise.all([
+        labelsForTasks(tx, workspace.id, ids),
+        checklistSummaries(tx, workspace.id, ids),
+        listLabels(tx, workspace.id),
+      ]);
+      return { data, labelMap, checklists, allLabels };
+    });
     const cards: BoardCardView[] = BOARD_COLUMNS.flatMap((col) =>
       data.columns[col].map((t) => ({
         id: t.id,
@@ -108,6 +119,8 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
         projectName: t.projectName,
         assigneeName: t.assigneeName,
         canMove: canUpdateTask(actor, t),
+        labels: labelMap.get(t.id) ?? [],
+        checklist: checklists.get(t.id),
       })),
     );
     const total = BOARD_COLUMNS.reduce((n, c) => n + data.counts[c], 0);
@@ -115,15 +128,24 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
       <div className="space-y-6">
         <PageHeader title="Tasks" description={`${total} ${total === 1 ? "task" : "tasks"} on the board · ${view.label.toLowerCase()}`} actions={exportButton} />
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line">{viewTabs}<div className="order-first ml-auto pb-1.5 sm:order-none">{layoutToggle}</div></div>
-        <TaskFilters hideStatus />
+        <TaskFilters hideStatus labels={allLabels} />
         <TaskBoard cards={cards} counts={data.counts} today={today} />
       </div>
     );
   }
 
-  const { rows, total } = await withRls(user, (tx) => listTasks(tx, workspace.id, user.id, query));
+  const { rows, total, labelMap, checklists, allLabels } = await withRls(user, async (tx) => {
+    const { rows, total } = await listTasks(tx, workspace.id, user.id, query);
+    const ids = rows.map((r) => r.id);
+    const [labelMap, checklists, allLabels] = await Promise.all([
+      labelsForTasks(tx, workspace.id, ids),
+      checklistSummaries(tx, workspace.id, ids),
+      listLabels(tx, workspace.id),
+    ]);
+    return { rows, total, labelMap, checklists, allLabels };
+  });
   const pages = Math.max(1, Math.ceil(total / TASK_PAGE_SIZE));
-  const filtered = Boolean(query.q || query.priority || query.status !== "open");
+  const filtered = Boolean(query.q || query.priority || query.label || query.status !== "open");
 
   return (
     <div className="space-y-6">
@@ -131,7 +153,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
 
       <div className="flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line">{viewTabs}<div className="order-first ml-auto pb-1.5 sm:order-none">{layoutToggle}</div></div>
 
-      <TaskFilters />
+      <TaskFilters labels={allLabels} />
 
       <Card className="overflow-hidden">
         {rows.length === 0 ? (
@@ -143,7 +165,14 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
         ) : (
           <ItemList>
             {rows.map((t) => (
-              <TaskRow key={t.id} task={t} today={today} showAssignee={query.view !== "mine"} />
+              <TaskRow
+                key={t.id}
+                task={t}
+                today={today}
+                showAssignee={query.view !== "mine"}
+                labels={labelMap.get(t.id)}
+                checklist={checklists.get(t.id)}
+              />
             ))}
           </ItemList>
         )}

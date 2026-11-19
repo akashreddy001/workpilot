@@ -1,0 +1,114 @@
+// Test data for the end-to-end run, created straight in the database and
+// removed afterwards. Everything is marked "e2e-<run>" so clean-up can never
+// touch real data.
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import path from "node:path";
+
+import { config } from "dotenv";
+import postgres from "postgres";
+
+config({ path: path.join(__dirname, "..", ".env.local"), quiet: true });
+
+export const STATE_FILE = path.join(__dirname, ".auth", "fixture.json");
+
+export type Fixture = {
+  run: string;
+  password: string;
+  workspaceSlug: string;
+  owner: { id: string; email: string; name: string };
+  employee: { id: string; email: string; name: string };
+  projectId: string;
+  taskId: string; // assigned to the employee, reported by the owner
+  taskKey: string;
+};
+
+const sql = () => postgres(process.env.DATABASE_URL_DIRECT!, { max: 1, onnotice: () => {} });
+
+export async function createFixture(): Promise<Fixture> {
+  const db = sql();
+  try {
+    const run = randomUUID().slice(0, 8);
+    const password = randomBytes(18).toString("base64url");
+    const [ext] = await db`select n.nspname as s from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname = 'crypt' limit 1`;
+    const mkUser = async (role: string, name: string) => {
+      const id = randomUUID();
+      const email = `e2e-${role}-${run}@itest.workpilot.test`;
+      await db.unsafe(
+        `insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change)
+         values ('00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated', $2, "${ext.s}".crypt($3, "${ext.s}".gen_salt('bf')), now(),
+                 '{"provider":"email","providers":["email"]}', $4::jsonb, now(), now(), '', '', '', '')`,
+        // Pass the object itself: the driver JSON-encodes it for the jsonb column
+        // (a pre-stringified value would be stored as a JSON string and break Auth).
+        [id, email, password, { name }],
+      );
+      await db`insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
+        values (${id}, ${id}, ${db.json({ sub: id, email, email_verified: true })}, 'email', now(), now())`;
+      return { id, email, name };
+    };
+    const owner = await mkUser("owner", "Olive Owner");
+    const employee = await mkUser("employee", "Ezra Employee");
+    const workspaceSlug = `e2e-${run}`;
+    const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
+    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member')`;
+    const [project] = await db`insert into public.projects (workspace_id, key, name) values (${ws.id}, 'E2E', 'End to end') returning id`;
+    const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
+      values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
+    const fixture: Fixture = {
+      run, password, workspaceSlug, owner, employee,
+      projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
+    };
+    mkdirSync(path.dirname(STATE_FILE), { recursive: true });
+    writeFileSync(STATE_FILE, JSON.stringify(fixture));
+    return fixture;
+  } finally {
+    await db.end();
+  }
+}
+
+export function readFixture(): Fixture {
+  return JSON.parse(readFileSync(STATE_FILE, "utf8")) as Fixture;
+}
+
+/**
+ * Uploaded files first: Supabase only deletes Storage files through its API,
+ * and Storage lets the workspace owner delete them (no service key needed).
+ */
+async function removeUploadedFiles(): Promise<void> {
+  let f: Fixture;
+  try {
+    f = readFixture();
+  } catch {
+    return; // no fixture from this run
+  }
+  const { createClient } = await import("@supabase/supabase-js");
+  const client = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { error } = await client.auth.signInWithPassword({ email: f.owner.email, password: f.password });
+  if (error) return;
+  const db = sql();
+  try {
+    const rows = await db<{ name: string }[]>`
+      select o.name from storage.objects o
+      join public.workspaces w on o.name like w.id::text || '/%'
+      where o.bucket_id = 'task-attachments' and w.slug = ${f.workspaceSlug}`;
+    if (rows.length) await client.storage.from("task-attachments").remove(rows.map((r) => r.name));
+  } finally {
+    await db.end();
+    await client.auth.signOut({ scope: "local" });
+  }
+}
+
+/** Removes this run's data, plus any e2e leftovers from runs that were interrupted. */
+export async function deleteFixtures(): Promise<void> {
+  await removeUploadedFiles();
+  const db = sql();
+  try {
+    await db`delete from public.workspaces where slug like 'e2e-%' and slug ~ '^e2e-[0-9a-f]{8}$'`;
+    await db`delete from auth.users where email ~ '^e2e-[a-z]+-[0-9a-f]{8}@itest\.workpilot\.test$'`;
+  } finally {
+    await db.end();
+  }
+  rmSync(path.dirname(STATE_FILE), { recursive: true, force: true });
+}

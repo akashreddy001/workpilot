@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { resetRequestSchema } from "@/lib/account/schemas";
+import { failedLoginGuard } from "@/lib/security/limits";
 import { createClient } from "@/lib/supabase/server";
 
 export type AuthFormState =
@@ -38,10 +39,25 @@ export async function login(
   if (!password) fieldErrors.password = "Enter your password.";
   if (Object.keys(fieldErrors).length) return { fieldErrors, email };
 
+  // Best-effort lock after repeated failures for this email from this address
+  // (Supabase Auth's own per-IP limits are the main protection).
+  const h = await headers();
+  const ip = (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "unknown";
+  const guardKey = `${email.toLowerCase()}|${ip}`;
+  const tooMany = { error: "Too many sign-in attempts. Wait a few minutes, or reset your password.", email };
+  if (failedLoginGuard.isLocked(guardKey)) return tooMany;
+
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email, password });
 
   if (error) {
+    if (error.status === 429 || error.code === "over_request_rate_limit") return tooMany;
+    // An outage isn't a wrong password: say so, and don't count it as a failure.
+    if (error.status && error.status >= 500) {
+      console.error("sign-in unavailable", error.status, error.code);
+      return { error: "Sign-in isn't available right now. Please try again in a moment.", email };
+    }
+    failedLoginGuard.recordFailure(guardKey);
     if (error.code === "email_not_confirmed") {
       return {
         error: "Confirm your email first. Check your inbox for the link.",
@@ -52,6 +68,7 @@ export async function login(
     return { error: "Incorrect email or password.", email };
   }
 
+  failedLoginGuard.clear(guardKey);
   redirect(safeNext(formData.get("next")));
 }
 
@@ -70,9 +87,11 @@ export async function signup(
     fieldErrors.password = "Use at least 8 characters.";
   if (Object.keys(fieldErrors).length) return { fieldErrors, email, name };
 
+  // The configured site address wins; the request's Origin header is only a
+  // development fallback (Supabase also refuses redirects it doesn't allow).
   const origin =
-    (await headers()).get("origin") ??
     process.env.NEXT_PUBLIC_SITE_URL ??
+    (await headers()).get("origin") ??
     "http://localhost:3000";
 
   // Where to land after confirming (e.g. back to an invitation).
@@ -135,9 +154,10 @@ export async function requestPasswordReset(
     return { fieldErrors: { email: "Enter a valid email address." }, email: String(formData.get("email") ?? "") };
   }
   const { email } = parsed.data;
+  // The configured site address wins (see signup above).
   const origin =
-    (await headers()).get("origin") ??
     process.env.NEXT_PUBLIC_SITE_URL ??
+    (await headers()).get("origin") ??
     "http://localhost:3000";
 
   const supabase = await createClient();

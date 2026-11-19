@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { db } from "@/db";
 import { withRls } from "@/db/rls";
-import { activityLog, workspaceMembers, workspaces } from "@/db/schema";
+import { activityLog, taskComments, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import type { Actor } from "@/lib/auth/permissions";
 import { createProject, deleteProject, updateProject } from "@/lib/projects/mutations";
@@ -136,7 +136,9 @@ describe("reading: timelines, wording, pagination", () => {
     const t = await as("mgr", (tx) =>
       createTask(tx, actor("mgr"), ws, { projectId, title: "Busy", description: null, priority: "medium", assigneeId: ids.emp, dueDate: null }),
     );
-    for (let i = 0; i < 24; i++) await as("emp", (tx) => addComment(tx, actor("emp"), ws, t.id, `update ${i}`));
+    // Inserted directly (the activity trigger still fires): 24 comments through
+    // the app in a few seconds would hit the comment rate limit, by design.
+    for (let i = 0; i < 24; i++) await db.insert(taskComments).values({ taskId: t.id, authorId: ids.emp, body: `update ${i}` });
     const all = await rawLog(eq(activityLog.taskId, t.id));
     expect(all).toHaveLength(25);
 

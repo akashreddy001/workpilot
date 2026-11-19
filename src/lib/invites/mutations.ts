@@ -9,6 +9,7 @@ import type { SessionUser } from "@/lib/auth/dal";
 import { PermissionError, assertAllowed, canInviteMembers, type Actor } from "@/lib/auth/permissions";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 import type { InviteCreateInput } from "./schemas";
 import { generateInviteToken, hashInviteToken, inviteExpiry, inviteState, isWellFormedToken } from "./tokens";
@@ -52,6 +53,7 @@ export async function createInvite(
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), sql`lower(${users.email}) = ${input.email}`))
     .limit(1);
   if (member) throw new FieldError("email", "This person is already a member of this workspace.");
+  await enforceRateLimit(tx, "invite", actor.userId);
 
   try {
     // An expired invite still holds the "one pending invite per email" slot;

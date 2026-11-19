@@ -40,3 +40,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Playwright end-to-end runs
+/test-results/
+/playwright-report/
+/e2e/.auth/

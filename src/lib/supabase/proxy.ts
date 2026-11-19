@@ -3,7 +3,13 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getSupabaseEnv } from "./env";
 
-const PROTECTED_PREFIXES = ["/dashboard", "/onboarding", "/suspended", "/account", "/reset-password"];
+// Signed-out visitors are sent to /login before the page even starts. Every
+// page and action still checks the user itself; this is just the fast path.
+const PROTECTED_PREFIXES = [
+  "/dashboard", "/onboarding", "/suspended", "/account", "/reset-password",
+  "/tasks", "/projects", "/people", "/settings", "/notifications", "/attachments",
+  "/activity", "/my-week", "/admin",
+];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
 
 function matches(path: string, prefixes: string[]) {

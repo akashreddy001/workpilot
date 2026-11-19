@@ -18,6 +18,7 @@ import {
 } from "@/lib/auth/permissions";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 import { completedAtFor, type TaskCreateInput, type TaskDetailsInput } from "./schemas";
 
@@ -83,6 +84,7 @@ export async function createTask(
     .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, input.projectId)))
     .limit(1);
   if (!project) throw new UserFacingError("That project doesn't exist or you can't see it.");
+  await enforceRateLimit(tx, "task", actor.userId);
   try {
     const [row] = await tx
       .insert(tasks)
@@ -179,6 +181,7 @@ export async function deleteTask(tx: RlsTx, actor: Actor, workspaceId: string, t
 export async function addComment(tx: RlsTx, actor: Actor, workspaceId: string, taskId: string, body: string) {
   assertAllowed(canCreateComment(actor));
   await loadTask(tx, workspaceId, taskId);
+  await enforceRateLimit(tx, "comment", actor.userId);
   try {
     const [row] = await tx
       .insert(taskComments)

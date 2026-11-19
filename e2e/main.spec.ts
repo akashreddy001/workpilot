@@ -1,0 +1,148 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { readFixture } from "./fixture";
+
+// The main flows, in a real browser against a production build. Each test
+// signs in fresh, so they don't depend on each other's state.
+
+const f = () => readFixture();
+
+async function signIn(page: Page, email: string) {
+  await page.goto("/login");
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(f().password);
+  await page.getByRole("button", { name: /sign in/i }).click();
+  await expect(page).toHaveURL(/\/dashboard/);
+}
+
+test.describe("platform", () => {
+  test("health check reports the app and database are up", async ({ request }) => {
+    const res = await request.get("/api/health");
+    expect(res.status()).toBe(200);
+    expect(await res.json()).toMatchObject({ status: "ok", database: "ok" });
+    expect(res.headers()["cache-control"]).toContain("no-store");
+  });
+
+  test("every page carries the security headers", async ({ request }) => {
+    const res = await request.get("/login");
+    const h = res.headers();
+    expect(h["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(h["content-security-policy"]).toContain("object-src 'none'");
+    expect(h["content-security-policy"]).not.toContain("unsafe-eval"); // production build
+    expect(h["x-frame-options"]).toBe("DENY");
+    expect(h["x-content-type-options"]).toBe("nosniff");
+    expect(h["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+    expect(h["strict-transport-security"]).toContain("max-age=31536000");
+    expect(h["x-powered-by"]).toBeUndefined();
+  });
+
+  test("the app runs with the CSP enforced (no blocked scripts)", async ({ page }) => {
+    const violations: string[] = [];
+    page.on("console", (m) => {
+      if (m.type() === "error" && /Content Security Policy/i.test(m.text())) violations.push(m.text());
+    });
+    await signIn(page, f().owner.email);
+    await page.goto(`/tasks/${f().taskId}`);
+    await expect(page.getByRole("heading", { name: "Prepare launch notes" })).toBeVisible();
+    expect(violations).toEqual([]);
+  });
+});
+
+test.describe("sign-in", () => {
+  test("signed-out visitors are sent to sign in, then back", async ({ page }) => {
+    await page.goto("/tasks");
+    await expect(page).toHaveURL(/\/login\?next=%2Ftasks/);
+  });
+
+  test("a wrong password gets one neutral message", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(f().owner.email);
+    await page.getByLabel("Password", { exact: true }).fill("definitely-not-it");
+    await page.getByRole("button", { name: /sign in/i }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(/Incorrect email or password/);
+  });
+});
+
+test.describe("working on a task", () => {
+  test("employee starts work, comments with a mention; owner is notified and sees it in history", async ({ page, browser }) => {
+    await signIn(page, f().employee.email);
+    await page.goto(`/tasks/${f().taskId}`);
+    await page.getByRole("button", { name: /start work/i }).click();
+    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("changed the status from To do to In progress");
+
+    const box = page.getByRole("combobox", { name: /add a comment/i });
+    await box.fill("Draft is ready, ");
+    await box.pressSequentially("@oli");
+    await page.getByRole("option", { name: /Olive Owner/ }).click();
+    await box.pressSequentially("can you review?");
+    await page.getByRole("button", { name: /^comment$/i }).click();
+    await expect(page.getByRole("list", { name: "Comments" })).toContainText("@Olive Owner can you review?");
+
+    // The owner, in a separate session, gets a mention notification.
+    const ownerCtx = await browser.newContext();
+    const owner = await ownerCtx.newPage();
+    await signIn(owner, f().owner.email);
+    await owner.goto("/notifications?filter=unread");
+    await expect(owner.getByRole("main")).toContainText(`Ezra Employee mentioned you on ${f().taskKey} Prepare launch notes`);
+    await owner.goto("/activity");
+    await expect(owner.getByRole("main")).toContainText("Ezra Employee commented on");
+    await ownerCtx.close();
+  });
+
+  test("attach a file (browser to Storage, allowed by the CSP) and download it", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto(`/tasks/${f().taskId}`);
+    await page.locator('input[type="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("launch notes v1") });
+    const list = page.getByRole("list", { name: "Attachments" });
+    await expect(list.getByRole("link", { name: "notes.txt", exact: true })).toBeVisible();
+    const res = await page.request.get(await list.getByRole("link", { name: "notes.txt", exact: true }).getAttribute("href") as string);
+    expect(res.status()).toBe(200);
+    expect(await res.text()).toBe("launch notes v1");
+  });
+
+  test("board: move a card with the keyboard", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto("/tasks?layout=board");
+    const right = page.getByRole("button", { name: new RegExp(`Move ${f().taskKey} to In review`) });
+    await right.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("status").filter({ hasText: "Moved" })).toHaveText(`Moved ${f().taskKey} to In review.`);
+    await page.reload();
+    await expect(page.getByRole("region", { name: /^In review, 1 task/ })).toContainText("Prepare launch notes");
+  });
+
+  test("My week lists the task due tomorrow", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto("/my-week");
+    await expect(page.getByRole("heading", { name: "My week" })).toBeVisible();
+    // Tomorrow may fall in next week (on Sundays); check whichever week holds it.
+    const main = page.getByRole("main");
+    if (!(await main.getByText("Prepare launch notes").count())) await page.getByRole("link", { name: /next/i }).click();
+    await expect(main).toContainText("Prepare launch notes");
+  });
+});
+
+test.describe("permissions", () => {
+  test("employees don't get the export or the workspace feed", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto("/tasks");
+    await expect(page.getByRole("link", { name: /export csv/i })).toHaveCount(0);
+    expect((await page.request.get("/tasks/export")).status()).toBe(403);
+    expect((await page.request.get("/people/export")).status()).toBe(403);
+    await page.goto("/activity");
+    await expect(page.getByRole("main")).toContainText("Only managers, admins and owners can see the workspace feed");
+  });
+
+  test("owners download a CSV of tasks", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/tasks");
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: /export csv/i }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe(`workpilot-tasks-${f().workspaceSlug}-${new Date().toISOString().slice(0, 10)}.csv`);
+    const body = await (await file.createReadStream()).toArray();
+    const text = Buffer.concat(body).toString("utf8");
+    expect(text.charCodeAt(0)).toBe(0xfeff);
+    expect(text).toContain(`${f().taskKey},Prepare launch notes,End to end`);
+  });
+});

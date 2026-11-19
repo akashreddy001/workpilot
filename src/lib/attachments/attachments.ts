@@ -8,6 +8,7 @@ import type { RlsTx } from "@/db/rls";
 import { projects, taskAttachments, tasks, users } from "@/db/schema";
 import { PermissionError, type Actor } from "@/lib/auth/permissions";
 import { UserFacingError } from "@/lib/people/mutations";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 import { BUCKET, MAX_PER_TASK, PENDING_TTL_HOURS, canAttach, canDeleteAttachment, checkFile } from "./rules";
 
@@ -91,6 +92,7 @@ export async function startUpload(
     .where(and(eq(projects.workspaceId, workspaceId), eq(tasks.id, taskId)))
     .limit(1);
   if (!task) throw new UserFacingError("That task doesn't exist or you can't see it.");
+  await enforceRateLimit(tx, "upload", actor.userId);
 
   let row: { id: string; objectPath: string };
   try {

@@ -1,35 +1,19 @@
-import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { resolveEmailLink } from "@/lib/auth/email-links";
 import { createClient } from "@/lib/supabase/server";
 
-// Landing point for links in Supabase auth emails. Handles both link styles:
-// - ?token_hash=...&type=signup  (custom email template, recommended)
-// - ?code=...                    (default template, PKCE flow)
+// Landing point for links in Supabase auth emails (sign-up confirmation and
+// password reset). The rules (allowed link types, safe `next`, reset always
+// going to the new-password form) live in src/lib/auth/email-links.ts.
 export async function GET(request: NextRequest) {
-  const { searchParams } = request.nextUrl;
-  const tokenHash = searchParams.get("token_hash");
-  const type = searchParams.get("type") as EmailOtpType | null;
-  const code = searchParams.get("code");
-  const nextParam = searchParams.get("next") ?? "/dashboard";
-  const next =
-    nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.startsWith("/\\")
-      ? nextParam
-      : "/dashboard";
-
   const supabase = await createClient();
+  const result = await resolveEmailLink(request.nextUrl.searchParams, supabase.auth);
 
-  let ok = false;
-  if (tokenHash && type) {
-    const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
-    ok = !error;
-  } else if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    ok = !error;
-  }
-
-  const target = request.nextUrl.clone();
-  target.search = "";
-  target.pathname = ok ? next : "/auth/error";
+  // result.path is a same-site path (safeNext), so resolving it against this
+  // site's origin can't leave the site; query and fragment are kept as written.
+  const target = result.ok
+    ? new URL(result.path, request.nextUrl.origin)
+    : new URL(`/auth/error?reason=${result.reason}`, request.nextUrl.origin);
   return NextResponse.redirect(target);
 }

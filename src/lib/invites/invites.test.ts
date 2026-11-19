@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { disabledEmailSender, getEmailSender, resendEmailSender } from "@/lib/email";
+import { disabledEmailSender, getEmailSender, logEmailSender, resendEmailSender } from "@/lib/email";
 
 import { inviteCreateSchema } from "./schemas";
 import { generateInviteToken, hashInviteToken, inviteExpiry, inviteState, isWellFormedToken } from "./tokens";
@@ -63,6 +63,35 @@ describe("email sender", () => {
   });
   it("fails loudly for a provider that isn't implemented", () => {
     expect(() => getEmailSender("mailchimp")).toThrow(/isn't implemented/);
+  });
+});
+
+describe("log sender (development only)", () => {
+  it("prints the email instead of sending it", async () => {
+    const lines: string[] = [];
+    const result = await logEmailSender((l) => lines.push(l)).send({ to: "a@example.com", subject: "Hi\r\nthere", text: "Link: http://localhost:3000/invite/t" });
+    expect(result).toEqual({ sent: true });
+    expect(lines[0]).toContain("To: a@example.com");
+    expect(lines[0]).toContain("Subject: Hi there");
+    expect(lines[0]).toContain("http://localhost:3000/invite/t");
+  });
+
+  it("is refused in production, so invitation links never reach production logs", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const result = await getEmailSender("log", { NODE_ENV: "production" }).send({ to: "a@example.com", subject: "s", text: "secret-link" });
+    expect(result.sent).toBe(false);
+    expect(info).not.toHaveBeenCalled();
+    expect(JSON.stringify(error.mock.calls)).not.toContain("secret-link");
+    error.mockRestore();
+    info.mockRestore();
+  });
+
+  it("works in development", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    expect((await getEmailSender("log", { NODE_ENV: "development" }).send({ to: "a@example.com", subject: "s", text: "t" })).sent).toBe(true);
+    expect(info).toHaveBeenCalledOnce();
+    info.mockRestore();
   });
 });
 

@@ -20,6 +20,8 @@ export type Fixture = {
   employee: { id: string; email: string; name: string };
   /** Signed up but invited nowhere: must not be able to create a workspace (F1). */
   newcomer: { id: string; email: string; name: string };
+  /** Signed up but never opened the confirmation email. */
+  unconfirmed: { id: string; email: string; name: string };
   projectId: string;
   taskId: string; // assigned to the employee, reported by the owner
   taskKey: string;
@@ -33,24 +35,25 @@ export async function createFixture(): Promise<Fixture> {
     const run = randomUUID().slice(0, 8);
     const password = randomBytes(18).toString("base64url");
     const [ext] = await db`select n.nspname as s from pg_proc p join pg_namespace n on n.oid = p.pronamespace where p.proname = 'crypt' limit 1`;
-    const mkUser = async (role: string, name: string) => {
+    const mkUser = async (role: string, name: string, confirmed = true) => {
       const id = randomUUID();
       const email = `e2e-${role}-${run}@itest.workpilot.test`;
       await db.unsafe(
         `insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token, email_change_token_new, email_change)
-         values ('00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated', $2, "${ext.s}".crypt($3, "${ext.s}".gen_salt('bf')), now(),
+         values ('00000000-0000-0000-0000-000000000000', $1, 'authenticated', 'authenticated', $2, "${ext.s}".crypt($3, "${ext.s}".gen_salt('bf')), ${confirmed ? "now()" : "null"},
                  '{"provider":"email","providers":["email"]}', $4::jsonb, now(), now(), '', '', '', '')`,
         // Pass the object itself: the driver JSON-encodes it for the jsonb column
         // (a pre-stringified value would be stored as a JSON string and break Auth).
         [id, email, password, { name }],
       );
       await db`insert into auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
-        values (${id}, ${id}, ${db.json({ sub: id, email, email_verified: true })}, 'email', now(), now())`;
+        values (${id}, ${id}, ${db.json({ sub: id, email, email_verified: confirmed })}, 'email', now(), now())`;
       return { id, email, name };
     };
     const owner = await mkUser("owner", "Olive Owner");
     const employee = await mkUser("employee", "Ezra Employee");
     const newcomer = await mkUser("newcomer", "Nia Newcomer");
+    const unconfirmed = await mkUser("unconfirmed", "Uma Unconfirmed", false);
     const workspaceSlug = `e2e-${run}`;
     const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
     await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member')`;
@@ -58,7 +61,7 @@ export async function createFixture(): Promise<Fixture> {
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const fixture: Fixture = {
-      run, password, workspaceSlug, owner, employee, newcomer,
+      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });

@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { resetRequestSchema } from "@/lib/account/schemas";
+import { confirmLink, RESET_PASSWORD_PATH, safeNext } from "@/lib/auth/email-links";
 import { failedLoginGuard } from "@/lib/security/limits";
 import { createClient } from "@/lib/supabase/server";
 
@@ -14,17 +15,20 @@ export type AuthFormState =
       message?: string;
       email?: string;
       name?: string;
+      /** Sign-in refused because the email isn't confirmed yet: offer a resend. */
+      needsConfirmation?: boolean;
+      /** Where to land after confirming, kept for a resend. */
+      next?: string;
     }
   | undefined;
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Only allow same-site relative paths, so `next` can't redirect off-site.
-function safeNext(value: FormDataEntryValue | null): string {
-  const next = typeof value === "string" ? value : "";
-  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\")
-    ? next
-    : "/dashboard";
+// Base address for links in auth emails. The configured site address wins;
+// the request's Origin header is only a development fallback (Supabase also
+// refuses redirects that aren't on its allow list).
+async function siteOrigin(): Promise<string> {
+  return process.env.NEXT_PUBLIC_SITE_URL ?? (await headers()).get("origin") ?? "http://localhost:3000";
 }
 
 export async function login(
@@ -59,9 +63,12 @@ export async function login(
     }
     failedLoginGuard.recordFailure(guardKey);
     if (error.code === "email_not_confirmed") {
+      // Only reached with the right password, so this reveals nothing new.
       return {
         error: "Confirm your email first. Check your inbox for the link.",
         email,
+        needsConfirmation: true,
+        next: safeNext(formData.get("next")),
       };
     }
     // Same message for unknown email and wrong password.
@@ -87,13 +94,6 @@ export async function signup(
     fieldErrors.password = "Use at least 8 characters.";
   if (Object.keys(fieldErrors).length) return { fieldErrors, email, name };
 
-  // The configured site address wins; the request's Origin header is only a
-  // development fallback (Supabase also refuses redirects it doesn't allow).
-  const origin =
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    (await headers()).get("origin") ??
-    "http://localhost:3000";
-
   // Where to land after confirming (e.g. back to an invitation).
   const next = safeNext(formData.get("next"));
 
@@ -103,7 +103,7 @@ export async function signup(
     password,
     options: {
       data: { name },
-      emailRedirectTo: `${origin}/auth/confirm?next=${encodeURIComponent(next)}`,
+      emailRedirectTo: confirmLink(await siteOrigin(), next),
     },
   });
 
@@ -142,6 +142,7 @@ export async function signup(
   return {
     message: `We sent a confirmation link to ${email}. Open it to finish signing up.`,
     email,
+    next,
   };
 }
 
@@ -154,15 +155,9 @@ export async function requestPasswordReset(
     return { fieldErrors: { email: "Enter a valid email address." }, email: String(formData.get("email") ?? "") };
   }
   const { email } = parsed.data;
-  // The configured site address wins (see signup above).
-  const origin =
-    process.env.NEXT_PUBLIC_SITE_URL ??
-    (await headers()).get("origin") ??
-    "http://localhost:3000";
-
   const supabase = await createClient();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/reset-password")}`,
+    redirectTo: confirmLink(await siteOrigin(), RESET_PASSWORD_PATH),
   });
   if (error?.code === "over_email_send_rate_limit" || error?.status === 429) {
     return { error: "Too many reset emails were sent. Try again in a few minutes.", email };
@@ -171,6 +166,37 @@ export async function requestPasswordReset(
   // Same answer whether or not the account exists, so this can't be used to
   // find out who has an account.
   return { message: `If an account exists for ${email}, we've sent it a link to reset the password.` };
+}
+
+export async function resendConfirmation(
+  _prev: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const email = String(formData.get("email") ?? "").trim();
+  const next = safeNext(formData.get("next"));
+  if (!EMAIL_RE.test(email)) return { fieldErrors: { email: "Enter a valid email address." }, email, next };
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email,
+    options: { emailRedirectTo: confirmLink(await siteOrigin(), next) },
+  });
+  if (error?.code === "over_email_send_rate_limit" || error?.status === 429) {
+    return { error: "A confirmation email was sent very recently. Wait a minute, then try again.", email, next };
+  }
+  if (error?.status && error.status >= 500) {
+    console.error("resend confirmation unavailable", error.status, error.code);
+    return { error: "Email can't be sent right now. Please try again in a moment.", email, next };
+  }
+  if (error) console.error("resend confirmation failed", error.code);
+  // Same answer whether the account exists, is already confirmed or not, so
+  // this can't be used to find out who has an account.
+  return {
+    message: `If ${email} has an account waiting to be confirmed, we've sent it a new link. The link works for one hour.`,
+    email,
+    next,
+  };
 }
 
 export async function signOut() {

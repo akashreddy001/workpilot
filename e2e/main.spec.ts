@@ -122,6 +122,40 @@ test.describe("working on a task", () => {
   });
 });
 
+test.describe("email links (work without any email provider)", () => {
+  test("an unconfirmed account is told to confirm, and can ask for a new link", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(f().unconfirmed.email);
+    await page.getByLabel("Password", { exact: true }).fill(f().password);
+    await page.getByRole("button", { name: /sign in/i }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("Confirm your email first");
+    await expect(page).toHaveURL(/\/login/);
+    await page.getByRole("button", { name: "Send the confirmation email again" }).click();
+    // Neutral answer: the same whether or not the address has an account.
+    await expect(page.getByRole("main").getByRole("status")).toContainText("If " + f().unconfirmed.email + " has an account waiting to be confirmed");
+    await expect(page).not.toHaveURL(/itest/); // the email never goes into the URL
+  });
+
+  test("the resend page gives the same answer for an unknown address", async ({ page }) => {
+    await page.goto("/resend-confirmation");
+    const nobody = `e2e-nobody-${f().run}@itest.workpilot.test`;
+    await page.getByLabel("Email").fill(nobody);
+    await page.getByRole("button", { name: "Send confirmation email" }).click();
+    await expect(page.getByRole("main").getByRole("status")).toContainText(`If ${nobody} has an account waiting to be confirmed`);
+  });
+
+  test("a bad or expired link lands on a page with ways forward, never off-site", async ({ page }) => {
+    await page.goto("/auth/confirm?token_hash=0000-not-a-token&type=email&next=https%3A%2F%2Fevil.example");
+    await expect(page).toHaveURL(/\/auth\/error\?reason=(expired|invalid)$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("That link");
+    await expect(page.getByRole("link", { name: "Send a new confirmation link" })).toHaveAttribute("href", "/resend-confirmation");
+    await expect(page.getByRole("link", { name: "Send a new password-reset link" })).toHaveAttribute("href", "/forgot-password");
+
+    await page.goto("/auth/confirm?token_hash=x&type=magiclink");
+    await expect(page).toHaveURL(/\/auth\/error\?reason=invalid$/);
+  });
+});
+
 test.describe("permissions", () => {
   test("someone who signs up without an invitation can't create a workspace", async ({ page }) => {
     await page.goto("/login");
@@ -129,7 +163,7 @@ test.describe("permissions", () => {
     await page.getByLabel("Password", { exact: true }).fill(f().password);
     await page.getByRole("button", { name: /sign in/i }).click();
     await expect(page).toHaveURL(/\/onboarding/);
-    await expect(page.getByRole("status")).toContainText("Ask your WorkPilot admin to send you an invitation");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("Ask your WorkPilot admin to send you an invitation");
     await expect(page.getByLabel(/workspace name/i)).toHaveCount(0);
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login/);

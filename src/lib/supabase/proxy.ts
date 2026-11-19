@@ -10,7 +10,7 @@ const PROTECTED_PREFIXES = [
   "/tasks", "/projects", "/people", "/settings", "/notifications", "/attachments",
   "/activity", "/my-week", "/admin",
 ];
-const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
+const AUTH_PAGES = ["/login", "/signup", "/forgot-password", "/resend-confirmation"];
 
 function matches(path: string, prefixes: string[]) {
   return prefixes.some((p) => path === p || path.startsWith(`${p}/`));

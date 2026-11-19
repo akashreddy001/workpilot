@@ -7,6 +7,11 @@
 // Configuration (server-side only):
 //   EMAIL_PROVIDER  unset or "disabled" -> nothing is sent
 //                   "resend"            -> Resend's HTTP API
+//                   "log"               -> development only: the email is
+//                                          printed to the server console
+//                                          instead of sent. Refused when
+//                                          NODE_ENV is "production", because
+//                                          invitation links are secrets.
 //   RESEND_API_KEY  a Resend key with "sending access" only (secret)
 //   EMAIL_FROM      e.g. "WorkPilot <no-reply@workpilot.example.com>", on a
 //                   domain verified in Resend
@@ -70,9 +75,27 @@ export function resendEmailSender(
   };
 }
 
+/** Development only: prints the email to the server console instead of sending it. */
+export function logEmailSender(write: (line: string) => void = console.info): EmailSender {
+  return {
+    async send({ to, subject, text }) {
+      const lines = ["--- email (EMAIL_PROVIDER=log, not sent) ---", `To: ${to}`, `Subject: ${subject.replace(/[\r\n]+/g, " ")}`, "", text, "--- end of email ---"];
+      write(lines.join("\n"));
+      return { sent: true };
+    },
+  };
+}
+
 /** The configured sender. An unknown provider is a deployment mistake, so it throws. */
 export function getEmailSender(provider = process.env.EMAIL_PROVIDER, env: Env = process.env): EmailSender {
   if (!provider || provider === "disabled") return disabledEmailSender;
+  if (provider === "log") {
+    if (env.NODE_ENV === "production") {
+      console.error(JSON.stringify({ level: "error", event: "email_misconfigured", provider, problem: "log provider is for development only" }));
+      return { send: async () => ({ sent: false, reason: NOT_SENT }) };
+    }
+    return logEmailSender();
+  }
   if (provider === "resend") {
     const apiKey = env.RESEND_API_KEY?.trim();
     const from = env.EMAIL_FROM?.trim();

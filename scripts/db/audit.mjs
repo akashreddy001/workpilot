@@ -168,13 +168,18 @@ async function apiExposure() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return report("INFO", "Data API exposure", "skipped (NEXT_PUBLIC_SUPABASE_* not set)");
+  // PGRST106: schema not exposed (Data API on, public removed; development).
+  // PGRST002: the Data API serves nothing (Data API disabled; production).
   const exposed = [];
+  const codes = new Set();
   for (const schema of APP_SCHEMAS) {
     const res = await fetch(`${url}/rest/v1/workspaces?select=id&limit=1`, { headers: { apikey: key, "Accept-Profile": schema } });
     const body = await res.json().catch(() => ({}));
-    if (body.code !== "PGRST106") exposed.push(`${schema} (HTTP ${res.status})`);
+    codes.add(body.code);
+    if (body.code !== "PGRST106" && body.code !== "PGRST002") exposed.push(`${schema} (HTTP ${res.status})`);
   }
-  report(exposed.length ? "WARN" : "PASS", "App schemas not exposed through the Data API", exposed.join(", "));
+  const how = codes.has("PGRST002") ? "Data API disabled (PGRST002)" : "";
+  report(exposed.length ? "WARN" : "PASS", "App schemas not exposed through the Data API", exposed.join(", ") || how);
 }
 
 main()

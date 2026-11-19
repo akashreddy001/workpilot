@@ -84,15 +84,21 @@ export function Field({
 export function SubmitButton({
   pending,
   children,
+  variant = "primary",
 }: {
   pending: boolean;
   children: ReactNode;
+  variant?: "primary" | "secondary";
 }) {
+  const look =
+    variant === "primary"
+      ? "bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
+      : "border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50 dark:hover:bg-zinc-800";
   return (
     <button
       type="submit"
       disabled={pending}
-      className="flex w-full items-center justify-center rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
+      className={`flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${look}`}
     >
       {children}
     </button>

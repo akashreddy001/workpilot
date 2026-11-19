@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
 import { signup } from "../actions";
+import { ResendConfirmationForm } from "../resend-form";
 import { Field, FormAlert, SubmitButton } from "../ui";
 
 export function SignupForm() {
@@ -11,7 +12,19 @@ export function SignupForm() {
   const [state, action, pending] = useActionState(signup, undefined);
 
   if (state?.message) {
-    return <FormAlert tone="success">{state.message}</FormAlert>;
+    return (
+      <div className="space-y-4">
+        <FormAlert tone="success">{state.message}</FormAlert>
+        {state.email && (
+          <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
+            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+              Nothing after a few minutes? Check your spam folder, then:
+            </p>
+            <ResendConfirmationForm email={state.email} next={state.next ?? next} />
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (

@@ -51,7 +51,7 @@ export function Dialog({
     >
       <div className="flex items-start justify-between gap-4 px-6 pt-5">
         <div>
-          <h2 id="dialog-title" className="text-base font-semibold">
+          <h2 id="dialog-title" className="min-w-0 text-base font-semibold wrap-anywhere">
             {title}
           </h2>
           {description && <p className="mt-1 text-sm text-muted">{description}</p>}

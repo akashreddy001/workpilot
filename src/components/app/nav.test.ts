@@ -37,4 +37,11 @@ describe("navFor", () => {
       expect(hrefs(navFor(role, false, NAV_ITEMS).workspace)).toContain("/activity");
     }
   });
+
+  it("reports are listed for managers, admins and owners only", () => {
+    expect(hrefs(navFor("member", false, NAV_ITEMS).workspace)).not.toContain("/reports");
+    for (const role of ["manager", "admin", "owner"] as const) {
+      expect(hrefs(navFor(role, false, NAV_ITEMS).workspace)).toContain("/reports");
+    }
+  });
 });

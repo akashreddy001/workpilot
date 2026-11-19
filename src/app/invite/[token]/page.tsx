@@ -33,7 +33,7 @@ function Shell({ icon: Icon, title, children }: { icon: typeof Users; title: str
   );
 }
 
-const Muted = ({ children }: { children: ReactNode }) => <p className="text-sm text-muted">{children}</p>;
+const Muted = ({ children }: { children: ReactNode }) => <p className="text-sm wrap-anywhere text-muted">{children}</p>;
 
 async function Invitation({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;

@@ -8,7 +8,7 @@ import { getSupabaseEnv } from "./env";
 const PROTECTED_PREFIXES = [
   "/dashboard", "/onboarding", "/suspended", "/account", "/reset-password",
   "/tasks", "/projects", "/people", "/settings", "/notifications", "/attachments",
-  "/activity", "/my-week", "/admin",
+  "/activity", "/my-week", "/admin", "/reports",
 ];
 const AUTH_PAGES = ["/login", "/signup", "/forgot-password", "/resend-confirmation"];
 

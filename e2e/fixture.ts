@@ -20,6 +20,8 @@ export type Fixture = {
   employee: { id: string; email: string; name: string };
   /** Signed up but invited nowhere: must not be able to create a workspace (F1). */
   newcomer: { id: string; email: string; name: string };
+  /** An employee with a very long email address (layout overflow checks). */
+  longmail: { id: string; email: string; name: string };
   /** A second owner, who steps down to admin during the run. */
   coowner: { id: string; email: string; name: string };
   /** An employee who leaves the workspace during the run. */
@@ -60,14 +62,16 @@ export async function createFixture(): Promise<Fixture> {
     const unconfirmed = await mkUser("unconfirmed", "Uma Unconfirmed", false);
     const leaver = await mkUser("leaver", "Leo Leaver");
     const coowner = await mkUser("coowner", "Cora Coowner");
+    // 77 characters; still matches the clean-up pattern (e2e-<letters>-<run>@itest.workpilot.test).
+    const longmail = await mkUser("averyveryverylongemailaddressforlayouttesting", "Lorenzo Longaddress-Featherstonehaugh");
     const workspaceSlug = `e2e-${run}`;
     const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
-    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member'), (${ws.id}, ${coowner.id}, 'owner')`;
+    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member'), (${ws.id}, ${coowner.id}, 'owner'), (${ws.id}, ${longmail.id}, 'member')`;
     const [project] = await db`insert into public.projects (workspace_id, key, name) values (${ws.id}, 'E2E', 'End to end') returning id`;
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const fixture: Fixture = {
-      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner,
+      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });

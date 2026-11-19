@@ -37,12 +37,12 @@ async function UsersList({ searchParams }: { searchParams: Promise<Record<string
                     <Avatar name={name} seed={u.id} />
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-fg">
-                        <span className="truncate">{name}</span>
+                        <span className="min-w-0 truncate" title={name}>{name}</span>
                         {u.isPlatformAdmin && <Badge tone="accent">Super Admin</Badge>}
                         {self && <Badge>You</Badge>}
                         {u.suspendedAt && <Badge tone="danger">Suspended</Badge>}
                       </p>
-                      <p className="truncate text-xs text-muted">
+                      <p className="text-xs wrap-anywhere text-muted">
                         {u.email} · {u.workspaces} {u.workspaces === 1 ? "workspace" : "workspaces"} · joined {fmtDate(u.createdAt)}
                       </p>
                       {u.suspendedAt && u.suspendedReason && <p className="mt-0.5 text-xs text-danger">Reason: {u.suspendedReason}</p>}

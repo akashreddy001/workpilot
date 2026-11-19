@@ -13,6 +13,7 @@ import {
   canDeleteProject,
   canDeleteTask,
   canDeleteWorkspace,
+  canExportReports,
   canEditMemberProfile,
   canInviteMembers,
   canLeaveWorkspace,
@@ -26,6 +27,7 @@ import {
   canUpdateWorkspace,
   canViewMembers,
   canViewProjects,
+  canViewReports,
   canViewTasks,
   hasRole,
   type Actor,
@@ -118,6 +120,18 @@ describe("leaving the workspace", () => {
     expect(canStepDown(owner, 0)).toBe(false);
     expect(canStepDown(admin, 1)).toBe(false);
     expect(canStepDown(employee, 3)).toBe(false);
+  });
+});
+
+describe("reports", () => {
+  it("managers and up see reports; only admins and owners download the CSV", () => {
+    const manager: Actor = { userId: "m", role: "manager" };
+    expect(canViewReports(employee)).toBe(false);
+    expect(canViewReports(manager)).toBe(true);
+    expect(canViewReports(admin)).toBe(true);
+    expect(canExportReports(manager)).toBe(false);
+    expect(canExportReports(admin)).toBe(true);
+    expect(canExportReports(owner)).toBe(true);
   });
 });
 

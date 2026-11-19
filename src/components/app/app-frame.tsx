@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  BarChart3,
   CalendarDays,
   ChevronsUpDown,
   FolderKanban,
@@ -36,6 +37,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   settings: Settings,
   activity: History,
   week: CalendarDays,
+  reports: BarChart3,
   admin: ShieldCheck,
 };
 
@@ -161,14 +163,14 @@ function Sidebar({
               <Avatar name={user.name} seed={user.id} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium text-fg">{user.name}</span>
-                <span className="block truncate text-xs text-muted">{user.email}</span>
+                <span className="block truncate text-xs text-muted" title={user.email}>{user.email}</span>
               </span>
               <ChevronsUpDown className="size-4 text-subtle" aria-hidden />
             </span>
           }
         >
           <MenuLabel>
-            Signed in as <span className="font-medium text-fg">{user.email}</span>
+            Signed in as <span className="font-medium wrap-anywhere text-fg">{user.email}</span>
           </MenuLabel>
           <MenuSeparator />
           <Link href="/account" role="menuitem" className={menuItemClass} onClick={onNavigate}>

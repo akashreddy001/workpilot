@@ -216,6 +216,85 @@ test.describe("everyday workflows (Stage 9)", () => {
   });
 });
 
+test.describe("reports (Stage 10)", () => {
+  test("the owner sees the reports: stats, chart, workload, projects and overdue work", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.getByRole("link", { name: "Reports" }).first().click();
+    await expect(page).toHaveURL(/\/reports$/);
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 1 })).toHaveText("Reports");
+    for (const title of ["Tasks completed per week", "Workload per person", "Project progress", "Overdue tasks"]) {
+      await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    }
+    // The employee's open task (due tomorrow) counts as "due in 7 days" and appears in their workload row.
+    await expect(main.getByRole("table", { name: "Workload per person" })).toContainText("Ezra Employee");
+    await expect(main.getByRole("link", { name: "End to end" })).toBeVisible();
+  });
+
+  test("filters go into the URL, and the CSV download keeps them", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/reports");
+    await page.getByLabel("Period").selectOption("4w");
+    await page.getByLabel("Project").selectOption({ label: "E2E · End to end" });
+    await page.getByRole("button", { name: "Apply" }).click();
+    await expect(page).toHaveURL(new RegExp(`project=${f().projectId}`));
+    await expect(page).toHaveURL(/period=4w/);
+    await expect(page.getByRole("main")).toContainText("filtered to End to end");
+
+    const csvLink = page.getByRole("link", { name: "Workload CSV" });
+    await expect(csvLink).toHaveAttribute("href", `/reports/export?project=${f().projectId}&period=4w`);
+    const [download] = await Promise.all([page.waitForEvent("download"), csvLink.click()]);
+    expect(download.suggestedFilename()).toMatch(/^workpilot-workload-e2e-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}\.csv$/);
+    const body = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString("utf8"));
+    expect(body.startsWith("﻿Name,Role,Department,Open,Overdue,Due in the next 7 days,Completed in period\r\n")).toBe(true);
+    expect(body).toContain("Ezra Employee,Employee,,1,0,1,0");
+  });
+
+  test("employees don't get reports or the CSV", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await expect(page.getByRole("link", { name: "Reports" })).toHaveCount(0);
+    await page.goto("/reports");
+    await expect(page.getByRole("main")).toContainText("Only managers, admins and owners can see reports");
+    const res = await page.request.get("/reports/export");
+    expect(res.status()).toBe(403);
+  });
+});
+
+test.describe("layout on phones", () => {
+  test.use({ viewport: { width: 375, height: 812 } });
+
+  test("long email addresses and names never push past the edge", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    // Neither the page nor the main content area may be wider than the screen.
+    const noSideScroll = async () => {
+      const widths = await page.evaluate(() => {
+        const main = document.querySelector("main")!;
+        return { page: document.documentElement.scrollWidth, main: main.scrollWidth, mainBox: main.clientWidth, screen: window.innerWidth };
+      });
+      expect(widths.page).toBeLessThanOrEqual(widths.screen);
+      expect(widths.main).toBeLessThanOrEqual(widths.mainBox);
+    };
+
+    // Profile card: the email cell must end inside the card.
+    await page.goto(`/people/${f().longmail.id}`);
+    const email = page.getByRole("link", { name: f().longmail.email });
+    await expect(email).toBeVisible();
+    const fits = await email.evaluate((a) => {
+      const cell = a.closest("dd")!.getBoundingClientRect();
+      const card = a.closest("main")!.querySelector("h1")!.closest("[class*='rounded']")!.getBoundingClientRect();
+      return cell.right <= card.right - 8;
+    });
+    expect(fits).toBe(true);
+    await noSideScroll();
+
+    for (const path of ["/people", "/reports", "/account", "/dashboard"]) {
+      await page.goto(path);
+      await expect(page.getByRole("main")).toBeVisible();
+      await noSideScroll();
+    }
+  });
+});
+
 test.describe("permissions", () => {
   test("someone who signs up without an invitation can't create a workspace", async ({ page }) => {
     await page.goto("/login");

@@ -24,7 +24,7 @@ async function Gate({ children }: { children: ReactNode }) {
             <span className="text-[15px] font-semibold tracking-tight text-fg">Admin console</span>
           </div>
           <div className="flex items-center gap-3 text-sm">
-            <span className="hidden text-muted sm:inline">{admin.email}</span>
+            <span className="hidden max-w-64 truncate align-middle text-muted sm:inline-block" title={admin.email ?? undefined}>{admin.email}</span>
             <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-muted hover:text-fg">
               <ArrowLeft className="size-4" aria-hidden /> Back to app
             </Link>

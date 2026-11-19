@@ -31,10 +31,12 @@ function LinkReveal({ link }: { link: NonNullable<NonNullable<InviteFormState>["
     <div role="status" className="space-y-2 rounded-xl border border-success/30 bg-success-soft p-4 animate-fade-in">
       <p className="flex items-center gap-2 text-sm font-medium text-success">
         <Link2 className="size-4 shrink-0" aria-hidden />
-        {link.emailed ? `Invitation emailed to ${link.email}.` : `Invitation created for ${link.email}.`}
+        <span className="min-w-0 wrap-anywhere">
+          {link.emailed ? `Invitation emailed to ${link.email}.` : `Invitation created for ${link.email}.`}
+        </span>
       </p>
       {!link.emailed && (
-        <p className="text-sm text-fg">
+        <p className="text-sm wrap-anywhere text-fg">
           {link.note} Send this link to them yourself. It works once, for {link.email} only, and expires in 7 days.
           You won&apos;t be able to see it again.
         </p>

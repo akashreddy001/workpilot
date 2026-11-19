@@ -109,7 +109,7 @@ function InviteSummary({ invite: i }: { invite: InviteRow }) {
   return (
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="truncate text-sm font-medium text-fg">{i.email}</p>
+        <p className="min-w-0 max-w-full truncate text-sm font-medium text-fg" title={i.email}>{i.email}</p>
         <Badge tone={s.tone}>{s.label}</Badge>
       </div>
       <p className="mt-0.5 text-xs text-muted">

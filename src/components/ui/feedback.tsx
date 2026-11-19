@@ -22,7 +22,7 @@ export function ActionMessage({
       )}
     >
       {error ? <CircleAlert aria-hidden /> : <CircleCheck aria-hidden />}
-      {state.error ?? state.message}
+      <span className="min-w-0 wrap-anywhere">{state.error ?? state.message}</span>
     </p>
   );
 }

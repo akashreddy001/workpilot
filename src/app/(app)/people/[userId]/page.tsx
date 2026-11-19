@@ -77,7 +77,7 @@ async function Profile({ params }: { params: Promise<{ userId: string }> }) {
           <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold tracking-tight text-fg">
-                {member.name}
+                <span className="min-w-0 wrap-anywhere">{member.name}</span>
                 {isSelf && <Badge>You</Badge>}
               </h1>
               <p className="mt-1 text-sm text-muted">{member.jobTitle ?? "No job title"}</p>
@@ -90,17 +90,18 @@ async function Profile({ params }: { params: Promise<{ userId: string }> }) {
             </div>
           </div>
           <dl className="mt-5 grid gap-3 border-t border-line pt-5 text-sm sm:grid-cols-3">
-            <div className="flex items-center gap-2 text-muted">
+            {/* min-w-0 lets the grid cell shrink, so a long address is cut with "…" instead of overflowing. */}
+            <div className="flex min-w-0 items-center gap-2 text-muted">
               <Mail className="size-4 shrink-0" aria-hidden />
               <dt className="sr-only">Email</dt>
-              <dd className="truncate">
-                <a href={`mailto:${member.email}`} className="text-fg hover:underline">{member.email}</a>
+              <dd className="min-w-0 truncate">
+                <a href={`mailto:${member.email}`} title={member.email} className="text-fg hover:underline">{member.email}</a>
               </dd>
             </div>
-            <div className="flex items-center gap-2 text-muted">
+            <div className="flex min-w-0 items-center gap-2 text-muted">
               <Building2 className="size-4 shrink-0" aria-hidden />
               <dt className="sr-only">Department</dt>
-              <dd className={member.departmentName ? "text-fg" : ""}>{member.departmentName ?? "No department"}</dd>
+              <dd className={member.departmentName ? "min-w-0 wrap-anywhere text-fg" : ""}>{member.departmentName ?? "No department"}</dd>
             </div>
             <div className="flex items-center gap-2 text-muted">
               <CalendarDays className="size-4 shrink-0" aria-hidden />

@@ -104,8 +104,8 @@ async function WorkspaceDetail({ params }: { params: Promise<{ workspaceId: stri
                 return (
                   <tr key={m.userId}>
                     <td className="px-5 py-3">
-                      <p className="font-medium text-fg">{m.name}</p>
-                      <p className="text-xs text-muted">{m.email}</p>
+                      <p className="font-medium wrap-anywhere text-fg">{m.name}</p>
+                      <p className="text-xs wrap-anywhere text-muted">{m.email}</p>
                     </td>
                     <td className="px-5 py-3">{ROLE_LABEL[m.role]}</td>
                     <td className="px-5 py-3">

@@ -28,6 +28,11 @@ export function hasRole(actor: Actor, minimum: Role): boolean {
 
 export const isManager = (actor: Actor) => hasRole(actor, "manager");
 export const isAdmin = (actor: Actor) => hasRole(actor, "admin");
+
+/** Reports (/reports): managers, admins and owners. */
+export const canViewReports = isManager;
+/** Report CSV downloads: admins and owners, like the other CSV exports. */
+export const canExportReports = isAdmin;
 export const isOwner = (actor: Actor) => actor.role === "owner";
 
 // ---------- Workspace ----------

@@ -63,16 +63,30 @@ function RoleForm({ member, assignableRoles }: Pick<MemberAdminProps, "member" |
   const [state, action, pending] = useActionState(changeRoleAction, undefined);
   // Current role first, then the roles this admin may change it to.
   const options = [member.role, ...assignableRoles.filter((r) => r !== member.role)];
+  const [chosen, setChosen] = useState<Role>(member.role);
+  const grantingOwner = chosen === "owner" && member.role !== "owner";
   return (
     <form action={action} className="space-y-3">
       <input type="hidden" name="userId" value={member.userId} />
       <Field id="role" label="Role">
-        <Select id="role" name="role" defaultValue={member.role}>
+        <Select id="role" name="role" value={chosen} onChange={(e) => setChosen(e.target.value as Role)}>
           {options.map((r) => (
             <option key={r} value={r}>{ROLE_LABEL[r]}</option>
           ))}
         </Select>
       </Field>
+      {grantingOwner && (
+        <div className="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm text-fg">
+          <p>
+            Owners have full control, including deleting the workspace and changing other owners, you included.
+            Use this to hand over ownership or to share it with someone you trust.
+          </p>
+          <label className="mt-2 flex items-start gap-2">
+            <input type="checkbox" name="confirmOwner" value="yes" required className="mt-0.5" />
+            <span>I understand. Make {member.name} an owner.</span>
+          </label>
+        </div>
+      )}
       <ActionMessage state={state} />
       <Button type="submit" variant="secondary" disabled={pending}>
         {pending ? "Updating…" : "Update role"}

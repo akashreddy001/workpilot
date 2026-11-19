@@ -95,6 +95,27 @@ export async function getMember(
   return row ?? null;
 }
 
+/** Active owners of the workspace other than `exceptUserId`, A to Z (for the ownership handover hint). */
+export async function listOtherActiveOwners(
+  tx: RlsTx,
+  workspaceId: string,
+  exceptUserId: string,
+): Promise<{ userId: string; name: string }[]> {
+  return tx
+    .select({ userId: workspaceMembers.userId, name: memberColumns.name })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        eq(workspaceMembers.role, "owner"),
+        eq(workspaceMembers.status, "active"),
+        sql`${workspaceMembers.userId} <> ${exceptUserId}::uuid`,
+      ),
+    )
+    .orderBy(asc(memberColumns.name));
+}
+
 export type DepartmentRow = { id: string; name: string; memberCount: number };
 
 /** Departments with their number of active members, A to Z. */

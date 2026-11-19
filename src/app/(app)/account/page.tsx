@@ -6,20 +6,27 @@ import { Avatar, Badge, Card, CardHeader, PageHeader, Skeleton } from "@/compone
 import { withRls } from "@/db/rls";
 import { countLiveSessions, getOwnProfile } from "@/lib/account/account";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
-import { getMember } from "@/lib/people/queries";
+import { canLeaveWorkspace } from "@/lib/auth/permissions";
+import { getMember, listOtherActiveOwners } from "@/lib/people/queries";
 
 import { NameForm, PasswordForm, SessionControls } from "./account-forms";
+import { LeaveWorkspace, OwnershipHandover } from "./membership";
 
 export const metadata: Metadata = { title: "Your account · WorkPilot" };
 
 const fmt = new Intl.DateTimeFormat("en", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 async function Account() {
-  const { user, workspace } = await requireActiveWorkspace();
-  const [{ profile, member }, sessions] = await Promise.all([
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  const isOwner = actor.role === "owner";
+  const [{ profile, member, otherOwners }, sessions] = await Promise.all([
     withRls(user, async (tx) => {
-      const [profile, member] = await Promise.all([getOwnProfile(tx, user.id), getMember(tx, workspace.id, user.id)]);
-      return { profile, member };
+      const [profile, member, otherOwners] = await Promise.all([
+        getOwnProfile(tx, user.id),
+        getMember(tx, workspace.id, user.id),
+        isOwner ? listOtherActiveOwners(tx, workspace.id, user.id) : Promise.resolve([]),
+      ]);
+      return { profile, member, otherOwners };
     }),
     countLiveSessions(user.id),
   ]);
@@ -74,6 +81,17 @@ async function Account() {
         <CardHeader title="Signed-in devices" description="Sign out anywhere you've left WorkPilot open." />
         <div className="p-5 sm:p-6">
           <SessionControls sessions={sessions} />
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Workspace membership" description={`Your place in ${workspace.name}.`} />
+        <div className="p-5 sm:p-6">
+          {canLeaveWorkspace(actor) ? (
+            <LeaveWorkspace workspaceName={workspace.name} />
+          ) : (
+            <OwnershipHandover otherOwners={otherOwners} />
+          )}
         </div>
       </Card>
     </div>

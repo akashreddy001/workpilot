@@ -74,6 +74,13 @@ export function canRemoveMember(
 }
 
 /**
+ * Leave the workspace yourself. Anyone but an owner may (an owner hands over
+ * ownership first, so the workspace always keeps an owner). Same rule as
+ * canRemoveMember for yourself, named for the Account page.
+ */
+export const canLeaveWorkspace = (actor: Actor): boolean => canRemoveMember(actor, actor);
+
+/**
  * Suspend or reactivate someone. Same target rules as changing a role:
  * admins manage employees, managers and admins; only an owner can suspend an
  * owner; nobody suspends themselves (they'd lock themselves out).

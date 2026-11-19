@@ -15,6 +15,7 @@ import {
   canDeleteWorkspace,
   canEditMemberProfile,
   canInviteMembers,
+  canLeaveWorkspace,
   canManageDepartments,
   canRemoveMember,
   canSetMemberStatus,
@@ -96,6 +97,20 @@ describe("members", () => {
     expect(canRemoveMember(employee, employee)).toBe(true);
     expect(canRemoveMember(admin, admin)).toBe(true);
     expect(canRemoveMember(owner, owner)).toBe(false);
+  });
+});
+
+describe("leaving the workspace", () => {
+  it("anyone but an owner can leave", () => {
+    expect(canLeaveWorkspace(employee)).toBe(true);
+    expect(canLeaveWorkspace(admin)).toBe(true);
+    expect(canLeaveWorkspace({ userId: "mgr-1", role: "manager" })).toBe(true);
+  });
+  it("an owner can't leave (hands over ownership first)", () => {
+    expect(canLeaveWorkspace(owner)).toBe(false);
+  });
+  it("owners still can't change their own role (no self step-down)", () => {
+    expect(canChangeMemberRole(owner, owner, "admin")).toBe(false);
   });
 });
 

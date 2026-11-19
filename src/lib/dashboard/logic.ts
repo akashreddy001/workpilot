@@ -102,3 +102,26 @@ export function firstName(name: string | null | undefined, email?: string | null
   const local = email?.split("@")[0];
   return local || "there";
 }
+
+// ---------- First-run checklist (owners and admins) ----------
+
+export type SetupProgress = { invited: boolean; department: boolean; project: boolean; task: boolean };
+export type SetupStep = { key: keyof SetupProgress; label: string; hint: string; href: string; done: boolean };
+
+/** The getting-started steps, ticked off from real workspace data. */
+export function setupSteps(p: SetupProgress): SetupStep[] {
+  return [
+    { key: "invited", label: "Invite your team", hint: "Send invitation links to the people who'll use WorkPilot.", href: "/people/invites", done: p.invited },
+    { key: "department", label: "Add a department", hint: "Group people by team, such as Design or Sales.", href: "/people/departments", done: p.department },
+    { key: "project", label: "Create a project", hint: "Projects hold related tasks, with an owner and deadlines.", href: "/projects/new", done: p.project },
+    { key: "task", label: "Add the first task", hint: "Open a project and add a task, then assign it.", href: "/projects", done: p.task },
+  ];
+}
+
+/** Show the checklist until every step is done, unless it was dismissed. */
+export function showSetupChecklist(p: SetupProgress, dismissed: boolean): boolean {
+  return !dismissed && setupSteps(p).some((s) => !s.done);
+}
+
+/** Cookie that remembers a dismissed checklist, per workspace (no personal data). */
+export const SETUP_DISMISSED_COOKIE = "wp_setup_dismissed";

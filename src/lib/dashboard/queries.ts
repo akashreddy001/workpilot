@@ -12,7 +12,7 @@ import {
   workspaceMembers,
 } from "@/db/schema";
 
-import type { TaskPriority, TaskStatus } from "./logic";
+import type { SetupProgress, TaskPriority, TaskStatus } from "./logic";
 
 // All functions take an RLS transaction from withRls(): RLS limits results to
 // the caller's workspaces, and every query also filters by workspace_id so a
@@ -353,4 +353,28 @@ export async function getRecentCommentsForUser(
     )
     .orderBy(desc(taskComments.createdAt))
     .limit(limit);
+}
+
+/**
+ * What a new workspace has set up so far, for the first-run checklist.
+ * "Invited" counts any invitation ever sent (RLS shows invites to admins),
+ * or a second member.
+ */
+export async function getSetupProgress(tx: RlsTx, workspaceId: string): Promise<SetupProgress> {
+  // Plain SQL with aliases: Drizzle leaves column names unqualified inside
+  // sql``, which is ambiguous in the tasks/projects join. Still under RLS.
+  const [row] = await tx.execute<{ members: number; invites: boolean; department: boolean; project: boolean; task: boolean }>(sql`
+    select
+      (select count(*)::int from public.workspace_members m where m.workspace_id = ${workspaceId}::uuid) as members,
+      exists (select 1 from public.workspace_invites i where i.workspace_id = ${workspaceId}::uuid) as invites,
+      exists (select 1 from public.departments d where d.workspace_id = ${workspaceId}::uuid) as department,
+      exists (select 1 from public.projects p where p.workspace_id = ${workspaceId}::uuid) as project,
+      exists (select 1 from public.tasks t join public.projects p on p.id = t.project_id
+              where p.workspace_id = ${workspaceId}::uuid) as task`);
+  return {
+    invited: Number(row.members) > 1 || Boolean(row.invites),
+    department: Boolean(row.department),
+    project: Boolean(row.project),
+    task: Boolean(row.task),
+  };
 }

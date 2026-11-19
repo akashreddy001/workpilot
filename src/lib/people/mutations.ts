@@ -98,6 +98,10 @@ export async function changeMemberRole(
 ) {
   const target = await loadTarget(tx, workspaceId, input.userId);
   if (target.role === input.role) return;
+  // An owner must be able to act: a suspended member can't be made owner.
+  if (input.role === "owner" && target.status !== "active") {
+    throw new UserFacingError("Reactivate them before making them an owner.");
+  }
   assertAllowed(
     canChangeMemberRole(actor, target, input.role),
     actor.userId === target.userId
@@ -159,7 +163,7 @@ export async function removeMember(
     canRemoveMember(actor, target),
     target.role === "owner"
       ? actor.userId === target.userId
-        ? "Owners can't leave. Make someone else owner first."
+        ? "Owners can't leave. Make another member an owner first; they can then change your role, and you can leave."
         : "Only an owner can remove another owner."
       : "Only workspace admins can remove members.",
   );
@@ -173,6 +177,11 @@ export async function removeMember(
   } catch (e) {
     translate(e, "member");
   }
+}
+
+/** Leave the workspace yourself (non-owners). RLS allows deleting only your own non-owner row. */
+export async function leaveWorkspace(tx: RlsTx, actor: Actor, workspaceId: string) {
+  return removeMember(tx, actor, workspaceId, actor.userId);
 }
 
 // ---------- Departments ----------

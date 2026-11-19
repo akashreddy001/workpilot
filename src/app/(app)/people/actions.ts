@@ -11,6 +11,7 @@ import {
   changeMemberRole,
   createDepartment,
   deleteDepartment,
+  leaveWorkspace,
   removeMember,
   renameDepartment,
   setMemberStatus,
@@ -74,7 +75,12 @@ export async function updateProfileAction(_prev: ActionState, fd: FormData): Pro
 export async function changeRoleAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const parsed = roleChangeSchema.safeParse({ userId: field(fd, "userId"), role: field(fd, "role") });
   if (!parsed.success) return { error: "Choose a valid role." };
-  return run("Role updated.", ({ user, actor, workspace }) =>
+  // Granting ownership hands over full control (including deleting the
+  // workspace), so the form must confirm it explicitly.
+  if (parsed.data.role === "owner" && field(fd, "confirmOwner") !== "yes") {
+    return { error: "Tick the box to confirm you want to make them an owner." };
+  }
+  return run(parsed.data.role === "owner" ? "They're now an owner of this workspace." : "Role updated.", ({ user, actor, workspace }) =>
     withRls(user, (tx) => changeMemberRole(tx, actor, workspace.id, parsed.data)),
   );
 }
@@ -95,6 +101,18 @@ export async function removeMemberAction(_prev: ActionState, fd: FormData): Prom
   );
   if (result?.ok) redirect("/people");
   return result;
+}
+
+/** Leave this workspace yourself (non-owners). Afterwards you have no workspace. */
+export async function leaveWorkspaceAction(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  // The typed workspace name guards against an accidental click.
+  const typed = field(fd, "confirmName").trim();
+  const result = await run("You've left the workspace.", async ({ user, actor, workspace }) => {
+    if (typed !== workspace.name.trim()) throw new UserFacingError(`Type the workspace name, ${workspace.name}, to confirm.`);
+    await withRls(user, (tx) => leaveWorkspace(tx, actor, workspace.id));
+  });
+  if (result?.ok) redirect("/onboarding");
+  return result?.error ? { ...result, values: { confirmName: typed } } : result;
 }
 
 // ---------- Departments ----------

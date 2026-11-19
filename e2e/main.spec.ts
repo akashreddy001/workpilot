@@ -156,6 +156,54 @@ test.describe("email links (work without any email provider)", () => {
   });
 });
 
+test.describe("everyday workflows (Stage 9)", () => {
+  test("unknown pages get the WorkPilot 404 page", async ({ page }) => {
+    const res = await page.goto("/no-such-page");
+    expect(res?.status()).toBe(404);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
+  });
+
+  test("the owner sees the getting-started checklist and can hide it", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    const checklist = page.getByRole("main").getByText("Get your workspace ready");
+    await expect(checklist).toBeVisible();
+    // The fixture has people, a project and a task, but no department.
+    await expect(page.getByRole("main")).toContainText("3 of 4 done");
+    await expect(page.getByRole("link", { name: "Add a department" })).toHaveAttribute("href", "/people/departments");
+    await page.getByRole("button", { name: "Hide this checklist" }).click();
+    await expect(checklist).toHaveCount(0);
+    await page.reload();
+    await expect(checklist).toHaveCount(0);
+  });
+
+  test("owners see how to hand over ownership instead of a leave button", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/account");
+    await expect(page.getByRole("main")).toContainText("You're an owner, so you can't leave yet");
+    await expect(page.getByRole("button", { name: "Leave workspace" })).toHaveCount(0);
+
+    // Granting ownership asks for an explicit confirmation.
+    await page.goto(`/people/${f().employee.id}`);
+    await page.getByLabel("Role").selectOption("owner");
+    await expect(page.getByRole("checkbox", { name: /Make .* an owner/ })).toBeVisible();
+  });
+
+  test("an employee leaves the workspace after typing its name", async ({ page }) => {
+    await signIn(page, f().leaver.email);
+    await page.goto("/account");
+    await page.getByRole("button", { name: "Leave workspace" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(/Type .* to confirm/).fill("wrong name");
+    await dialog.getByRole("button", { name: "Leave workspace" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Type the workspace name");
+    await dialog.getByLabel(/Type .* to confirm/).fill(`E2E ${f().run}`);
+    await dialog.getByRole("button", { name: "Leave workspace" }).click();
+    await expect(page).toHaveURL(/\/onboarding/);
+    await expect(page.getByRole("status")).toContainText("not part of a workspace");
+  });
+});
+
 test.describe("permissions", () => {
   test("someone who signs up without an invitation can't create a workspace", async ({ page }) => {
     await page.goto("/login");

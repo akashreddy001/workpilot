@@ -6,6 +6,8 @@ import {
   dueLabel,
   dueState,
   firstName,
+  setupSteps,
+  showSetupChecklist,
   isOpen,
   progressPercent,
   timeAgo,
@@ -85,5 +87,29 @@ describe("misc", () => {
     expect(firstName("Ada Lovelace")).toBe("Ada");
     expect(firstName("  ", "grace@example.com")).toBe("grace");
     expect(firstName(null, null)).toBe("there");
+  });
+});
+
+describe("first-run checklist", () => {
+  const none = { invited: false, department: false, project: false, task: false };
+  const all = { invited: true, department: true, project: true, task: true };
+
+  it("lists the four steps in order, each with a link", () => {
+    const steps = setupSteps(none);
+    expect(steps.map((s) => s.key)).toEqual(["invited", "department", "project", "task"]);
+    expect(steps.every((s) => s.href.startsWith("/") && !s.done)).toBe(true);
+  });
+
+  it("ticks off steps from the data", () => {
+    const steps = setupSteps({ ...none, project: true });
+    expect(steps.find((s) => s.key === "project")?.done).toBe(true);
+    expect(steps.filter((s) => s.done)).toHaveLength(1);
+  });
+
+  it("shows until everything is done, or until dismissed", () => {
+    expect(showSetupChecklist(none, false)).toBe(true);
+    expect(showSetupChecklist({ ...all, task: false }, false)).toBe(true);
+    expect(showSetupChecklist(all, false)).toBe(false);
+    expect(showSetupChecklist(none, true)).toBe(false);
   });
 });

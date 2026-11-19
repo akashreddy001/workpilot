@@ -7,6 +7,7 @@ import {
   MailPlus,
   Users,
 } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 
 import {
@@ -22,12 +23,16 @@ import type { SessionUser } from "@/lib/auth/dal";
 import {
   countPendingInvites,
   getProjectHealth,
+  getSetupProgress,
   getTeamWorkload,
   getWorkspaceOverview,
   listOpenTasks,
 } from "@/lib/dashboard/queries";
 
+import { SETUP_DISMISSED_COOKIE, setupSteps, showSetupChecklist } from "@/lib/dashboard/logic";
+
 import { DashboardHeader, Panel, StatGrid } from "./sections";
+import { SetupChecklist } from "./setup-checklist";
 
 /** Owners and admins: the whole workspace at a glance. */
 export async function AdminDashboard({
@@ -44,16 +49,18 @@ export async function AdminDashboard({
   today: string;
 }) {
   const data = await withRls(user, async (tx) => {
-    const [overview, health, overdue, workload, invites] = await Promise.all([
+    const [overview, health, overdue, workload, invites, setup] = await Promise.all([
       getWorkspaceOverview(tx, workspace.id, today),
       getProjectHealth(tx, workspace.id, today),
       listOpenTasks(tx, workspace.id, today, { kind: "overdue" }, 5),
       getTeamWorkload(tx, workspace.id, today),
       countPendingInvites(tx, workspace.id),
+      getSetupProgress(tx, workspace.id),
     ]);
-    return { overview, health, overdue, workload, invites };
+    return { overview, health, overdue, workload, invites, setup };
   });
-  const { overview, health, overdue, workload, invites } = data;
+  const { overview, health, overdue, workload, invites, setup } = data;
+  const dismissed = (await cookies()).get(SETUP_DISMISSED_COOKIE)?.value === workspace.id;
   const maxOpen = Math.max(0, ...workload.map((w) => w.open));
 
   return (
@@ -64,6 +71,8 @@ export async function AdminDashboard({
         roleLabel={roleLabel}
         description={`Here's what's happening across ${workspace.name}.`}
       />
+
+      {showSetupChecklist(setup, dismissed) && <SetupChecklist steps={setupSteps(setup)} />}
 
       <StatGrid>
         <Stat

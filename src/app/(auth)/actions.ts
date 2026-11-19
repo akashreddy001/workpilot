@@ -159,13 +159,17 @@ export async function requestPasswordReset(
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
     redirectTo: confirmLink(await siteOrigin(), RESET_PASSWORD_PATH),
   });
-  if (error?.code === "over_email_send_rate_limit" || error?.status === 429) {
-    return { error: "Too many reset emails were sent. Try again in a few minutes.", email };
+  // Same answer whether the account exists, the email was sent or Supabase
+  // rate-limited it: Supabase only rate-limits addresses it would really
+  // email, so a different message there would reveal who has an account.
+  if (error?.status && error.status >= 500) {
+    console.error("password reset unavailable", error.status, error.code);
+    return { error: "Email can't be sent right now. Please try again in a moment.", email };
   }
   if (error) console.error("password reset request failed", error.code);
-  // Same answer whether or not the account exists, so this can't be used to
-  // find out who has an account.
-  return { message: `If an account exists for ${email}, we've sent it a link to reset the password.` };
+  return {
+    message: `If an account exists for ${email}, we've sent it a link to reset the password. Only one email goes out per minute, so if you asked a moment ago, wait a minute before trying again.`,
+  };
 }
 
 export async function resendConfirmation(
@@ -182,18 +186,16 @@ export async function resendConfirmation(
     email,
     options: { emailRedirectTo: confirmLink(await siteOrigin(), next) },
   });
-  if (error?.code === "over_email_send_rate_limit" || error?.status === 429) {
-    return { error: "A confirmation email was sent very recently. Wait a minute, then try again.", email, next };
-  }
   if (error?.status && error.status >= 500) {
     console.error("resend confirmation unavailable", error.status, error.code);
     return { error: "Email can't be sent right now. Please try again in a moment.", email, next };
   }
   if (error) console.error("resend confirmation failed", error.code);
-  // Same answer whether the account exists, is already confirmed or not, so
-  // this can't be used to find out who has an account.
+  // Same answer whether the account exists, is already confirmed, or the
+  // email was rate-limited (Supabase only rate-limits addresses it would
+  // really email, so a separate message would reveal who has an account).
   return {
-    message: `If ${email} has an account waiting to be confirmed, we've sent it a new link. The link works for one hour.`,
+    message: `If ${email} has an account waiting to be confirmed, we've sent it a new link, which works for one hour. Only one email goes out per minute, so if you asked a moment ago, wait a minute before trying again.`,
     email,
     next,
   };

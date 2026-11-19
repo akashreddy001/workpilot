@@ -25,19 +25,22 @@ const results = [];
 const ROLLBACK = Symbol("rollback");
 
 async function main() {
+  // --dry-run takes one or more files, applied in the order given (e.g. all
+  // migrations on an empty project: --dry-run drizzle/0*.sql).
   const dryRunIdx = process.argv.indexOf("--dry-run");
-  const dryRunFile = dryRunIdx > -1 ? process.argv[dryRunIdx + 1] : null;
+  const dryRunFiles = dryRunIdx > -1 ? process.argv.slice(dryRunIdx + 1).filter((a) => !a.startsWith("--")) : [];
 
   await sql
     .begin(async (tx) => {
-      if (dryRunFile) {
+      for (const dryRunFile of dryRunFiles) {
         const statements = readFileSync(dryRunFile, "utf8")
           .split("--> statement-breakpoint")
           .map((s) => s.trim())
           .filter(Boolean);
         for (const s of statements) await tx.unsafe(s);
-        console.log(`(dry run: ${dryRunFile}, ${statements.length} statements, rolled back at the end)\n`);
+        console.log(`(dry run: ${dryRunFile}, ${statements.length} statements, rolled back at the end)`);
       }
+      if (dryRunFiles.length) console.log("");
 
       // ---------- Fixtures (as postgres, bypassing RLS) ----------
       const mkUser = async (label) => {

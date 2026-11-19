@@ -141,7 +141,9 @@ async function main() {
     report(multi.length ? "INFO" : "PASS", "One permissive policy per table/command/role", multi.map((r) => r.m).join("; "));
 
     // 14. Migrations applied.
-    const [mig] = await tx`select count(*)::int as n from drizzle.__drizzle_migrations`;
+    // A brand-new project has no migrations table yet; report 0 rather than stop.
+    const [{ exists }] = await tx`select to_regclass('drizzle.__drizzle_migrations') is not null as exists`;
+    const [mig] = exists ? await tx`select count(*)::int as n from drizzle.__drizzle_migrations` : [{ n: 0 }];
     report("INFO", "Migrations applied", String(mig.n));
 
     // 15. Connection headroom for pool sizing.

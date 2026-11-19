@@ -18,12 +18,15 @@ import {
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { PRIORITY_LABEL, isOpen, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
+import { listAttachments } from "@/lib/attachments/attachments";
+import { canAttach, canDeleteAttachment } from "@/lib/attachments/rules";
 import { extractMentionIds } from "@/lib/notifications/mentions";
 import { namesFor } from "@/lib/notifications/queries";
 import { listActiveMemberOptions } from "@/lib/projects/queries";
 import { getTask, listComments } from "@/lib/tasks/queries";
 import { nextStatus } from "@/lib/tasks/schemas";
 
+import { Attachments, type AttachmentItem } from "./attachments";
 import { Comments, type CommentView } from "./comments";
 import { AssigneeControl, DeleteTask, DetailsEditor, StatusControl } from "./task-controls";
 
@@ -61,16 +64,26 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     const task = await getTask(tx, workspace.id, taskId);
     if (!task) return null;
     // Active members feed both the assignee picker (managers+) and @mentions (everyone).
-    const [comments, activeMembers] = await Promise.all([
+    const [comments, activeMembers, attachments] = await Promise.all([
       listComments(tx, workspace.id, taskId),
       listActiveMemberOptions(tx, workspace.id),
+      listAttachments(tx, workspace.id, taskId),
     ]);
     // Names for everyone mentioned, including people who have since left.
     const mentionNames = await namesFor(tx, [...new Set(comments.flatMap((c) => extractMentionIds(c.body)))]);
-    return { task, comments, activeMembers, mentionNames };
+    return { task, comments, activeMembers, mentionNames, attachments };
   });
   if (!data) notFound();
-  const { task, comments, activeMembers, mentionNames } = data;
+  const { task, comments, activeMembers, mentionNames, attachments } = data;
+  const attachmentItems: AttachmentItem[] = attachments.map((a) => ({
+    id: a.id,
+    fileName: a.fileName,
+    contentType: a.contentType,
+    sizeBytes: a.sizeBytes,
+    uploaderName: a.uploaderName,
+    uploadedAt: a.uploadedAt.toISOString(),
+    canDelete: canDeleteAttachment(actor, a),
+  }));
   const members = isManager(actor) ? activeMembers : [];
 
   const ref = { assigneeId: task.assigneeId, reporterId: task.reporterId };
@@ -179,6 +192,16 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
             )}
           </Card>
         </aside>
+
+          <Card className="xl:col-span-2">
+            <CardHeader
+              title="Attachments"
+              description={`${attachments.length} ${attachments.length === 1 ? "file" : "files"}`}
+            />
+            <div className="p-5 sm:p-6">
+              <Attachments taskId={task.id} items={attachmentItems} canUpload={canAttach(actor)} />
+            </div>
+          </Card>
 
           <Card className="xl:col-span-2">
             <CardHeader title="Comments" description={`${comments.length} ${comments.length === 1 ? "comment" : "comments"}`} />

@@ -307,6 +307,61 @@ export const notifications = pgTable(
   ],
 ).enableRLS();
 
+// ---------- Task attachments (migration 0008) ----------
+// Files live in the private Storage bucket "task-attachments" at
+// <workspace_id>/<task_id>/<id>. The database sets workspace_id, uploaded_by,
+// object_path, uploaded_at and created_at (trigger private.prepare_attachment);
+// uploaded_at stays NULL until private.finish_attachment confirms the file.
+
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENT_MAX_PER_TASK = 20;
+export const ATTACHMENT_TYPES = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "application/pdf",
+  "text/plain",
+  "text/csv",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+] as const;
+
+export const taskAttachments = pgTable(
+  "task_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    // $defaultFn values only make these optional in TypeScript; the trigger
+    // always replaces them.
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" })
+      .$defaultFn(() => "00000000-0000-0000-0000-000000000000"),
+    uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    objectPath: text("object_path").notNull().unique().$defaultFn(() => ""),
+    fileName: text("file_name").notNull(),
+    contentType: text("content_type").notNull(),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull(),
+    uploadedAt: timestamp("uploaded_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("task_attachments_task_idx").on(t.taskId, t.createdAt),
+    index("task_attachments_workspace_idx").on(t.workspaceId),
+    index("task_attachments_pending_idx").on(t.createdAt).where(sql`${t.uploadedAt} IS NULL`),
+    check("task_attachments_file_name_length", sql`char_length(${t.fileName}) BETWEEN 1 AND 255`),
+    check("task_attachments_size", sql`${t.sizeBytes} BETWEEN 1 AND 10485760`),
+    check(
+      "task_attachments_content_type",
+      sql.raw(`"content_type" IN (${ATTACHMENT_TYPES.map((x) => `'${x}'`).join(", ")})`),
+    ),
+  ],
+).enableRLS();
+
 // ---------- Platform (Super Admin) ----------
 // No API grants and no policies (see migration 0003): only the database owner
 // can read or write these. Super Admin is granted only via SQL.
@@ -423,3 +478,4 @@ export type NewTask = typeof tasks.$inferInsert;
 export type TaskComment = typeof taskComments.$inferSelect;
 export type NewTaskComment = typeof taskComments.$inferInsert;
 export type Notification = typeof notifications.$inferSelect;
+export type TaskAttachment = typeof taskAttachments.$inferSelect;

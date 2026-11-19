@@ -284,6 +284,32 @@ async function main() {
         return t`select id from public.notifications where recipient_id in (${U.outsider}, ${U.suspended}) and type = 'mention'`;
       });
 
+      // ---------- 0008: task attachments ----------
+      const [attEmp] = await tx`insert into public.task_attachments (task_id, file_name, content_type, size_bytes, uploaded_by) values (${taskMine.id}, 'mine.pdf', 'application/pdf', 100, ${U.employee}) returning id, object_path`;
+      await tx`update public.task_attachments set uploaded_at = now() where id = ${attEmp.id}`;
+      const [attB] = await tx`insert into public.task_attachments (task_id, file_name, content_type, size_bytes, uploaded_by) values (${taskB.id}, 'b.pdf', 'application/pdf', 100, ${U.otherOwner}) returning id, object_path`;
+      await tx`update public.task_attachments set uploaded_at = now() where id = ${attB.id}`;
+      await tx`insert into storage.objects (bucket_id, name, owner, metadata) values
+        ('task-attachments', ${attEmp.object_path}, ${U.employee}, '{"size":100,"mimetype":"application/pdf"}'),
+        ('task-attachments', ${attB.object_path}, ${U.otherOwner}, '{"size":100,"mimetype":"application/pdf"}')`;
+      await as("employee2", "members see a task's attachments", "allow", (t) => t`select id from public.task_attachments where id = ${attEmp.id}`);
+      await as("employee2", "members can read an uploaded file (storage)", "allow", (t) => t`select id from storage.objects where name = ${attEmp.object_path}`);
+      await as("employee", "can't see another workspace's attachments", "deny", (t) => t`select id from public.task_attachments where id = ${attB.id}`);
+      await as("employee", "can't read another workspace's files (storage)", "deny", (t) => t`select id from storage.objects where name = ${attB.object_path}`);
+      await as("suspended", "suspended member can't see attachments", "deny", (t) => t`select id from public.task_attachments`);
+      await as("bannedUser", "suspended account can't read files (storage)", "deny", (t) => t`select id from storage.objects where bucket_id = 'task-attachments'`);
+      await as(null, "anon can't read attachments or files", "deny", (t) => t`select id from storage.objects where bucket_id = 'task-attachments'`);
+      await as("employee", "member can start an upload (database sets path/uploader)", 1, (t) => t`with ins as (insert into public.task_attachments (task_id, file_name, content_type, size_bytes, uploaded_by, object_path) values (${taskMine.id}, 'new.png', 'image/png', 10, ${U.employee2}, 'evil/path') returning uploaded_by, object_path) select * from ins where uploaded_by = ${U.employee} and object_path like ${wsA.id + "/%"}`);
+      await as("employee", "SVG uploads are rejected", "deny", (t) => t`insert into public.task_attachments (task_id, file_name, content_type, size_bytes) values (${taskMine.id}, 'x.svg', 'image/svg+xml', 10)`);
+      await as("outsider", "outsider can't attach to a task", "deny", (t) => t`insert into public.task_attachments (task_id, file_name, content_type, size_bytes) values (${taskMine.id}, 'x.pdf', 'application/pdf', 10)`);
+      await as("employee", "attachments can't be renamed or re-pointed", "deny", (t) => t`update public.task_attachments set file_name = 'r.pdf' where id = ${attEmp.id}`);
+      await as("employee2", "a member can't delete a colleague's attachment", "deny", (t) => t`delete from public.task_attachments where id = ${attEmp.id}`);
+      await as("employee", "uploader can delete own attachment", 1, (t) => t`delete from public.task_attachments where id = ${attEmp.id} returning id`);
+      await as("admin", "admin can delete any attachment", 1, (t) => t`delete from public.task_attachments where id = ${attEmp.id} returning id`);
+      await as("employee2", "can't upload a file to someone else's path (storage)", "deny", (t) => t`insert into storage.objects (bucket_id, name, owner) values ('task-attachments', ${`${wsA.id}/${taskMine.id}/00000000-0000-4000-8000-000000000000`}, ${U.employee2})`);
+      await as("employee", "files can't be overwritten (storage)", "deny", (t) => t`update storage.objects set metadata = '{}' where name = ${attEmp.object_path}`);
+      await as("employee", "employee can't finish someone else's upload", 1, (t) => t`select 1 from (select private.finish_attachment(${attB.id}) ok) x where ok = false`);
+
       // ---------- 0005: task numbers ----------
       await as("employee", "new task gets the next number from the database", 1, (t) => t`with ins as (insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'Numbered', ${U.employee}) returning number) select * from ins where number = 4`);
       await as("employee", "a client-chosen task number is replaced by the database", 1, (t) => t`with ins as (insert into public.tasks (project_id, number, title, reporter_id) values (${projA.id}, 99, 'Chosen', ${U.employee}) returning number) select * from ins where number = 4`);

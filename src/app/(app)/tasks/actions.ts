@@ -4,11 +4,14 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withRls } from "@/db/rls";
+import { sweepWorkspaceFiles, taskObjectPaths } from "@/lib/attachments/attachments";
+import { BUCKET } from "@/lib/attachments/rules";
 import { PermissionError } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
 import { fieldErrors } from "@/lib/projects/schemas";
+import { createClient } from "@/lib/supabase/server";
 import {
   addComment,
   assignTask,
@@ -119,11 +122,24 @@ export async function deleteTaskAction(_prev: TaskActionState, fd: FormData): Pr
   const projectId = str(fd, "projectId");
   if (!UUID_RE.test(taskId) || !UUID_RE.test(projectId)) return { error: "Invalid request." };
   const { user, actor, workspace } = await requireActiveWorkspace();
+  let paths: string[];
   try {
-    await withRls(user, (tx) => deleteTask(tx, actor, workspace.id, taskId));
+    paths = await withRls(user, async (tx) => {
+      const p = await taskObjectPaths(tx, workspace.id, taskId);
+      await deleteTask(tx, actor, workspace.id, taskId);
+      return p;
+    });
   } catch (error) {
     return failure(error);
   }
+  // The task is gone; now its files (admins+ may delete any file in their
+  // workspace). If Storage fails, the sweep removes them later.
+  const supabase = await createClient();
+  if (paths.length > 0) {
+    const { data, error } = await supabase.storage.from(BUCKET).remove(paths);
+    if (error || (data?.length ?? 0) < paths.length) console.error("removing a deleted task's files was incomplete", error?.message);
+  }
+  await sweepWorkspaceFiles(supabase, workspace.id).catch((e) => console.error("attachment sweep failed", e));
   redirect(`/projects/${projectId}`);
 }
 

@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withRls } from "@/db/rls";
+import { removeAllWorkspaceFiles } from "@/lib/attachments/attachments";
 import { PermissionError } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { UserFacingError } from "@/lib/people/mutations";
@@ -11,6 +12,7 @@ import { FieldError } from "@/lib/projects/mutations";
 import { fieldErrors } from "@/lib/projects/schemas";
 import { deleteWorkspace, updateWorkspaceSettings } from "@/lib/settings/mutations";
 import { deleteConfirmationMatches, workspaceSettingsSchema } from "@/lib/settings/schemas";
+import { createClient } from "@/lib/supabase/server";
 
 export type SettingsState =
   | {
@@ -51,6 +53,9 @@ export async function deleteWorkspaceAction(_prev: SettingsState, fd: FormData):
     return { fieldErrors: { confirmName: `Type ${workspace.name} exactly to confirm.` } };
   }
   try {
+    // Files first: Storage only lets owners/admins delete them while the
+    // workspace (and their role in it) still exists.
+    if (actor.role === "owner") await removeAllWorkspaceFiles(await createClient(), workspace.id);
     await withRls(user, (tx) => deleteWorkspace(tx, actor, workspace.id));
   } catch (error) {
     return failure(error);

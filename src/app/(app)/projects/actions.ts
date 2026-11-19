@@ -3,11 +3,13 @@
 import { redirect } from "next/navigation";
 
 import { withRls } from "@/db/rls";
+import { sweepWorkspaceFiles } from "@/lib/attachments/attachments";
 import { PermissionError } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError, createProject, deleteProject, updateProject } from "@/lib/projects/mutations";
 import { fieldErrors, projectInputSchema } from "@/lib/projects/schemas";
+import { createClient } from "@/lib/supabase/server";
 
 export type ProjectFormState =
   | {
@@ -76,5 +78,7 @@ export async function deleteProjectAction(_prev: ProjectFormState, fd: FormData)
   } catch (error) {
     return toState(error, {});
   }
+  // The project's tasks (and their attachment rows) are gone; remove the files.
+  await sweepWorkspaceFiles(await createClient(), workspace.id).catch((e) => console.error("attachment sweep failed", e));
   redirect("/projects");
 }

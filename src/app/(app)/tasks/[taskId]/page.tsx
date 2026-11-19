@@ -134,9 +134,9 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
         <ArrowLeft className="size-4" aria-hidden /> {task.projectName}
       </Link>
 
-      {/* Grid order: task, side panel, comments. On mobile that puts the
-          progress controls right under the task; on desktop the side panel
-          spans both rows of the right column. */}
+      {/* Grid order: task, checklist, side panel, then attachments, comments
+          and activity. On phones the checklist sits right under the task; on
+          desktop the side panel spans the right column's first rows. */}
       <div className="grid gap-6 xl:grid-cols-3">
           <Card className="p-5 sm:p-6 xl:col-span-2">
             <DetailsEditor
@@ -159,6 +159,15 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                 <p className="mt-3 text-sm text-subtle">No description.</p>
               )}
             </DetailsEditor>
+          </Card>
+
+          {/* Right after the task, so on phones the checklist comes before the
+              side panel (desktop: the side panel is pinned to the right column). */}
+          <Card className="xl:col-span-2">
+            <CardHeader title="Checklist" />
+            <div className="p-5 sm:p-6">
+              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList} />
+            </div>
           </Card>
 
         <aside className="space-y-6 xl:col-start-3 xl:row-span-2 xl:row-start-1" aria-label="Task details">
@@ -196,7 +205,10 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                 <Person id={task.assigneeId} name={task.assigneeName} />
               </Row>
               {(canAssignAny || canClaim) && (
+                // A <dl> may only hold dt/dd groups: the control is the "dd" of a hidden label.
                 <div className="py-3">
+                  <dt className="sr-only">Change assignee</dt>
+                  <dd>
                   <AssigneeControl
                     taskId={task.id}
                     assigneeId={task.assigneeId}
@@ -204,6 +216,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                     canAssignAny={canAssignAny}
                     canClaim={canClaim}
                   />
+                  </dd>
                 </div>
               )}
               <Row icon={CalendarClock} label="Due">
@@ -225,13 +238,6 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
             )}
           </Card>
         </aside>
-
-          <Card className="xl:col-span-2">
-            <CardHeader title="Checklist" />
-            <div className="p-5 sm:p-6">
-              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList} />
-            </div>
-          </Card>
 
           <Card className="xl:col-span-2">
             <CardHeader

@@ -17,7 +17,8 @@ export function Menu({
   className,
 }: {
   trigger: ReactNode;
-  label: string;
+  /** Accessible name. Leave out when the trigger's visible text already names it. */
+  label?: string;
   children: ReactNode;
   align?: "start" | "end";
   /** Open above the trigger, e.g. for menus at the bottom of the screen. */

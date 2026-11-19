@@ -330,6 +330,89 @@ test.describe("checklists and labels (Stage 11)", () => {
   });
 });
 
+test.describe("regression (Stage 12)", () => {
+  test("an admin creates, renames and deletes a department", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/people/departments");
+    await page.getByLabel("New department name").fill("Field Ops");
+    await page.getByRole("button", { name: "Add" }).click();
+    await expect(page.getByText("Field Ops", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /Rename/ }).last().click();
+    await page.getByLabel("Department name", { exact: true }).fill("Field Operations");
+    await page.getByRole("button", { name: "Save name" }).click();
+    await expect(page.getByText("Field Operations", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /^Delete$/ }).last().click();
+    await page.getByRole("dialog").getByRole("button", { name: "Delete department" }).click();
+    await expect(page.getByText("Field Operations", { exact: true })).toHaveCount(0);
+  });
+
+  test("a manager-level user creates, edits and deletes a project", async ({ page }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/projects/new");
+    await page.getByLabel("Project name").fill("Regression project");
+    await page.getByLabel("Key").fill("REG");
+    await page.getByRole("button", { name: /create project/i }).click();
+    await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Regression project");
+    await page.getByRole("link", { name: "Edit project" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Edit project");
+    await page.getByRole("textbox", { name: "Project name" }).fill("Regression project (renamed)");
+    await page.getByRole("button", { name: /save/i }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Regression project (renamed)");
+    await page.getByRole("link", { name: "Edit project" }).click();
+    await page.getByRole("button", { name: "Delete project" }).click();
+    await page.getByRole("dialog").getByLabel("Type REG to confirm").fill("REG");
+    await page.getByRole("dialog").getByRole("button", { name: "Delete permanently" }).click();
+    await expect(page).toHaveURL(/\/projects$/);
+    // Role queries skip the hidden, kept-alive copies of earlier pages.
+    await expect(page.getByRole("link", { name: /Regression project/ })).toHaveCount(0);
+  });
+
+  test("an invitation link is created (no email provider) and accepted by the invitee", async ({ page, browser }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/people/invites");
+    await page.getByLabel("Email address").fill(f().invitee.email);
+    await page.getByRole("button", { name: "Create invitation" }).click();
+    const link = await page.getByLabel("Invitation link", { exact: true }).inputValue();
+    expect(link).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
+
+    const ctx = await browser.newContext();
+    const p2 = await ctx.newPage();
+    await p2.goto("/login");
+    await p2.getByLabel("Email").fill(f().invitee.email);
+    await p2.getByLabel("Password", { exact: true }).fill(f().password);
+    await p2.getByRole("button", { name: /sign in/i }).click();
+    await expect(p2).toHaveURL(/\/onboarding/);
+    await p2.goto(new URL(link).pathname);
+    await p2.getByRole("button", { name: /^Join / }).click();
+    await expect(p2).toHaveURL(/\/dashboard/);
+    await expect(p2.getByRole("main")).toContainText(`E2E ${f().run}`);
+    await ctx.close();
+
+    await page.goto("/people");
+    await expect(page.getByRole("main")).toContainText("Ivan Invitee");
+  });
+
+  test("the Super Admin console opens for a platform admin and is refused for an owner", async ({ page, browser }) => {
+    await signIn(page, f().owner.email);
+    await page.goto("/admin");
+    await expect(page.getByRole("heading", { name: "Platform overview" })).toHaveCount(0);
+
+    const ctx = await browser.newContext();
+    const p2 = await ctx.newPage();
+    await p2.goto("/login");
+    await p2.getByLabel("Email").fill(f().superadmin.email);
+    await p2.getByLabel("Password", { exact: true }).fill(f().password);
+    await p2.getByRole("button", { name: /sign in/i }).click();
+    await p2.waitForURL(/\/(dashboard|onboarding)/);
+    await p2.goto("/admin");
+    await expect(p2.getByRole("heading", { name: "Platform overview" })).toBeVisible();
+    await p2.goto("/admin/workspaces");
+    await expect(p2.getByRole("main")).toContainText(`E2E ${f().run}`);
+    await ctx.close();
+  });
+});
+
 test.describe("layout on phones", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 

@@ -14,10 +14,14 @@
   --line-strong: #d1d1d8;
   --fg: #18181b;
   --muted: #62626b;
-  --subtle: #8b8b94;
+  /* 4.6:1 or better on every surface (WCAG AA for small text; Stage 12). */
+  --subtle: #6b6b74;
 
   --accent: #4f46e5;
   --accent-hover: #4338ca;
+  /* Solid fills behind white text (buttons, badges): >= 4.5:1 in both themes. */
+  --accent-solid: #4f46e5;
+  --accent-solid-hover: #4338ca;
   --accent-fg: #ffffff;
   --accent-soft: #eef0ff;
   --accent-soft-fg: #3730a3;
@@ -28,6 +32,8 @@
   --warning-soft: #fdf3e3;
   --danger: #dc2626;
   --danger-hover: #b91c1c;
+  --danger-solid: #dc2626;
+  --danger-solid-hover: #b91c1c;
   --danger-soft: #fdecec;
   --info: #0369a1;
   --info-soft: #e8f4fb;
@@ -50,10 +56,12 @@
     --line-strong: #34343e;
     --fg: #ececf1;
     --muted: #a1a1aa;
-    --subtle: #71717a;
+    --subtle: #8b8b94;
 
     --accent: #6d68f5;
     --accent-hover: #827df7;
+    --accent-solid: #4f46e5;
+    --accent-solid-hover: #4338ca;
     --accent-fg: #ffffff;
     --accent-soft: #1e1b4b;
     --accent-soft-fg: #c7c4ff;
@@ -64,6 +72,8 @@
     --warning-soft: #2d2208;
     --danger: #f87171;
     --danger-hover: #fca5a5;
+    --danger-solid: #dc2626;
+    --danger-solid-hover: #b91c1c;
     --danger-soft: #2f1214;
     --info: #38bdf8;
     --info-soft: #0b2533;
@@ -89,6 +99,8 @@
   --color-subtle: var(--subtle);
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-solid-hover: var(--accent-solid-hover);
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-accent-soft-fg: var(--accent-soft-fg);
@@ -98,6 +110,8 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-hover: var(--danger-hover);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
   --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);

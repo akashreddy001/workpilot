@@ -27,8 +27,9 @@ stored as `member`.
 | Delete the workspace | ✓ | – | – | – |
 | Add members, change roles up to Admin, suspend or remove members | ✓ | ✓ | – | – |
 | Grant, change or remove the Owner role | ✓ | – | – | – |
-| Change **their own** role | – | – | – | – |
-| Leave the workspace | only if another owner remains | ✓ | ✓ | ✓ |
+| Change **their own** role (role form) | – | – | – | – |
+| Step down from owner to admin (0010) | only while another active owner remains | – | – | – |
+| Leave the workspace | step down first | ✓ | ✓ | ✓ |
 | Create and edit projects | ✓ | ✓ | ✓ | – |
 | Delete projects | ✓ | ✓ | – | – |
 | Create tasks (as reporter) | ✓ | ✓ | ✓ | ✓ |
@@ -37,6 +38,14 @@ stored as `member`.
 | Delete tasks | ✓ | ✓ | – | – |
 | Comment / edit own comments | ✓ | ✓ | ✓ | ✓ |
 | Delete other people's comments | ✓ | ✓ | – | – |
+| Change a task's checklist (add, tick, rename, reorder, delete) (0011) | any | any | any | tasks assigned to or reported by them (not unassigned ones) |
+| Put labels on tasks / take them off (0011) | any | any | any | same as checklists |
+| Create, rename, recolour and delete workspace labels (0011) | ✓ | ✓ | ✓ | – |
+| See checklists and labels | ✓ | ✓ | ✓ | ✓ |
+| Workspace activity feed (`/activity`) | ✓ | ✓ | ✓ | – (each task's own history: ✓) |
+| Reports (`/reports`) | ✓ | ✓ | ✓ | – |
+| CSV downloads (tasks, people, workload report) | ✓ | ✓ | – | – |
+| Invitations, departments, job titles | ✓ | ✓ | – | – |
 
 Always true:
 
@@ -45,6 +54,12 @@ Always true:
 - Suspended members, members of suspended workspaces and suspended users
   have no access at all.
 - Nobody can move a project, task or membership into another workspace.
+
+Every rule above is enforced twice: by the app (`src/lib/auth/permissions.ts`,
+clear messages) and by the database (row-level security, triggers and column
+grants), so a hand-crafted request gets the same answer. `npm run db:test-rls`
+(251 cases) and the integration tests check both, including workspace
+isolation (`src/lib/security/isolation.integration.test.ts`).
 
 ## Super Admin (platform operator)
 

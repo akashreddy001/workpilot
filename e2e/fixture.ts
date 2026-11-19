@@ -20,6 +20,10 @@ export type Fixture = {
   employee: { id: string; email: string; name: string };
   /** Signed up but invited nowhere: must not be able to create a workspace (F1). */
   newcomer: { id: string; email: string; name: string };
+  /** Not in any workspace; accepts an invitation during the run. */
+  invitee: { id: string; email: string; name: string };
+  /** Platform Super Admin (platform_admins), in no workspace. */
+  superadmin: { id: string; email: string; name: string };
   /** An employee with a very long email address (layout overflow checks). */
   longmail: { id: string; email: string; name: string };
   /** A second owner, who steps down to admin during the run. */
@@ -62,6 +66,10 @@ export async function createFixture(): Promise<Fixture> {
     const unconfirmed = await mkUser("unconfirmed", "Uma Unconfirmed", false);
     const leaver = await mkUser("leaver", "Leo Leaver");
     const coowner = await mkUser("coowner", "Cora Coowner");
+    const invitee = await mkUser("invitee", "Ivan Invitee");
+    const superadmin = await mkUser("superadmin", "Sasha Superadmin");
+    // Removed with the user (platform_admins.user_id cascades).
+    await db`insert into public.platform_admins (user_id, granted_by) values (${superadmin.id}, 'e2e fixture')`;
     // 77 characters; still matches the clean-up pattern (e2e-<letters>-<run>@itest.workpilot.test).
     const longmail = await mkUser("averyveryverylongemailaddressforlayouttesting", "Lorenzo Longaddress-Featherstonehaugh");
     const workspaceSlug = `e2e-${run}`;
@@ -71,7 +79,7 @@ export async function createFixture(): Promise<Fixture> {
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const fixture: Fixture = {
-      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail,
+      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail, invitee, superadmin,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });

@@ -1,0 +1,123 @@
+-- =============================================================================
+-- APPLIED TO DEVELOPMENT ONLY (2026-11-20, owner-approved). NOT applied to
+-- production (needs 0010 and 0011 first, and a separate approval).
+-- Results on development: db:test-rls 251/251, db:audit 0/0, race tests
+-- pass; query plans all <= 20 ms; pages ~1 s (see docs/stage-12-review.md).
+-- Migration 0012 (Phase 4, stage 12): faster
+-- row-level security. Same rules, evaluated once per query instead of once
+-- per row. The SQL to apply is drizzle/0012_rls_set_lookups.sql.
+--
+-- ORDER: needs 0010 and 0011 first. Production is at 0009 (Drizzle would
+-- apply 0010, 0011, 0012 in order, in one transaction).
+--
+-- ROOT CAUSE (found by the Stage 12 load test)
+--   Every policy checked access with a helper called once PER ROW:
+--     tasks:        private.has_project_role(project_id, 'member')
+--     most tables:  private.has_role(workspace_id, 'member')
+--     comments:     private.has_task_role(task_id, 'member')
+--   Each call runs private.my_role(), a SECURITY DEFINER lookup that joins
+--   workspace_members, workspaces and users for the caller. Postgres can't
+--   hoist it out of the row loop (it depends on the row's column), so a query
+--   that looks at N rows does N membership lookups. Indexes don't help: the
+--   cost is the function, not the scan.
+--
+--   Measured (EXPLAIN ANALYZE in the development database, as a real user
+--   under RLS, load-test workspace of 50 people / 5,000 tasks / 25,020
+--   activity entries; the same query as the database owner, without RLS,
+--   for comparison):
+--     task count             0.8 ms without RLS   ->   2,994 ms with RLS
+--     activity feed page     7 ms without RLS     ->  29,658 ms with RLS
+--   Full page renders on the production build (median of 3):
+--     dashboard 10.6 s, task list 5.5-11.8 s, board 13.3 s, task page 5.3 s,
+--     activity 8.9 s, reports 14.3-15.6 s, tasks CSV 16.9 s;
+--     20 requests at once: p50 80 s, max 106 s (none failed).
+--   At today's data volume this is invisible; 10-15 people reach thousands
+--   of tasks within a year, and the activity log grows ~5x faster.
+--
+-- THE CHANGE
+--   1. Three helpers (SECURITY DEFINER, STABLE, search_path = '', fully
+--      qualified, no dynamic SQL; EXECUTE for authenticated only):
+--        private.my_workspace_ids(minimum)  workspaces where the caller has
+--          at least `minimum` role, with EXACTLY has_role's rules: active
+--          membership, workspace not suspended, account not suspended,
+--          role rank >= minimum.
+--        private.my_project_ids(minimum)    projects in those workspaces
+--          (= has_project_role).
+--        private.my_task_ids(minimum)       tasks in those workspaces
+--          (= has_task_role).
+--   2. 39 of the 45 public policies (14 tables) are rewritten. Generated from
+--      the live definitions, only the helper calls are replaced; every other
+--      condition (auth.uid() checks, owner rules, accepted_at, ...) is left
+--      exactly as it was. Example:
+--        before  USING (private.has_role(workspace_id, 'member'))
+--        after   USING (workspace_id IN (SELECT private.my_workspace_ids('member')))
+--        before  USING (private.has_project_role(project_id, 'manager') OR ...)
+--        after   USING ((project_id IN (SELECT private.my_project_ids('manager'))) OR ...)
+--      Postgres evaluates `IN (SELECT ...)` once per statement (a hashed
+--      subplan) and then checks each row with a hash lookup.
+--      Tables: activity_log, departments, labels, notifications, projects,
+--      task_attachments, task_checklist_items (select), task_comments,
+--      task_labels (select), tasks, users (select), workspace_invites,
+--      workspace_members, workspaces.
+--   3. Unchanged: tables, columns, grants, triggers, the per-row helpers
+--      (still used by triggers and can_edit_task on single rows), the 6
+--      policies that don't use them, and the storage.objects policies.
+--
+-- SECURITY IMPLICATIONS
+--   - Same access, by construction and by test: the new helpers apply the
+--     same conditions as my_role/has_role; the rewrite only swaps the
+--     helper calls. The full RLS suite passes unchanged with 0012 applied:
+--     251/251 (isolation between workspaces, every role, suspended
+--     members/accounts/workspaces, anon, forged columns, 0010/0011 cases).
+--   - The helpers are SECURITY DEFINER (they must read membership rows the
+--     caller's own RLS would filter). They only ever return ids the caller
+--     can already access (filtered by auth.uid()), so calling one directly
+--     reveals nothing new. anon and PUBLIC can't execute them; the private
+--     schema isn't exposed (and the Data API is disabled on production).
+--   - Each statement sees one consistent membership snapshot; a role change
+--     takes effect from the next statement (as before, per transaction
+--     snapshot rules).
+--   - Memory: the hashed id sets are small (a workspace's project ids; for
+--     comment policies, its task ids: ~16 bytes each, about 1.6 MB at
+--     100,000 tasks).
+--
+-- EXPECTED IMPROVEMENT (same queries, 0012 applied in a rolled-back
+-- transaction, same load-test data)
+--     task list, page 1          70 ms  ->   3 ms
+--     task list, count        3,197 ms  ->   9 ms
+--     task list, mine            69 ms  ->   4 ms
+--     board, ranked columns   3,206 ms  ->   7 ms
+--     reports, workload       3,227 ms  ->  11 ms
+--     reports, per week       1,032 ms  ->   5 ms
+--     activity feed page      7,673 ms  ->  15 ms
+--     notifications, unread     127 ms  ->   2 ms
+--     tasks CSV (5,000 rows) 14,745 ms  -> 421 ms
+--   Page timings will be re-measured on the production build after applying
+--   to development (expected: about 1 s or less for typical pages).
+--
+-- RISKS
+--   - Broad change: 39 policies at once. Mitigated by generating them from
+--     the live text, the 251-case suite, and the exact-text rollback check.
+--   - ALTER POLICY takes a brief lock on each table (milliseconds at this
+--     size); applied in one transaction, so it's all or nothing.
+--   - Future policies must use the set helpers (or they'll be slow again);
+--     noted in the runbook.
+--
+-- TESTS DONE (development; applied ONLY inside rolled-back transactions)
+--   node scripts/db/test-rls.mjs --dry-run drizzle/0012_rls_set_lookups.sql
+--     -> 251/251
+--   0012 + rollback in one rolled-back run -> 251/251, and the policy text
+--   is byte-for-byte identical to before (checked with pg_policies).
+--   node scripts/db/explain-load.mjs --with drizzle/0012_rls_set_lookups.sql
+--     -> the timings above.
+--
+-- PLAN (each step needs approval)
+--   1. Apply to DEVELOPMENT after re-checking the connection.
+--   2. Re-seed the load-test workspace, re-run page timings, query plans,
+--      db:test-rls, db:audit, race tests, unit/integration/e2e; delete the
+--      load-test data.
+--   3. Production: after 0010 and 0011, rehearse there, then apply.
+--
+-- ROLLBACK: docs/proposals/0012-rls-set-lookups-rollback.sql (restores the
+-- 39 policies exactly and drops the helpers; no data changes; rehearsed).
+-- =============================================================================

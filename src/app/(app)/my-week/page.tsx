@@ -69,8 +69,9 @@ async function Week({ searchParams }: { searchParams: Search }) {
           const isToday = day === today;
           const past = day < today;
           return (
-            <section key={day} aria-label={dayLabel(day)} className={cn(past && list.length === 0 && "opacity-60")}>
-              <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-fg">
+            <section key={day} aria-label={dayLabel(day)}>
+              {/* Past days with nothing due are quieter, by colour rather than opacity (keeps text contrast). */}
+              <h2 className={cn("mb-2 flex items-center gap-2 text-sm font-semibold", past && list.length === 0 ? "text-muted" : "text-fg")}>
                 {dayLabel(day)}
                 {isToday && <Badge tone="accent">Today</Badge>}
                 <span className="text-xs font-normal text-subtle">{list.length === 0 ? "Nothing due" : `${list.length} due`}</span>

@@ -156,6 +156,10 @@ export function Attachments({ taskId, items, canUpload }: { taskId: string; item
             type="file"
             multiple
             accept={ACCEPT}
+            // Opened by the "Attach files" button; kept out of the tab order so
+            // keyboard users meet one control, not two.
+            aria-label="Attach files"
+            tabIndex={-1}
             className="sr-only"
             onChange={(e) => onFiles(e.target.files)}
             disabled={busy || full}

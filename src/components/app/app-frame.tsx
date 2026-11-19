@@ -52,7 +52,7 @@ export type FrameProps = {
 function Logo() {
   return (
     <span className="flex items-center gap-2">
-      <span className="inline-flex size-7 items-center justify-center rounded-lg bg-accent text-sm font-bold text-accent-fg shadow-sm">
+      <span aria-hidden className="inline-flex size-7 items-center justify-center rounded-lg bg-accent-solid text-sm font-bold text-accent-fg shadow-sm">
         W
       </span>
       <span className="text-[15px] font-semibold tracking-tight text-fg">WorkPilot</span>
@@ -121,8 +121,9 @@ function Sidebar({
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-14 items-center justify-between px-4">
-        <Link href="/dashboard" onClick={onNavigate} aria-label="WorkPilot home">
+        <Link href="/dashboard" onClick={onNavigate}>
           <Logo />
+          <span className="sr-only">, dashboard</span>
         </Link>
         {/* In the mobile drawer the bell lives in the top bar instead. */}
         {!inDrawer && <NotificationBell unread={unread} setUnread={setUnread} />}
@@ -153,8 +154,8 @@ function Sidebar({
       </nav>
 
       <div className="border-t border-line p-3">
+        {/* No separate label: the visible name and email name the button. */}
         <Menu
-          label="Account menu"
           align="start"
           side="top"
           className="w-full"
@@ -238,8 +239,9 @@ export function AppFrame({ workspace, user, nav, unread, children }: FrameProps)
         >
           <MenuIcon className="size-5" aria-hidden />
         </button>
-        <Link href="/dashboard" aria-label="WorkPilot home">
+        <Link href="/dashboard">
           <Logo />
+          <span className="sr-only">, dashboard</span>
         </Link>
         <div className="-mr-2 flex items-center gap-1">
           <span className="hidden min-[400px]:contents"><Badge tone="accent">{workspace.roleLabel}</Badge></span>
@@ -269,7 +271,8 @@ export function AppFrame({ workspace, user, nav, unread, children }: FrameProps)
         </div>
       )}
 
-      <main id="main" className="lg:pl-64">
+      {/* tabIndex -1: the skip link can move focus here (not a tab stop itself). */}
+      <main id="main" tabIndex={-1} className="lg:pl-64 focus:outline-none">
         <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           {children}
         </div>

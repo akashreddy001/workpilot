@@ -93,6 +93,9 @@ export function LabelRowControls({ label }: { label: { id: string; name: string;
         <Trash2 aria-hidden /> <span className="hidden sm:inline">Delete</span>
       </Button>
 
+      {/* Dialogs are only rendered while open: with 100 labels, rendering them all
+          (each with a 10-colour picker) made this page ~1.4 MB of HTML. */}
+      {editOpen && (
       <Dialog
         open={editOpen}
         onClose={() => setEditOpen(false)}
@@ -113,7 +116,9 @@ export function LabelRowControls({ label }: { label: { id: string; name: string;
           <ActionMessage state={editState} />
         </form>
       </Dialog>
+      )}
 
+      {deleteOpen && (
       <Dialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}
@@ -133,6 +138,7 @@ export function LabelRowControls({ label }: { label: { id: string; name: string;
       >
         <ActionMessage state={deleteState} />
       </Dialog>
+      )}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { contentSecurityPolicy, securityHeaders } from "./headers";
 import { LIMITS, exceeded, failedLoginGuard } from "./limits";
 import { errorLogLine, stripQuery } from "./log";
+import { canCreateWorkspace, newWorkspacesMode } from "./workspace-creation";
 
 const SUPA = "https://abc123.supabase.co";
 
@@ -68,5 +69,19 @@ describe("error log lines", () => {
     expect(line).toMatchObject({ level: "error", path: "/reset-password", method: "POST", digest: "123", routeType: "action", time: "2026-11-19T00:00:00.000Z" });
     expect(line.message.length).toBeLessThanOrEqual(300);
     expect(JSON.stringify(line)).not.toContain("abc");
+  });
+});
+
+describe("new workspace rule (F1)", () => {
+  it("defaults to first-only and fails closed on unknown values", () => {
+    expect(newWorkspacesMode(undefined)).toBe("first-only");
+    expect(newWorkspacesMode("")).toBe("first-only");
+    expect(newWorkspacesMode("yes")).toBe("first-only");
+    expect(newWorkspacesMode(" Open ")).toBe("open");
+  });
+  it("first-only allows a workspace only while none exists", () => {
+    expect(canCreateWorkspace("first-only", 0)).toBe(true);
+    expect(canCreateWorkspace("first-only", 1)).toBe(false);
+    expect(canCreateWorkspace("open", 5)).toBe(true);
   });
 });

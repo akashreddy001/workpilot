@@ -123,6 +123,18 @@ test.describe("working on a task", () => {
 });
 
 test.describe("permissions", () => {
+  test("someone who signs up without an invitation can't create a workspace", async ({ page }) => {
+    await page.goto("/login");
+    await page.getByLabel("Email").fill(f().newcomer.email);
+    await page.getByLabel("Password", { exact: true }).fill(f().password);
+    await page.getByRole("button", { name: /sign in/i }).click();
+    await expect(page).toHaveURL(/\/onboarding/);
+    await expect(page.getByRole("status")).toContainText("Ask your WorkPilot admin to send you an invitation");
+    await expect(page.getByLabel(/workspace name/i)).toHaveCount(0);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/login/);
+  });
+
   test("employees don't get the export or the workspace feed", async ({ page }) => {
     await signIn(page, f().employee.email);
     await page.goto("/tasks");

@@ -1,11 +1,17 @@
 import "server-only";
 
-import { asc, eq } from "drizzle-orm";
+import { asc, count, eq, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { users, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import type { Role } from "@/lib/auth/permissions";
+import {
+  WORKSPACE_CREATION_CLOSED_MESSAGE,
+  canCreateWorkspace,
+  newWorkspacesMode,
+  type NewWorkspacesMode,
+} from "@/lib/security/workspace-creation";
 
 export type WorkspaceMembership = {
   id: string;
@@ -70,13 +76,39 @@ export class SlugTakenError extends Error {
   }
 }
 
+export class WorkspaceCreationClosedError extends Error {
+  constructor() {
+    super(WORKSPACE_CREATION_CLOSED_MESSAGE);
+  }
+}
+
+/**
+ * Whether a signed-in user without a workspace may create one now (see
+ * workspace-creation.ts). Counts all workspaces, so it uses the privileged
+ * connection; it reveals nothing but yes/no.
+ */
+export async function isWorkspaceCreationOpen(mode = newWorkspacesMode()): Promise<boolean> {
+  if (mode === "open") return true;
+  const [row] = await db.select({ n: count() }).from(workspaces);
+  return canCreateWorkspace(mode, row?.n ?? 0);
+}
+
 // Creates a workspace and makes the user its owner, in one transaction.
+// In "first-only" mode the check runs inside the transaction under a lock,
+// so two people signing up at once can't both create the first workspace.
 export async function createWorkspaceWithOwner(
   user: SessionUser,
   input: { name: string; slug: string },
+  mode: NewWorkspacesMode = newWorkspacesMode(),
 ) {
   try {
     return await db.transaction(async (tx) => {
+      if (mode !== "open") {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('workpilot:create-workspace'))`);
+        const [row] = await tx.select({ n: count() }).from(workspaces);
+        if (!canCreateWorkspace(mode, row?.n ?? 0)) throw new WorkspaceCreationClosedError();
+      }
+
       // The sign-up trigger normally creates the profile; this covers accounts
       // created before the trigger existed.
       await tx

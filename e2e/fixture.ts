@@ -18,6 +18,8 @@ export type Fixture = {
   workspaceSlug: string;
   owner: { id: string; email: string; name: string };
   employee: { id: string; email: string; name: string };
+  /** Signed up but invited nowhere: must not be able to create a workspace (F1). */
+  newcomer: { id: string; email: string; name: string };
   projectId: string;
   taskId: string; // assigned to the employee, reported by the owner
   taskKey: string;
@@ -48,6 +50,7 @@ export async function createFixture(): Promise<Fixture> {
     };
     const owner = await mkUser("owner", "Olive Owner");
     const employee = await mkUser("employee", "Ezra Employee");
+    const newcomer = await mkUser("newcomer", "Nia Newcomer");
     const workspaceSlug = `e2e-${run}`;
     const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
     await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member')`;
@@ -55,7 +58,7 @@ export async function createFixture(): Promise<Fixture> {
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const fixture: Fixture = {
-      run, password, workspaceSlug, owner, employee,
+      run, password, workspaceSlug, owner, employee, newcomer,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });

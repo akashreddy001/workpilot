@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { workspaceNameSchema, workspaceSlugSchema } from "@/lib/settings/schemas";
 import {
   SlugTakenError,
+  WorkspaceCreationClosedError,
   createWorkspaceWithOwner,
   getUserWorkspaces,
   isUserSuspended,
@@ -46,6 +47,7 @@ export async function createWorkspace(
   try {
     await createWorkspaceWithOwner(user, { name, slug });
   } catch (error) {
+    if (error instanceof WorkspaceCreationClosedError) return { error: error.message, name, slug };
     if (error instanceof SlugTakenError) {
       return {
         fieldErrors: { slug: "That URL is already taken. Try another one." },

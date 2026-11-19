@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
+import { signOut } from "@/app/(auth)/actions";
 import { requireUser } from "@/lib/auth/dal";
-import { getUserWorkspaces, isUserSuspended } from "@/lib/workspaces";
+import { WORKSPACE_CREATION_CLOSED_MESSAGE } from "@/lib/security/workspace-creation";
+import { getUserWorkspaces, isUserSuspended, isWorkspaceCreationOpen } from "@/lib/workspaces";
 
 import { OnboardingForm } from "./onboarding-form";
 
@@ -13,12 +15,25 @@ export const metadata: Metadata = { title: "Create your workspace · WorkPilot" 
 // onboarding; suspended accounts can't create workspaces.
 async function OnboardingGate() {
   const user = await requireUser();
-  const [suspended, memberships] = await Promise.all([
+  const [suspended, memberships, open] = await Promise.all([
     isUserSuspended(user.id),
     getUserWorkspaces(user.id),
+    isWorkspaceCreationOpen(),
   ]);
   if (suspended) redirect("/suspended");
   if (memberships.length > 0) redirect("/dashboard");
+  if (!open) {
+    return (
+      <div role="status" className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 text-sm text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/50 dark:text-zinc-300">
+        <p className="font-medium text-zinc-900 dark:text-zinc-50">You’re signed in, but not part of a workspace yet.</p>
+        <p className="mt-1">{WORKSPACE_CREATION_CLOSED_MESSAGE}</p>
+        <form action={signOut} className="mt-3">
+          Signed in with the wrong account?{" "}
+          <button type="submit" className="font-medium text-zinc-900 underline dark:text-zinc-50">Sign out</button>
+        </form>
+      </div>
+    );
+  }
   return <OnboardingForm />;
 }
 

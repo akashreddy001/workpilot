@@ -1,10 +1,10 @@
-import { Building2, ChevronLeft, ChevronRight, MailPlus, SearchX, Users } from "lucide-react";
+import { Building2, ChevronLeft, ChevronRight, Download, MailPlus, SearchX, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
 import { ROLE_LABEL } from "@/components/app/nav";
-import { ButtonLink } from "@/components/ui/button";
+import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
 import { canInviteMembers, canManageDepartments, isAdmin } from "@/lib/auth/permissions";
@@ -56,6 +56,12 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
         description={`Everyone in ${workspace.name}.`}
         actions={
           <>
+            {isAdmin(actor) && (
+              // A plain <a download>: the route checks the role again and returns a file.
+              <a href="/people/export" download className={buttonClass("secondary")}>
+                <Download aria-hidden /> Export CSV
+              </a>
+            )}
             <ButtonLink href="/people/departments" variant="secondary">
               <Building2 aria-hidden />
               {canManageDepartments(actor) ? "Manage departments" : "Departments"}

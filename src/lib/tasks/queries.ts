@@ -7,6 +7,7 @@ import { projects, taskComments, tasks, users } from "@/db/schema";
 import type { TaskPriority, TaskStatus } from "@/lib/dashboard/logic";
 import { escapeLike } from "@/lib/people/schemas";
 
+import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, type BoardStatus } from "./board";
 import type { TaskListQuery } from "./schemas";
 
 export const TASK_PAGE_SIZE = 25;
@@ -170,4 +171,165 @@ export async function listTasks(
       .where(where),
   ]);
   return { rows, total: Number(count?.n ?? 0) };
+}
+
+// ---------- Board, My week, export (Phase 3 stage 5) ----------
+
+export type BoardCard = TaskListRow & { assigneeId: string | null; reporterId: string | null };
+export type BoardData = { columns: Record<BoardStatus, BoardCard[]>; counts: Record<BoardStatus, number> };
+
+/**
+ * Tasks for the board, grouped by status, up to BOARD_COLUMN_LIMIT per column
+ * (with full counts). Same view/priority/search filters as the list; status
+ * is the column, so the status filter doesn't apply. Done shows the most
+ * recently completed first. Runs under RLS.
+ */
+export async function listBoardTasks(
+  tx: RlsTx,
+  workspaceId: string,
+  userId: string,
+  query: Pick<TaskListQuery, "view" | "priority" | "q">,
+): Promise<BoardData> {
+  const term = query.q ? `%${escapeLike(query.q)}%` : null;
+  const where = and(
+    eq(projects.workspaceId, workspaceId),
+    inArray(tasks.status, [...BOARD_COLUMNS]),
+    query.view === "mine"
+      ? eq(tasks.assigneeId, userId)
+      : query.view === "reported"
+        ? eq(tasks.reporterId, userId)
+        : query.view === "unassigned"
+          ? isNull(tasks.assigneeId)
+          : undefined,
+    query.priority ? eq(tasks.priority, query.priority) : undefined,
+    term ? or(ilike(tasks.title, term), ilike(sql`${projects.key} || '-' || ${tasks.number}`, term)) : undefined,
+  );
+  const ranked = tx
+    .select({
+      id: tasks.id,
+      number: tasks.number,
+      title: tasks.title,
+      status: tasks.status,
+      priority: tasks.priority,
+      dueDate: tasks.dueDate,
+      projectKey: projects.key,
+      projectName: projects.name,
+      assigneeName: displayName(assignee).as("assignee_name"),
+      assigneeId: tasks.assigneeId,
+      reporterId: tasks.reporterId,
+      rank: sql<number>`row_number() over (
+        partition by ${tasks.status}
+        order by case when ${tasks.status} = 'done' then extract(epoch from ${tasks.completedAt}) * -1 end nulls last,
+                 ${tasks.dueDate} asc nulls last, ${PRIORITY_ORDER}, ${tasks.createdAt} desc)`.as("rank"),
+      total: sql<number>`count(*) over (partition by ${tasks.status})`.as("total"),
+    })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
+    .where(where)
+    .as("ranked");
+  const rows = await tx.select().from(ranked).where(sql`${ranked.rank} <= ${BOARD_COLUMN_LIMIT}`).orderBy(ranked.rank);
+
+  const columns = Object.fromEntries(BOARD_COLUMNS.map((s) => [s, [] as BoardCard[]])) as BoardData["columns"];
+  const counts = Object.fromEntries(BOARD_COLUMNS.map((s) => [s, 0])) as BoardData["counts"];
+  for (const r of rows) {
+    const s = r.status as BoardStatus;
+    columns[s].push({
+      id: r.id, number: r.number, title: r.title, status: r.status, priority: r.priority, dueDate: r.dueDate,
+      projectKey: r.projectKey, projectName: r.projectName, assigneeName: r.assigneeName,
+      assigneeId: r.assigneeId, reporterId: r.reporterId,
+    });
+    counts[s] = Number(r.total);
+  }
+  return { columns, counts };
+}
+
+export type WeekData = { overdue: TaskListRow[]; byDay: Record<string, TaskListRow[]>; doneThisWeek: number };
+
+/**
+ * "My week": my open tasks due in the week (by day), my overdue open tasks
+ * (only when the week includes today), and how many I finished this week.
+ */
+export async function listWeekTasks(
+  tx: RlsTx,
+  workspaceId: string,
+  userId: string,
+  week: { start: string; end: string; days: string[] },
+  today: string,
+): Promise<WeekData> {
+  const columns = {
+    id: tasks.id,
+    number: tasks.number,
+    title: tasks.title,
+    status: tasks.status,
+    priority: tasks.priority,
+    dueDate: tasks.dueDate,
+    projectKey: projects.key,
+    projectName: projects.name,
+    assigneeName: displayName(assignee),
+  };
+  const mineOpen = and(eq(projects.workspaceId, workspaceId), eq(tasks.assigneeId, userId), inArray(tasks.status, [...OPEN]));
+  const includesToday = week.start <= today && today <= week.end;
+  const [due, overdue, [done]] = await Promise.all([
+    tx
+      .select(columns)
+      .from(tasks)
+      .innerJoin(projects, eq(projects.id, tasks.projectId))
+      .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
+      .where(and(mineOpen, sql`${tasks.dueDate} between ${week.start} and ${week.end}`))
+      .orderBy(asc(tasks.dueDate), PRIORITY_ORDER, asc(tasks.createdAt))
+      .limit(500),
+    includesToday
+      ? tx
+          .select(columns)
+          .from(tasks)
+          .innerJoin(projects, eq(projects.id, tasks.projectId))
+          .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
+          .where(and(mineOpen, sql`${tasks.dueDate} < ${today}`))
+          .orderBy(asc(tasks.dueDate), PRIORITY_ORDER)
+          .limit(200)
+      : Promise.resolve([]),
+    tx
+      .select({ n: sql<number>`count(*)` })
+      .from(tasks)
+      .innerJoin(projects, eq(projects.id, tasks.projectId))
+      .where(
+        and(
+          eq(projects.workspaceId, workspaceId),
+          eq(tasks.assigneeId, userId),
+          eq(tasks.status, "done"),
+          sql`${tasks.completedAt} >= ${week.start}::date and ${tasks.completedAt} < ${week.end}::date + 1`,
+        ),
+      ),
+  ]);
+  const byDay = Object.fromEntries(week.days.map((d) => [d, [] as TaskListRow[]]));
+  // Overdue tasks inside this week (before today) show under Overdue, not their day.
+  for (const t of due) if (!(includesToday && t.dueDate! < today)) byDay[t.dueDate!]?.push(t);
+  return { overdue, byDay, doneThisWeek: Number(done?.n ?? 0) };
+}
+
+export const EXPORT_LIMIT = 10_000;
+
+/** Every task in the workspace (up to EXPORT_LIMIT), for the admin CSV export. Runs under RLS. */
+export async function exportTasks(tx: RlsTx, workspaceId: string) {
+  return tx
+    .select({
+      key: sql<string>`${projects.key} || '-' || ${tasks.number}`,
+      title: tasks.title,
+      project: projects.name,
+      status: tasks.status,
+      priority: tasks.priority,
+      assignee: displayName(assignee),
+      reporter: displayName(reporter),
+      dueDate: tasks.dueDate,
+      createdAt: tasks.createdAt,
+      completedAt: tasks.completedAt,
+    })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
+    .leftJoin(reporter, eq(reporter.id, tasks.reporterId))
+    .where(eq(projects.workspaceId, workspaceId))
+    .orderBy(asc(projects.key), asc(tasks.number))
+    .limit(EXPORT_LIMIT);
 }

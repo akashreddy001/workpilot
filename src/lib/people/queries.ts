@@ -133,3 +133,15 @@ export async function countActiveOwners(tx: RlsTx, workspaceId: string): Promise
     );
   return Number(r?.n ?? 0);
 }
+
+/** Every member (any status) for the admin CSV export. Runs under RLS. */
+export async function exportMembers(tx: RlsTx, workspaceId: string): Promise<MemberRow[]> {
+  return tx
+    .select(memberColumns)
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .leftJoin(departments, eq(departments.id, workspaceMembers.departmentId))
+    .where(eq(workspaceMembers.workspaceId, workspaceId))
+    .orderBy(asc(sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`))
+    .limit(10_000);
+}

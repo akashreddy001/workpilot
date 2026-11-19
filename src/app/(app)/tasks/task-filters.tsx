@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Input, Select } from "@/components/ui/field";
 
 /** Search, status and priority filters for /tasks, kept in the URL. */
-export function TaskFilters() {
+export function TaskFilters({ hideStatus = false }: { hideStatus?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -52,12 +52,17 @@ export function TaskFilters() {
         {pending && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-subtle" aria-label="Loading" />}
       </div>
       <div className="grid grid-cols-2 gap-3 sm:flex">
-        <label htmlFor="task-status" className="sr-only">Status</label>
-        <Select id="task-status" value={params.get("status") ?? "open"} onChange={(e) => update({ status: e.target.value === "open" ? "" : e.target.value })} className="sm:w-36">
-          <option value="open">Open</option>
-          <option value="done">Done</option>
-          <option value="all">Any status</option>
-        </Select>
+        {/* On the board, status is the column. */}
+        {!hideStatus && (
+          <>
+            <label htmlFor="task-status" className="sr-only">Status</label>
+            <Select id="task-status" value={params.get("status") ?? "open"} onChange={(e) => update({ status: e.target.value === "open" ? "" : e.target.value })} className="sm:w-36">
+              <option value="open">Open</option>
+              <option value="done">Done</option>
+              <option value="all">Any status</option>
+            </Select>
+          </>
+        )}
         <label htmlFor="task-priority" className="sr-only">Priority</label>
         <Select id="task-priority" value={params.get("priority") ?? ""} onChange={(e) => update({ priority: e.target.value })} className="sm:w-36">
           <option value="">Any priority</option>

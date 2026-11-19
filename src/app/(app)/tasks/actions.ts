@@ -101,6 +101,15 @@ export async function setTaskStatusAction(_prev: TaskActionState, fd: FormData):
     withRls(user, (tx) => setTaskStatus(tx, actor, workspace.id, taskId, status.data)));
 }
 
+/** Board move (buttons or drag and drop): same rules as the status control. */
+export async function moveTaskAction(taskId: string, status: string): Promise<{ ok: boolean; error?: string }> {
+  const parsed = taskStatusSchema.safeParse(status);
+  if (!UUID_RE.test(taskId) || !parsed.success) return { ok: false, error: "Invalid request." };
+  const result = await run("Moved.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => setTaskStatus(tx, actor, workspace.id, taskId, parsed.data)));
+  return result?.error ? { ok: false, error: result.error } : { ok: true };
+}
+
 export async function assignTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
   const taskId = str(fd, "taskId");
   const assignee = assigneeSchema.safeParse(str(fd, "assigneeId"));

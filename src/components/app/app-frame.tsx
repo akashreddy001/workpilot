@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CalendarDays,
   ChevronsUpDown,
   FolderKanban,
   History,
@@ -34,6 +35,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   people: Users,
   settings: Settings,
   activity: History,
+  week: CalendarDays,
   admin: ShieldCheck,
 };
 

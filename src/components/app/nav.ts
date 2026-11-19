@@ -8,6 +8,7 @@ export type NavIcon =
   | "people"
   | "settings"
   | "activity"
+  | "week"
   | "admin";
 
 export type NavItem = {
@@ -26,6 +27,7 @@ export type NavItem = {
  */
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
+  { href: "/my-week", label: "My week", icon: "week" },
   { href: "/tasks", label: "Tasks", icon: "tasks" },
   { href: "/projects", label: "Projects", icon: "projects" },
   { href: "/people", label: "People", icon: "people" },

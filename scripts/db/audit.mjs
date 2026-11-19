@@ -160,7 +160,23 @@ async function main() {
   });
 }
 
+// Over HTTP, as a stranger would: the Data API must not serve app schemas.
+// Uses the public URL and publishable key (no secrets). Skipped if unset.
+async function apiExposure() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  if (!url || !key) return report("INFO", "Data API exposure", "skipped (NEXT_PUBLIC_SUPABASE_* not set)");
+  const exposed = [];
+  for (const schema of APP_SCHEMAS) {
+    const res = await fetch(`${url}/rest/v1/workspaces?select=id&limit=1`, { headers: { apikey: key, "Accept-Profile": schema } });
+    const body = await res.json().catch(() => ({}));
+    if (body.code !== "PGRST106") exposed.push(`${schema} (HTTP ${res.status})`);
+  }
+  report(exposed.length ? "WARN" : "PASS", "App schemas not exposed through the Data API", exposed.join(", "));
+}
+
 main()
+  .then(apiExposure)
   .then(() => {
     const width = Math.max(...out.map((o) => o.check.length));
     for (const o of out) console.log(`${o.level.padEnd(4)}  ${o.check.padEnd(width)}  ${o.detail}`);

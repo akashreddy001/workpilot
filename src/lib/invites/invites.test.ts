@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { disabledEmailSender, getEmailSender } from "@/lib/email";
+import { disabledEmailSender, getEmailSender, resendEmailSender } from "@/lib/email";
 
 import { inviteCreateSchema } from "./schemas";
 import { generateInviteToken, hashInviteToken, inviteExpiry, inviteState, isWellFormedToken } from "./tokens";
@@ -62,6 +62,47 @@ describe("email sender", () => {
     });
   });
   it("fails loudly for a provider that isn't implemented", () => {
-    expect(() => getEmailSender("resend")).toThrow(/isn't implemented/);
+    expect(() => getEmailSender("mailchimp")).toThrow(/isn't implemented/);
+  });
+});
+
+describe("Resend sender", () => {
+  const msg = { to: "new.hire@example.com", subject: "Ana invited you\r\nBcc: x@evil.test", text: "Accept: https://app/invite/t" };
+  const quiet = () => vi.spyOn(console, "error").mockImplementation(() => {});
+
+  it("posts one message to Resend with the key as a bearer token", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "1" }), { status: 200 }));
+    const sender = resendEmailSender({ apiKey: "re_test_key", from: "WorkPilot <no-reply@example.com>" }, fetchMock as typeof fetch);
+    expect(await sender.send(msg)).toEqual({ sent: true });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.resend.com/emails");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer re_test_key");
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({ from: "WorkPilot <no-reply@example.com>", to: ["new.hire@example.com"], text: msg.text });
+    expect(body.subject).not.toMatch(/[\r\n]/);
+  });
+
+  it("an API error or network failure returns not-sent, and logs no key or recipient", async () => {
+    const log = quiet();
+    const rejected = resendEmailSender({ apiKey: "re_test_key", from: "a@b.co" }, (async () =>
+      new Response(JSON.stringify({ name: "validation_error", message: "new.hire@example.com is bad" }), { status: 422 })) as typeof fetch);
+    expect(await rejected.send(msg)).toMatchObject({ sent: false });
+    const down = resendEmailSender({ apiKey: "re_test_key", from: "a@b.co" }, (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch);
+    expect(await down.send(msg)).toMatchObject({ sent: false });
+    const logged = log.mock.calls.flat().join(" ");
+    expect(logged).toContain("validation_error");
+    expect(logged).not.toContain("re_test_key");
+    expect(logged).not.toContain("new.hire@example.com");
+    log.mockRestore();
+  });
+
+  it("missing settings don't break invites: not sent, and the gap is logged", async () => {
+    const log = quiet();
+    const sender = getEmailSender("resend", { RESEND_API_KEY: "", EMAIL_FROM: "a@b.co" });
+    expect(await sender.send(msg)).toMatchObject({ sent: false });
+    expect(log.mock.calls.flat().join(" ")).toContain("RESEND_API_KEY");
+    log.mockRestore();
   });
 });

@@ -1,0 +1,109 @@
+# Daily encrypted, off-site backup of the PRODUCTION database and files.
+# See docs/backup-plan.md. Free: runs on GitHub Actions (private repo minutes)
+# and keeps the encrypted files as workflow artifacts for 30 days.
+#
+# Inactive until the repository is on GitHub and these are set
+# (Settings -> Secrets and variables -> Actions):
+#   secrets.BACKUP_DATABASE_URL      production session-pooler URL (port 5432)
+#                                    for the read-only backup_reader role
+#   vars.BACKUP_AGE_RECIPIENT        the owner's age PUBLIC key (age1...)
+#   Optional, for Storage files (Supabase S3 access keys):
+#   secrets.BACKUP_S3_ACCESS_KEY_ID, secrets.BACKUP_S3_SECRET_ACCESS_KEY
+#   vars.BACKUP_S3_ENDPOINT          https://<ref>.storage.supabase.co/storage/v1/s3
+#   vars.BACKUP_S3_REGION            the project's region, e.g. eu-west-2
+#
+# Everything is encrypted to the owner's public key before it leaves the
+# runner; GitHub only ever stores ciphertext. The private key stays offline.
+
+name: Production backup
+
+on:
+  schedule:
+    - cron: "30 2 * * *" # 02:30 UTC daily
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DB_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+      AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+    steps:
+      - name: Check configuration
+        run: |
+          test -n "$DB_URL" || { echo "::error::BACKUP_DATABASE_URL secret is not set"; exit 1; }
+          [[ "$AGE_RECIPIENT" == age1* ]] || { echo "::error::BACKUP_AGE_RECIPIENT variable is not an age public key"; exit 1; }
+
+      - name: Install PostgreSQL 17 client and age
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common age
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          /usr/lib/postgresql/17/bin/pg_dump --version
+
+      - name: Dump database
+        run: |
+          set -euo pipefail
+          umask 077
+          PG=/usr/lib/postgresql/17/bin
+          STAMP=$(date -u +%Y-%m-%dT%H%MZ)
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+          mkdir -p plain out
+          # App data, RLS helpers and migration history (structure + data).
+          $PG/pg_dump "$DB_URL" --format=custom --no-owner --no-privileges \
+            --schema=public --schema=private --schema=drizzle \
+            --file=plain/app.dump
+          # Accounts: data only (Supabase owns the auth schema's structure).
+          $PG/pg_dump "$DB_URL" --format=custom --data-only \
+            --table=auth.users --table=auth.identities \
+            --file=plain/auth-data.dump
+          # Integrity check: each archive is readable and holds the expected tables.
+          $PG/pg_restore --list plain/app.dump > plain/app.toc
+          for t in workspaces workspace_members projects tasks task_comments activity_log; do
+            grep -q "TABLE DATA public $t " plain/app.toc || { echo "::error::$t missing from dump"; exit 1; }
+          done
+          $PG/pg_restore --list plain/auth-data.dump | grep -q "TABLE DATA auth users " || { echo "::error::auth.users missing"; exit 1; }
+          ls -l plain
+
+      - name: Copy Storage files
+        if: ${{ vars.BACKUP_S3_ENDPOINT != '' }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION }}
+          ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+        run: |
+          set -euo pipefail
+          umask 077
+          aws s3 sync "s3://task-attachments" plain/files --endpoint-url "$ENDPOINT" --only-show-errors
+          tar -C plain -czf plain/files.tar.gz files
+          echo "files: $(find plain/files -type f | wc -l)"
+
+      - name: Encrypt
+        run: |
+          set -euo pipefail
+          for f in plain/app.dump plain/auth-data.dump plain/files.tar.gz; do
+            [ -f "$f" ] || continue
+            age --encrypt -r "$AGE_RECIPIENT" -o "out/$(basename "$f").age" "$f"
+          done
+          (cd out && sha256sum *.age > SHA256SUMS)
+          shred -u plain/*.dump plain/*.toc 2>/dev/null || true
+          rm -rf plain
+          ls -l out
+
+      - name: Keep encrypted backup (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: workpilot-backup-${{ env.STAMP }}
+          path: out/
+          retention-days: 30
+          if-no-files-found: error

@@ -1,9 +1,18 @@
-// Outgoing email, behind one small interface so a provider (e.g. Resend,
-// Postmark, SES) can be plugged in later without touching the features.
+// Outgoing email, behind one small interface so features don't depend on the
+// provider.
 //
-// Only the "disabled" sender exists today: no email service has been chosen
-// or paid for. Features must handle { sent: false } by showing the user
-// another way (e.g. a link to copy).
+// Senders never throw: a failure returns { sent: false, reason }, and the
+// feature falls back to showing a link the user can copy (invites do this).
+//
+// Configuration (server-side only):
+//   EMAIL_PROVIDER  unset or "disabled" -> nothing is sent
+//                   "resend"            -> Resend's HTTP API
+//   RESEND_API_KEY  a Resend key with "sending access" only (secret)
+//   EMAIL_FROM      e.g. "WorkPilot <no-reply@workpilot.example.com>", on a
+//                   domain verified in Resend
+//
+// Supabase's own emails (sign-up confirmation, password reset) don't go
+// through here: Supabase sends them via Resend's SMTP (runbook, Resend setup).
 
 export type EmailMessage = {
   to: string;
@@ -23,11 +32,55 @@ export const disabledEmailSender: EmailSender = {
   },
 };
 
-/**
- * The configured sender. EMAIL_PROVIDER is unset (or "disabled") today; any
- * other value fails loudly until that provider is implemented and approved.
- */
-export function getEmailSender(provider = process.env.EMAIL_PROVIDER): EmailSender {
+const NOT_SENT = "The email couldn't be sent.";
+const RESEND_URL = "https://api.resend.com/emails";
+const TIMEOUT_MS = 10_000;
+
+type Env = Record<string, string | undefined>;
+
+/** A sender that uses Resend's HTTP API. `fetchImpl` is for tests. */
+export function resendEmailSender(
+  config: { apiKey: string; from: string },
+  fetchImpl: typeof fetch = fetch,
+): EmailSender {
+  return {
+    async send({ to, subject, text }) {
+      try {
+        const res = await fetchImpl(RESEND_URL, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${config.apiKey}`, "Content-Type": "application/json" },
+          // A subject is one line; drop any line breaks from user-supplied names.
+          body: JSON.stringify({ from: config.from, to: [to], subject: subject.replace(/[\r\n]+/g, " "), text }),
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        });
+        if (res.ok) return { sent: true };
+        // Log the status and Resend's error name only: no key, no recipient.
+        const name = await res
+          .json()
+          .then((b: { name?: unknown }) => (typeof b?.name === "string" ? b.name : "unknown"))
+          .catch(() => "unknown");
+        console.error(JSON.stringify({ level: "error", event: "email_failed", provider: "resend", status: res.status, error: name }));
+        return { sent: false, reason: NOT_SENT };
+      } catch (error) {
+        const kind = error instanceof Error ? error.name : "unknown";
+        console.error(JSON.stringify({ level: "error", event: "email_failed", provider: "resend", error: kind }));
+        return { sent: false, reason: NOT_SENT };
+      }
+    },
+  };
+}
+
+/** The configured sender. An unknown provider is a deployment mistake, so it throws. */
+export function getEmailSender(provider = process.env.EMAIL_PROVIDER, env: Env = process.env): EmailSender {
   if (!provider || provider === "disabled") return disabledEmailSender;
+  if (provider === "resend") {
+    const apiKey = env.RESEND_API_KEY?.trim();
+    const from = env.EMAIL_FROM?.trim();
+    if (!apiKey || !from) {
+      console.error(JSON.stringify({ level: "error", event: "email_misconfigured", provider, missing: [!apiKey && "RESEND_API_KEY", !from && "EMAIL_FROM"].filter(Boolean) }));
+      return { send: async () => ({ sent: false, reason: NOT_SENT }) };
+    }
+    return resendEmailSender({ apiKey, from });
+  }
   throw new Error(`EMAIL_PROVIDER "${provider}" isn't implemented.`);
 }

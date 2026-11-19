@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut } from "lucide-react";
+import { ArrowDownToLine, LogOut } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
@@ -9,7 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { ActionMessage } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/field";
 
-import { leaveWorkspaceAction } from "../people/actions";
+import { leaveWorkspaceAction, stepDownAction } from "../people/actions";
 
 /** Non-owners: leave the workspace, confirmed by typing its name. */
 export function LeaveWorkspace({ workspaceName }: { workspaceName: string }) {
@@ -57,8 +57,44 @@ export function LeaveWorkspace({ workspaceName }: { workspaceName: string }) {
   );
 }
 
-/** Owners can't leave until someone else is an owner; explain the handover. */
-export function OwnershipHandover({ otherOwners }: { otherOwners: { userId: string; name: string }[] }) {
+/** Owners step down to admin (when another owner exists), confirmed in a dialog. */
+function StepDown() {
+  const [open, setOpen] = useState(false);
+  const [state, action, pending] = useActionState(stepDownAction, undefined);
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        <ArrowDownToLine aria-hidden />
+        Step down to admin
+      </Button>
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Step down to admin?"
+        description="You'll keep admin rights (people, projects, settings) but can no longer delete the workspace or manage owners. Only an owner can make you an owner again."
+        footer={
+          <form action={action} className="contents">
+            <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="danger" disabled={pending}>
+              {pending ? "Stepping down…" : "Step down"}
+            </Button>
+          </form>
+        }
+      >
+        <ActionMessage state={state} />
+      </Dialog>
+    </>
+  );
+}
+
+/** Owners can't leave while they're an owner; explain the handover and offer step-down. */
+export function OwnershipHandover({
+  otherOwners,
+  canStepDown,
+}: {
+  otherOwners: { userId: string; name: string }[];
+  canStepDown: boolean;
+}) {
   return (
     <div className="space-y-3 text-sm">
       <p className="text-muted">
@@ -72,8 +108,8 @@ export function OwnershipHandover({ otherOwners }: { otherOwners: { userId: stri
           </Link>
           , choose the person who will take over, and change their role to Owner.
         </li>
-        <li>Ask them to open your profile and change your role (for example to Admin).</li>
-        <li>You can then stay with your new role, or leave from this page.</li>
+        <li>Come back here and step down to admin.</li>
+        <li>You can then stay as an admin, or leave from this page.</li>
       </ol>
       {otherOwners.length > 0 ? (
         <p className="text-muted">
@@ -86,11 +122,12 @@ export function OwnershipHandover({ otherOwners }: { otherOwners: { userId: stri
               </Link>
             </span>
           ))}
-          . Any of them can change your role.
+          .
         </p>
       ) : (
-        <p className="text-muted">You&apos;re the only owner right now.</p>
+        <p className="text-muted">You&apos;re the only owner right now, so stepping down isn&apos;t available yet.</p>
       )}
+      {canStepDown && <StepDown />}
     </div>
   );
 }

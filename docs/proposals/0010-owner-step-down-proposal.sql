@@ -1,0 +1,103 @@
+-- =============================================================================
+-- APPLIED TO DEVELOPMENT ONLY (2026-11-19, owner-approved). NOT applied to
+-- production; that needs a separate approval.
+-- Migration 0010 (Phase 4, stage 9 follow-up):
+-- owner step-down, and one-at-a-time owner changes.
+-- The SQL to apply is drizzle/0010_owner_step_down.sql (this file explains it).
+-- Owner's decision (2026-11-19): Option A, a migration. Not to be applied to
+-- production until approved separately.
+--
+-- WHAT IT CHANGES
+--   1. private.keep_an_owner() (the existing "keep at least one active owner"
+--      trigger function) now takes a per-workspace transaction lock before
+--      checking. Same rule, same error, same trigger, plus serialization.
+--   2. New function private.step_down_as_owner(workspace uuid): the signed-in
+--      owner changes their OWN role from owner to admin.
+--   No table, column, grant on tables, or RLS policy changes. In particular,
+--   members_update still forbids anyone changing their own membership row.
+--
+-- WHY A FUNCTION, NOT A LOOSER POLICY
+--   An UPDATE policy can't compare old and new values per column, so a
+--   "self step-down" policy would also let an owner edit other columns of
+--   their own row (status, department, job title) and would rely on WITH
+--   CHECK alone. The function has no parameters except the workspace, so it
+--   can only ever do one thing: set the caller's own role from owner to admin.
+--
+-- SECURITY REQUIREMENTS -> HOW THEY'RE MET
+--   - Only their own role, owner -> admin: the function updates only
+--     user_id = auth.uid(), only role 'owner' -> 'admin'. No user parameter.
+--   - Another active owner must exist: checked before the update, and again
+--     after it under the lock. Owners with a suspended account don't count.
+--   - No self-promotion or changing others through this exception: the
+--     function can't set any other role or row; members_update is unchanged
+--     (self-edits refused, admins can't touch owners).
+--   - Never without an active owner: keep_an_owner still runs on every
+--     UPDATE/DELETE of a member, including the function's own update.
+--   - Simultaneous requests: keep_an_owner takes
+--     pg_advisory_xact_lock(hashtext('workpilot:owners'), hashtext(workspace))
+--     before checking, so the second change waits for the first to commit
+--     and then checks against its result. This also fixes a race that EXISTS
+--     TODAY (found by scripts/db/test-owner-race.mjs on the development DB):
+--     two owners demoting each other at the same moment both succeeded,
+--     leaving 0 active owners.
+--   - Existing RLS preserved: no policy is created, changed or dropped.
+--     The caller must be an active owner per private.my_role() (active
+--     membership, account and workspace not suspended).
+--   - Function hygiene: SECURITY DEFINER with search_path = '', fully
+--     qualified names, no dynamic SQL; lives in `private` (not exposed by the
+--     Data API, which is disabled on production anyway); EXECUTE revoked from
+--     PUBLIC and anon, granted to authenticated only.
+--
+-- LOCK ORDER (no deadlocks)
+--   Every path takes the member row lock first (the UPDATE/DELETE itself)
+--   and then the advisory lock (in the trigger). The function doesn't take
+--   the advisory lock before its update, so it follows the same order.
+--   Unrelated workspaces use different lock keys (hash collisions would only
+--   make two workspaces' owner changes queue briefly).
+--
+-- RISKS
+--   - Owner changes in one workspace now run one at a time. They're rare
+--     (seconds of waiting at most); ordinary member changes aren't affected:
+--     the lock is taken only when an ACTIVE OWNER is being demoted, suspended
+--     or removed.
+--   - A SECURITY DEFINER function bypasses RLS by design; its checks are the
+--     security. They're covered by 18 RLS-suite cases (see below).
+--   - Replacing keep_an_owner affects every owner change, not just
+--     step-down. The existing last-owner tests still pass.
+--
+-- TESTS (development database, migration applied ONLY inside a rolled-back
+-- transaction; nothing kept)
+--   node scripts/db/test-rls.mjs --dry-run drizzle/0010_owner_step_down.sql
+--   -> 212/212: the 194 existing cases plus 18 new ones:
+--      allowed: step down with a fellow owner; only the caller's row changes;
+--               the lock is taken
+--      refused: the only owner; the second of two owners; a fellow owner with
+--               a suspended account doesn't count; admin; employee; suspended
+--               owner; owner of another workspace; user with no workspace;
+--               anon
+--      unchanged: no self-promotion afterwards; no direct self-edit; admin
+--               can't promote self or demote an owner; owner can demote
+--               another owner, but not the last one
+--   node scripts/db/test-owner-race.mjs (two real sessions, committed test
+--   data, always deleted): BEFORE 0010 it fails (0 owners left). It must
+--   pass after 0010 is applied to development; this is the one test that
+--   needs the migration committed.
+--
+-- RESULTS ON DEVELOPMENT, AFTER APPLYING
+--   Before applying: verified that .env.local's refs all point at the
+--   development project, that they differ from .env.prod.local's, and that
+--   the target database holds the development data.
+--   - test-owner-race.mjs: both scenarios PASS (the second change waits,
+--     then is refused; 1 owner left). It failed before 0010.
+--   - db:test-rls 212/212, db:audit 0 fail.
+--
+-- PLAN (each step needs approval)
+--   1. Apply to DEVELOPMENT:
+--      `npm run db:migrate` (drizzle runs it in one transaction).
+--   2. On development: race test, db:audit, db:test-rls, unit, integration,
+--      e2e. Then add the app's "Step down to admin" button (Account page,
+--      owners with a fellow owner), its server action and tests.
+--   3. Production: the same rehearsal there, then apply. Separate approval.
+--
+-- ROLLBACK: docs/proposals/0010-owner-step-down-rollback.sql
+-- =============================================================================

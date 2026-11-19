@@ -81,6 +81,14 @@ export function canRemoveMember(
 export const canLeaveWorkspace = (actor: Actor): boolean => canRemoveMember(actor, actor);
 
 /**
+ * Step down from owner to admin (migration 0010). Only an owner, and only
+ * while another active owner exists. The database function
+ * private.step_down_as_owner enforces the same rule again, under a lock.
+ */
+export const canStepDown = (actor: Actor, otherActiveOwners: number): boolean =>
+  actor.role === "owner" && otherActiveOwners > 0;
+
+/**
  * Suspend or reactivate someone. Same target rules as changing a role:
  * admins manage employees, managers and admins; only an owner can suspend an
  * owner; nobody suspends themselves (they'd lock themselves out).

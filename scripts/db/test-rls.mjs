@@ -439,6 +439,105 @@ async function main() {
       }
       await tx`rollback to savepoint t`;
 
+      // ---------- 0010: owner step-down (only when the function exists) ----------
+      const [{ has0010 }] = await tx`select to_regprocedure('private.step_down_as_owner(uuid)') is not null as has0010`;
+      if (has0010) {
+        // Workspace D: two owners and an admin. Workspace E: an owner whose
+        // only fellow owner has a suspended account.
+        const D1 = await mkUser("d-owner-1");
+        const D2 = await mkUser("d-owner-2");
+        const Dadmin = await mkUser("d-admin");
+        const Dsusp = await mkUser("d-suspended-owner");
+        const E1 = await mkUser("e-owner");
+        const Ebanned = await mkUser("e-banned-owner");
+        Object.assign(U, { D1, D2, Dadmin, Dsusp, E1, Ebanned });
+        const [wsD] = await tx`insert into public.workspaces (name, slug) values ('RLS D', 'rls-test-d') returning id`;
+        const [wsE] = await tx`insert into public.workspaces (name, slug) values ('RLS E', 'rls-test-e') returning id`;
+        await member(wsD.id, D1, "owner");
+        await member(wsD.id, D2, "owner");
+        await member(wsD.id, Dadmin, "admin");
+        await member(wsD.id, Dsusp, "owner", "suspended");
+        await member(wsE.id, E1, "owner");
+        await member(wsE.id, Ebanned, "owner");
+        await tx`update public.users set suspended_at = now(), suspended_reason = 'test' where id = ${Ebanned}`;
+
+        const stepDown = (t, ws) => t`select private.step_down_as_owner(${ws})`;
+        const claims = (t, who) => t`select set_config('request.jwt.claims', ${JSON.stringify({ sub: U[who], role: "authenticated" })}, true)`;
+        // Like `as`, but the case passes only on this exact error code.
+        const asCode = async (who, name, code, fn) => {
+          await tx`savepoint t`;
+          let got;
+          try {
+            if (who) {
+              await claims(tx, who);
+              await tx.unsafe("set local role authenticated");
+            } else {
+              await tx.unsafe("set local role anon");
+            }
+            await fn(tx);
+            got = "ok";
+          } catch (e) {
+            got = e.code;
+          }
+          await tx`rollback to savepoint t`;
+          results.push({ pass: got === code, who: who ?? "anon", name, expect: code, got });
+        };
+
+        // Allowed: exactly one thing.
+        await as("D1", "0010: an owner with a fellow owner can step down to admin", 1, async (t) => {
+          await stepDown(t, wsD.id);
+          return t`select 1 from public.workspace_members where workspace_id = ${wsD.id} and user_id = ${U.D1} and role = 'admin' and status = 'active'`;
+        });
+        await as("D1", "0010: stepping down changes only the caller's row (D2 still owner, admin unchanged)", 2, async (t) => {
+          await stepDown(t, wsD.id);
+          return t`select 1 from public.workspace_members where workspace_id = ${wsD.id}
+                   and ((user_id = ${U.D2} and role = 'owner') or (user_id = ${U.Dadmin} and role = 'admin'))`;
+        });
+        await as("D1", "0010: the per-workspace owner lock is taken", "allow", async (t) => {
+          await stepDown(t, wsD.id);
+          return t`select 1 from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted`;
+        });
+
+        // Refused: the sole owner, and the last owner after a step-down.
+        await asCode("owner", "0010: the only owner can't step down", "23514", (t) => stepDown(t, wsA.id));
+        await asCode("D1", "0010: two owners can't both step down (the second is refused)", "23514", async (t) => {
+          await stepDown(t, wsD.id);
+          await claims(t, "D2");
+          await stepDown(t, wsD.id);
+        });
+        await asCode("E1", "0010: a fellow owner with a suspended account doesn't count", "23514", (t) => stepDown(t, wsE.id));
+
+        // Refused: anyone who isn't an active owner of that workspace.
+        await asCode("Dadmin", "0010: an admin can't use step-down", "42501", (t) => stepDown(t, wsD.id));
+        await asCode("employee", "0010: an employee can't use step-down", "42501", (t) => stepDown(t, wsA.id));
+        await asCode("Dsusp", "0010: a suspended owner can't step down", "42501", (t) => stepDown(t, wsD.id));
+        await asCode("otherOwner", "0010: an owner of another workspace can't step down here", "42501", (t) => stepDown(t, wsD.id));
+        await asCode("outsider", "0010: a user with no workspace can't step down", "42501", (t) => stepDown(t, wsD.id));
+        await asCode(null, "0010: anon can't call step-down", "42501", (t) => stepDown(t, wsD.id));
+
+        // Unchanged protections: no self-promotion, no self-edit through RLS.
+        await as("D1", "0010: after stepping down, you can't make yourself owner again", 0, async (t) => {
+          await stepDown(t, wsD.id);
+          return t`update public.workspace_members set role = 'owner' where workspace_id = ${wsD.id} and user_id = ${U.D1} returning user_id`;
+        });
+        await as("D1", "0010: an owner still can't change their own row directly", 0, (t) =>
+          t`update public.workspace_members set role = 'admin' where workspace_id = ${wsD.id} and user_id = ${U.D1} returning user_id`);
+        await as("Dadmin", "0010: an admin still can't promote themselves", 0, (t) =>
+          t`update public.workspace_members set role = 'owner' where workspace_id = ${wsD.id} and user_id = ${U.Dadmin} returning user_id`);
+        await as("Dadmin", "0010: an admin still can't demote an owner", 0, (t) =>
+          t`update public.workspace_members set role = 'admin' where workspace_id = ${wsD.id} and user_id = ${U.D1} returning user_id`);
+        await as("D2", "0010: an owner can still demote another owner (unchanged)", 1, (t) =>
+          t`update public.workspace_members set role = 'admin' where workspace_id = ${wsD.id} and user_id = ${U.D1} returning user_id`);
+        await asCode("D2", "0010: ...but not the last one (trigger)", "23514", async (t) => {
+          await t`update public.workspace_members set role = 'admin' where workspace_id = ${wsD.id} and user_id = ${U.D1}`;
+          await claims(t, "D1");
+          await t.unsafe("reset role");
+          await t`update public.workspace_members set role = 'admin' where workspace_id = ${wsD.id} and user_id = ${U.D2}`;
+        });
+      } else {
+        console.log("(0010 owner step-down not present: its cases are skipped)\n");
+      }
+
       throw ROLLBACK; // always discard everything
     })
     .catch((e) => {

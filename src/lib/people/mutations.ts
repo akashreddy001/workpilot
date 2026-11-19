@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
 import { departments, workspaceMembers } from "@/db/schema";
@@ -175,6 +175,23 @@ export async function removeMember(
         .returning({ userId: workspaceMembers.userId }),
     );
   } catch (e) {
+    translate(e, "member");
+  }
+}
+
+/**
+ * Step down from owner to admin, yourself (migration 0010). The database
+ * function acts only on the caller's own row and refuses unless another
+ * active owner remains, checked under a per-workspace lock.
+ */
+export async function stepDownAsOwner(tx: RlsTx, actor: Actor, workspaceId: string) {
+  assertAllowed(actor.role === "owner", "Only an owner can step down.");
+  try {
+    await tx.execute(sql`select private.step_down_as_owner(${workspaceId}::uuid)`);
+  } catch (e) {
+    if (pgCode(e) === "23514") {
+      throw new UserFacingError("Make another member an owner before stepping down. A workspace always keeps an active owner.");
+    }
     translate(e, "member");
   }
 }

@@ -19,6 +19,7 @@ import {
   canManageDepartments,
   canRemoveMember,
   canSetMemberStatus,
+  canStepDown,
   canUpdateComment,
   canUpdateProject,
   canUpdateTask,
@@ -109,8 +110,14 @@ describe("leaving the workspace", () => {
   it("an owner can't leave (hands over ownership first)", () => {
     expect(canLeaveWorkspace(owner)).toBe(false);
   });
-  it("owners still can't change their own role (no self step-down)", () => {
+  it("owners can't change their own role through the role form", () => {
     expect(canChangeMemberRole(owner, owner, "admin")).toBe(false);
+  });
+  it("owners step down only while another active owner exists (0010)", () => {
+    expect(canStepDown(owner, 1)).toBe(true);
+    expect(canStepDown(owner, 0)).toBe(false);
+    expect(canStepDown(admin, 1)).toBe(false);
+    expect(canStepDown(employee, 3)).toBe(false);
   });
 });
 

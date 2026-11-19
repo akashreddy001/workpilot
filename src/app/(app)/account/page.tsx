@@ -6,7 +6,7 @@ import { Avatar, Badge, Card, CardHeader, PageHeader, Skeleton } from "@/compone
 import { withRls } from "@/db/rls";
 import { countLiveSessions, getOwnProfile } from "@/lib/account/account";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
-import { canLeaveWorkspace } from "@/lib/auth/permissions";
+import { canLeaveWorkspace, canStepDown } from "@/lib/auth/permissions";
 import { getMember, listOtherActiveOwners } from "@/lib/people/queries";
 
 import { NameForm, PasswordForm, SessionControls } from "./account-forms";
@@ -16,7 +16,13 @@ export const metadata: Metadata = { title: "Your account · WorkPilot" };
 
 const fmt = new Intl.DateTimeFormat("en", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-async function Account() {
+const NOTICES: Record<string, string> = {
+  "stepped-down": "You stepped down and are now an admin of this workspace.",
+};
+
+async function Account({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
+  const { notice } = await searchParams;
+  const noticeText = typeof notice === "string" ? NOTICES[notice] : undefined;
   const { user, actor, workspace } = await requireActiveWorkspace();
   const isOwner = actor.role === "owner";
   const [{ profile, member, otherOwners }, sessions] = await Promise.all([
@@ -35,6 +41,11 @@ async function Account() {
   return (
     <div className="max-w-3xl space-y-6">
       <PageHeader title="Your account" description="Your profile, password and signed-in devices." />
+      {noticeText && (
+        <p role="status" className="rounded-md border border-success/40 bg-success-soft px-4 py-3 text-sm text-fg">
+          {noticeText}
+        </p>
+      )}
 
       <Card>
         <div className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
@@ -90,7 +101,7 @@ async function Account() {
           {canLeaveWorkspace(actor) ? (
             <LeaveWorkspace workspaceName={workspace.name} />
           ) : (
-            <OwnershipHandover otherOwners={otherOwners} />
+            <OwnershipHandover otherOwners={otherOwners} canStepDown={canStepDown(actor, otherOwners.length)} />
           )}
         </div>
       </Card>
@@ -98,12 +109,12 @@ async function Account() {
   );
 }
 
-export default function AccountPage() {
+export default function AccountPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
   return (
     <Suspense
       fallback={<div className="max-w-3xl space-y-6"><Skeleton className="h-8 w-48" /><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>}
     >
-      <Account />
+      <Account searchParams={searchParams} />
     </Suspense>
   );
 }

@@ -20,6 +20,8 @@ export type Fixture = {
   employee: { id: string; email: string; name: string };
   /** Signed up but invited nowhere: must not be able to create a workspace (F1). */
   newcomer: { id: string; email: string; name: string };
+  /** A second owner, who steps down to admin during the run. */
+  coowner: { id: string; email: string; name: string };
   /** An employee who leaves the workspace during the run. */
   leaver: { id: string; email: string; name: string };
   /** Signed up but never opened the confirmation email. */
@@ -57,14 +59,15 @@ export async function createFixture(): Promise<Fixture> {
     const newcomer = await mkUser("newcomer", "Nia Newcomer");
     const unconfirmed = await mkUser("unconfirmed", "Uma Unconfirmed", false);
     const leaver = await mkUser("leaver", "Leo Leaver");
+    const coowner = await mkUser("coowner", "Cora Coowner");
     const workspaceSlug = `e2e-${run}`;
     const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
-    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member')`;
+    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member'), (${ws.id}, ${coowner.id}, 'owner')`;
     const [project] = await db`insert into public.projects (workspace_id, key, name) values (${ws.id}, 'E2E', 'End to end') returning id`;
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const fixture: Fixture = {
-      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver,
+      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });

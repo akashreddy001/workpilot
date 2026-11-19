@@ -110,6 +110,7 @@ export async function listOtherActiveOwners(
         eq(workspaceMembers.workspaceId, workspaceId),
         eq(workspaceMembers.role, "owner"),
         eq(workspaceMembers.status, "active"),
+        isNull(users.suspendedAt), // same rule as the step-down function
         sql`${workspaceMembers.userId} <> ${exceptUserId}::uuid`,
       ),
     )

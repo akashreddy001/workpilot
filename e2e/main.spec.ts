@@ -189,6 +189,18 @@ test.describe("everyday workflows (Stage 9)", () => {
     await expect(page.getByRole("checkbox", { name: /Make .* an owner/ })).toBeVisible();
   });
 
+  test("an owner with a fellow owner steps down to admin, and can then leave", async ({ page }) => {
+    await signIn(page, f().coowner.email);
+    await page.goto("/account");
+    await expect(page.getByRole("main")).toContainText("Other owners now: Olive Owner");
+    await page.getByRole("button", { name: "Step down to admin" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Step down", exact: true }).click();
+    await expect(page).toHaveURL(/\/account\?notice=stepped-down$/);
+    await expect(page.getByRole("main").getByRole("status").first()).toContainText("You stepped down and are now an admin");
+    await expect(page.getByRole("button", { name: "Leave workspace" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Step down to admin" })).toHaveCount(0);
+  });
+
   test("an employee leaves the workspace after typing its name", async ({ page }) => {
     await signIn(page, f().leaver.email);
     await page.goto("/account");

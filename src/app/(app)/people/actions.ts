@@ -13,6 +13,7 @@ import {
   deleteDepartment,
   leaveWorkspace,
   removeMember,
+  stepDownAsOwner,
   renameDepartment,
   setMemberStatus,
   updateMemberProfile,
@@ -100,6 +101,15 @@ export async function removeMemberAction(_prev: ActionState, fd: FormData): Prom
     withRls(user, (tx) => removeMember(tx, actor, workspace.id, parsed.data)),
   );
   if (result?.ok) redirect("/people");
+  return result;
+}
+
+/** Step down from owner to admin (migration 0010). */
+export async function stepDownAction(): Promise<ActionState> {
+  const result = await run("You're now an admin.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => stepDownAsOwner(tx, actor, workspace.id)),
+  );
+  if (result?.ok) redirect("/account?notice=stepped-down");
   return result;
 }
 

@@ -9,6 +9,7 @@ import {
   Menu as MenuIcon,
   Settings,
   ShieldCheck,
+  UserRound,
   Users,
   X,
   type LucideIcon,
@@ -154,6 +155,10 @@ function Sidebar({
             Signed in as <span className="font-medium text-fg">{user.email}</span>
           </MenuLabel>
           <MenuSeparator />
+          <Link href="/account" role="menuitem" className={menuItemClass} onClick={onNavigate}>
+            <UserRound aria-hidden />
+            Your account
+          </Link>
           <form action={signOut}>
             <button type="submit" role="menuitem" className={menuItemClass}>
               <LogOut aria-hidden />

@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { resetRequestSchema } from "@/lib/account/schemas";
 import { createClient } from "@/lib/supabase/server";
 
 export type AuthFormState =
@@ -123,6 +124,33 @@ export async function signup(
     message: `We sent a confirmation link to ${email}. Open it to finish signing up.`,
     email,
   };
+}
+
+export async function requestPasswordReset(
+  _prev: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const parsed = resetRequestSchema.safeParse({ email: String(formData.get("email") ?? "") });
+  if (!parsed.success) {
+    return { fieldErrors: { email: "Enter a valid email address." }, email: String(formData.get("email") ?? "") };
+  }
+  const { email } = parsed.data;
+  const origin =
+    (await headers()).get("origin") ??
+    process.env.NEXT_PUBLIC_SITE_URL ??
+    "http://localhost:3000";
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${origin}/auth/confirm?next=${encodeURIComponent("/reset-password")}`,
+  });
+  if (error?.code === "over_email_send_rate_limit" || error?.status === 429) {
+    return { error: "Too many reset emails were sent. Try again in a few minutes.", email };
+  }
+  if (error) console.error("password reset request failed", error.code);
+  // Same answer whether or not the account exists, so this can't be used to
+  // find out who has an account.
+  return { message: `If an account exists for ${email}, we've sent it a link to reset the password.` };
 }
 
 export async function signOut() {

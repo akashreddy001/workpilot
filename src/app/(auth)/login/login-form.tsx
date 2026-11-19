@@ -1,24 +1,29 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useActionState } from "react";
 
 import { login } from "../actions";
 import { Field, FormAlert, SubmitButton } from "../ui";
 
+const NOTICES: Record<string, { tone: "error" | "success"; text: string }> = {
+  "session-ended": { tone: "error", text: "Your session has ended. Please sign in again." },
+  "signed-out-everywhere": { tone: "success", text: "You've been signed out on all your devices." },
+  "password-reset": { tone: "success", text: "Your password was changed. Sign in with the new one." },
+};
+
 export function LoginForm() {
   const params = useSearchParams();
   const next = params.get("next") ?? "/dashboard";
-  const sessionEnded = params.get("notice") === "session-ended";
+  const notice = NOTICES[params.get("notice") ?? ""];
   const [state, action, pending] = useActionState(login, undefined);
 
   return (
     <form action={action} className="space-y-4" noValidate>
       <input type="hidden" name="next" value={next} />
       {state?.error && <FormAlert tone="error">{state.error}</FormAlert>}
-      {!state?.error && sessionEnded && (
-        <FormAlert tone="error">Your session has ended. Please sign in again.</FormAlert>
-      )}
+      {!state?.error && notice && <FormAlert tone={notice.tone}>{notice.text}</FormAlert>}
       <Field
         label="Email"
         name="email"
@@ -34,6 +39,11 @@ export function LoginForm() {
         autoComplete="current-password"
         error={state?.fieldErrors?.password}
       />
+      <p className="-mt-2 text-right text-sm">
+        <Link href="/forgot-password" className="text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400">
+          Forgot password?
+        </Link>
+      </p>
       <SubmitButton pending={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </SubmitButton>

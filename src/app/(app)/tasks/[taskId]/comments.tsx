@@ -6,10 +6,25 @@ import { useActionState, useState } from "react";
 import { Avatar } from "@/components/ui/display";
 import { Button } from "@/components/ui/button";
 import { ActionMessage } from "@/components/ui/feedback";
-import { Textarea } from "@/components/ui/field";
 import { timeAgo } from "@/lib/dashboard/logic";
+import { splitMentions, type Mention } from "@/lib/notifications/mentions";
 
 import { addCommentAction, deleteCommentAction, editCommentAction } from "../actions";
+import { MentionTextarea } from "./mention-textarea";
+
+type MentionProps = { names: Record<string, string>; mentionable: Mention[] };
+
+function CommentBody({ body, names }: { body: string; names: Record<string, string> }) {
+  return splitMentions(body).map((p, i) =>
+    p.type === "text" ? (
+      p.text
+    ) : (
+      <span key={i} className="rounded bg-accent-soft px-1 font-medium text-accent-soft-fg">
+        @{names[p.userId] ?? "unknown"}
+      </span>
+    ),
+  );
+}
 
 export type CommentView = {
   id: string;
@@ -22,7 +37,7 @@ export type CommentView = {
   canDelete: boolean;
 };
 
-function CommentItem({ c }: { c: CommentView }) {
+function CommentItem({ c, names, mentionable }: { c: CommentView } & MentionProps) {
   const [editing, setEditing] = useState(false);
   const [editState, edit, saving] = useActionState(async (p: Parameters<typeof editCommentAction>[0], fd: FormData) => {
     const r = await editCommentAction(p, fd);
@@ -48,12 +63,13 @@ function CommentItem({ c }: { c: CommentView }) {
           <form key={JSON.stringify(editState?.values ?? {})} action={edit} className="mt-2 space-y-2">
             <input type="hidden" name="commentId" value={c.id} />
             <label htmlFor={`edit-${c.id}`} className="sr-only">Edit comment</label>
-            <Textarea
+            <MentionTextarea
               id={`edit-${c.id}`}
               name="body"
-              defaultValue={editState?.values?.body ?? c.body}
+              defaultBody={editState?.values?.body ?? c.body}
+              mentionable={mentionable}
+              names={names}
               rows={3}
-              maxLength={5000}
               invalid={editState?.fieldErrors?.body}
               autoFocus
             />
@@ -65,7 +81,7 @@ function CommentItem({ c }: { c: CommentView }) {
           </form>
         ) : (
           <div className="mt-1 rounded-lg rounded-tl-none bg-surface-2 px-3 py-2 text-sm whitespace-pre-line break-words text-fg">
-            {c.body}
+            <CommentBody body={c.body} names={names} />
           </div>
         )}
         {!editing && (c.canEdit || c.canDelete) && (
@@ -100,7 +116,14 @@ function CommentItem({ c }: { c: CommentView }) {
   );
 }
 
-export function Comments({ taskId, comments }: { taskId: string; comments: CommentView[] }) {
+export function Comments({
+  taskId,
+  comments,
+  names: mentionedNames,
+  mentionable,
+}: { taskId: string; comments: CommentView[] } & MentionProps) {
+  // Everyone we can name: people already mentioned plus current members.
+  const names = { ...mentionedNames, ...Object.fromEntries(mentionable.map((m) => [m.userId, m.name])) };
   const [state, action, pending] = useActionState(addCommentAction, undefined);
   return (
     <div>
@@ -111,7 +134,7 @@ export function Comments({ taskId, comments }: { taskId: string; comments: Comme
       ) : (
         <ol className="space-y-5" aria-label="Comments">
           {comments.map((c) => (
-            <CommentItem key={`${c.id}-${c.body}`} c={c} />
+            <CommentItem key={`${c.id}-${c.body}`} c={c} names={names} mentionable={mentionable} />
           ))}
         </ol>
       )}
@@ -119,13 +142,14 @@ export function Comments({ taskId, comments }: { taskId: string; comments: Comme
       <form key={state?.ok ? `ok-${comments.length}` : "draft"} action={action} className="mt-6 space-y-2">
         <input type="hidden" name="taskId" value={taskId} />
         <label htmlFor="new-comment" className="text-sm font-medium text-fg">Add a comment</label>
-        <Textarea
+        <MentionTextarea
           id="new-comment"
           name="body"
           rows={3}
-          maxLength={5000}
           placeholder="Share an update, ask a question…"
-          defaultValue={state?.ok ? "" : state?.values?.body}
+          defaultBody={state?.ok ? "" : state?.values?.body}
+          mentionable={mentionable}
+          names={names}
           invalid={state?.fieldErrors?.body}
         />
         <ActionMessage state={state?.error || state?.fieldErrors ? { error: state.error ?? state.fieldErrors?.body } : undefined} />

@@ -53,6 +53,13 @@ export const taskPriority = pgEnum("task_priority", [
   "urgent",
 ]);
 
+export const notificationType = pgEnum("notification_type", [
+  "task_assigned",
+  "task_comment",
+  "mention",
+  "task_due_soon",
+]);
+
 // ---------- Shared columns ----------
 
 // Both are owned by the database (trigger private.set_timestamps, migration
@@ -256,6 +263,50 @@ export const taskComments = pgTable(
   (t) => [index("task_comments_task_idx").on(t.taskId)],
 ).enableRLS();
 
+// ---------- Notifications (migration 0007) ----------
+// One row per recipient. Created only by database triggers (assignment,
+// comments, mentions) and by the server (due tomorrow); API callers may read
+// their own rows and set read_at, nothing else. Stores ids, not copies of task
+// or comment text: the app joins tasks under the recipient's own RLS.
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    recipientId: uuid("recipient_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    type: notificationType("type").notNull(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    commentId: uuid("comment_id").references(() => taskComments.id, { onDelete: "cascade" }),
+    // Only for task_due_soon: the due date the reminder is about (dedupe key).
+    dueDate: date("due_date"),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    // Set by the database (trigger private.set_created_at).
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("notifications_recipient_created_idx").on(t.recipientId, t.createdAt.desc()),
+    index("notifications_recipient_unread_idx").on(t.recipientId).where(sql`${t.readAt} IS NULL`),
+    index("notifications_task_idx").on(t.taskId),
+    index("notifications_comment_idx").on(t.commentId).where(sql`${t.commentId} IS NOT NULL`),
+    uniqueIndex("notifications_due_soon_once_idx")
+      .on(t.recipientId, t.taskId, t.dueDate)
+      .where(sql`${t.type} = 'task_due_soon'`),
+    check(
+      "notifications_comment_types",
+      sql`(${t.type} IN ('task_comment', 'mention')) = (${t.commentId} IS NOT NULL)`,
+    ),
+    check("notifications_due_date_type", sql`(${t.type} = 'task_due_soon') = (${t.dueDate} IS NOT NULL)`),
+  ],
+).enableRLS();
+
 // ---------- Platform (Super Admin) ----------
 // No API grants and no policies (see migration 0003): only the database owner
 // can read or write these. Super Admin is granted only via SQL.
@@ -371,3 +422,4 @@ export type Task = typeof tasks.$inferSelect;
 export type NewTask = typeof tasks.$inferInsert;
 export type TaskComment = typeof taskComments.$inferSelect;
 export type NewTaskComment = typeof taskComments.$inferInsert;
+export type Notification = typeof notifications.$inferSelect;

@@ -24,6 +24,7 @@ import { Menu, MenuLabel, MenuSeparator, menuItemClass } from "@/components/ui/m
 import { cn } from "@/lib/cn";
 
 import type { NavIcon, NavItem } from "./nav";
+import { NotificationBell, useUnreadCount } from "./notification-bell";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -38,6 +39,7 @@ export type FrameProps = {
   workspace: { name: string; roleLabel: string };
   user: { id: string; name: string; email: string };
   nav: { workspace: NavItem[]; platform: NavItem[] };
+  unread: number;
   children: ReactNode;
 };
 
@@ -101,13 +103,23 @@ function Sidebar({
   nav,
   pathname,
   onNavigate,
-}: Omit<FrameProps, "children"> & { pathname: string; onNavigate?: () => void }) {
+  unread,
+  setUnread,
+  inDrawer = false,
+}: Omit<FrameProps, "children"> & {
+  pathname: string;
+  setUnread: (n: number) => void;
+  onNavigate?: () => void;
+  inDrawer?: boolean;
+}) {
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center px-4">
+      <div className="flex h-14 items-center justify-between px-4">
         <Link href="/dashboard" onClick={onNavigate} aria-label="WorkPilot home">
           <Logo />
         </Link>
+        {/* In the mobile drawer the bell lives in the top bar instead. */}
+        {!inDrawer && <NotificationBell unread={unread} setUnread={setUnread} />}
       </div>
 
       <div className="px-3">
@@ -175,7 +187,7 @@ function Sidebar({
  * Responsive app layout: fixed sidebar from lg (1024px) up; below that a top
  * bar with a slide-out drawer.
  */
-export function AppFrame({ workspace, user, nav, children }: FrameProps) {
+export function AppFrame({ workspace, user, nav, unread, children }: FrameProps) {
   const pathname = usePathname();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -192,7 +204,8 @@ export function AppFrame({ workspace, user, nav, children }: FrameProps) {
     };
   }, [drawerOpen]);
 
-  const sidebarProps = { workspace, user, nav, pathname };
+  const [liveUnread, setUnread] = useUnreadCount(unread);
+  const sidebarProps = { workspace, user, nav, unread: liveUnread, setUnread, pathname };
 
   return (
     <div className="min-h-dvh bg-bg">
@@ -222,7 +235,10 @@ export function AppFrame({ workspace, user, nav, children }: FrameProps) {
         <Link href="/dashboard" aria-label="WorkPilot home">
           <Logo />
         </Link>
-        <Badge tone="accent">{workspace.roleLabel}</Badge>
+        <div className="-mr-2 flex items-center gap-1">
+          <span className="hidden min-[400px]:contents"><Badge tone="accent">{workspace.roleLabel}</Badge></span>
+          <NotificationBell unread={liveUnread} setUnread={setUnread} align="end" />
+        </div>
       </header>
 
       {/* Mobile / tablet drawer */}
@@ -242,7 +258,7 @@ export function AppFrame({ workspace, user, nav, children }: FrameProps) {
             >
               <X className="size-4" aria-hidden />
             </button>
-            <Sidebar {...sidebarProps} onNavigate={() => setDrawerOpen(false)} />
+            <Sidebar {...sidebarProps} inDrawer onNavigate={() => setDrawerOpen(false)} />
           </div>
         </div>
       )}

@@ -18,6 +18,8 @@ import {
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { PRIORITY_LABEL, isOpen, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
+import { extractMentionIds } from "@/lib/notifications/mentions";
+import { namesFor } from "@/lib/notifications/queries";
 import { listActiveMemberOptions } from "@/lib/projects/queries";
 import { getTask, listComments } from "@/lib/tasks/queries";
 import { nextStatus } from "@/lib/tasks/schemas";
@@ -58,14 +60,18 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
   const data = await withRls(user, async (tx) => {
     const task = await getTask(tx, workspace.id, taskId);
     if (!task) return null;
-    const [comments, members] = await Promise.all([
+    // Active members feed both the assignee picker (managers+) and @mentions (everyone).
+    const [comments, activeMembers] = await Promise.all([
       listComments(tx, workspace.id, taskId),
-      isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
+      listActiveMemberOptions(tx, workspace.id),
     ]);
-    return { task, comments, members };
+    // Names for everyone mentioned, including people who have since left.
+    const mentionNames = await namesFor(tx, [...new Set(comments.flatMap((c) => extractMentionIds(c.body)))]);
+    return { task, comments, activeMembers, mentionNames };
   });
   if (!data) notFound();
-  const { task, comments, members } = data;
+  const { task, comments, activeMembers, mentionNames } = data;
+  const members = isManager(actor) ? activeMembers : [];
 
   const ref = { assigneeId: task.assigneeId, reporterId: task.reporterId };
   const canEdit = canUpdateTask(actor, ref);
@@ -177,7 +183,12 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
           <Card className="xl:col-span-2">
             <CardHeader title="Comments" description={`${comments.length} ${comments.length === 1 ? "comment" : "comments"}`} />
             <div className="p-5 sm:p-6">
-              <Comments taskId={task.id} comments={commentViews} />
+              <Comments
+                taskId={task.id}
+                comments={commentViews}
+                names={Object.fromEntries(mentionNames)}
+                mentionable={activeMembers.filter((m) => m.userId !== user.id)}
+              />
             </div>
           </Card>
       </div>

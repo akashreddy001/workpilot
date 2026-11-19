@@ -8,20 +8,22 @@ import { withRls } from "@/db/rls";
 import { users } from "@/db/schema";
 import { isSuperAdmin } from "@/lib/auth/platform";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { countUnread, syncDueSoon } from "@/lib/notifications/queries";
 
 // Loads who the user is and what they can see, then renders the app frame.
 // Redirects to /login, /onboarding or /suspended when needed.
 async function Frame({ children }: { children: ReactNode }) {
   const { user, actor, workspace } = await requireActiveWorkspace();
-  const [profile, superAdmin] = await Promise.all([
+  // Due-soon reminders are created lazily, before counting unread.
+  await syncDueSoon(user.id, workspace.id);
+  const [{ profile, unread }, superAdmin] = await Promise.all([
     // Runs as the user under RLS (users_select allows reading your own row).
     withRls(user, async (tx) => {
-      const [row] = await tx
-        .select({ name: users.name, email: users.email })
-        .from(users)
-        .where(eq(users.id, user.id))
-        .limit(1);
-      return row;
+      const [[row], unread] = await Promise.all([
+        tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, user.id)).limit(1),
+        countUnread(tx, user.id, workspace.id),
+      ]);
+      return { profile: row, unread };
     }),
     isSuperAdmin(user.id),
   ]);
@@ -35,6 +37,7 @@ async function Frame({ children }: { children: ReactNode }) {
         email: profile?.email ?? user.email ?? "",
       }}
       nav={navFor(actor.role, superAdmin)}
+      unread={unread}
     >
       {children}
     </AppFrame>

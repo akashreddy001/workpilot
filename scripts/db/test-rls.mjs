@@ -253,6 +253,37 @@ async function main() {
       await as("admin", "admin can't mark an invite accepted via the API", "deny", (t) => t`update public.workspace_invites set accepted_at = now() where id = ${inviteA.id}`);
       await as("owner", "invites can't be deleted (history is kept)", "deny", (t) => t`delete from public.workspace_invites where id = ${inviteA.id}`);
 
+      // ---------- 0007: notifications ----------
+      // The fixture tasks above already fired the assignment trigger (employee: taskMine, employee2: taskOthers).
+      await tx`insert into public.notifications (workspace_id, recipient_id, type, task_id) values
+        (${wsA.id}, ${U.suspended}, 'task_assigned', ${taskMine.id}),
+        (${wsA.id}, ${U.bannedUser}, 'task_assigned', ${taskMine.id})`;
+      await as("employee", "employee sees own notifications", "allow", (t) => t`select id from public.notifications where recipient_id = ${U.employee}`);
+      await as("employee", "employee can't see a colleague's notifications", "deny", (t) => t`select id from public.notifications where recipient_id = ${U.employee2}`);
+      await as("owner", "even the owner can't see others' notifications", "deny", (t) => t`select id from public.notifications where recipient_id <> ${U.owner}`);
+      await as("otherOwner", "owner of B can't see A's notifications", "deny", (t) => t`select id from public.notifications where workspace_id = ${wsA.id}`);
+      await as(null, "anon can't read notifications", "deny", (t) => t`select id from public.notifications`);
+      await as("suspended", "suspended member can't read own notifications", "deny", (t) => t`select id from public.notifications`);
+      await as("bannedUser", "suspended account can't read own notifications", "deny", (t) => t`select id from public.notifications`);
+      await as("employee", "employee marks own notifications read", "allow", (t) => t`update public.notifications set read_at = now() where recipient_id = ${U.employee}`);
+      await as("employee", "employee can't mark a colleague's read", "deny", (t) => t`update public.notifications set read_at = now() where recipient_id = ${U.employee2}`);
+      await as("employee", "can't redirect a notification to someone else", "deny", (t) => t`update public.notifications set recipient_id = ${U.employee2} where recipient_id = ${U.employee}`);
+      await as("employee", "can't change what a notification points to", "deny", (t) => t`update public.notifications set task_id = ${taskOthers.id} where recipient_id = ${U.employee}`);
+      await as("employee", "can't create notifications via the API", "deny", (t) => t`insert into public.notifications (workspace_id, recipient_id, type, task_id) values (${wsA.id}, ${U.employee2}, 'task_assigned', ${taskMine.id})`);
+      await as("admin", "admins can't create notifications either", "deny", (t) => t`insert into public.notifications (workspace_id, recipient_id, type, task_id) values (${wsA.id}, ${U.employee}, 'task_assigned', ${taskMine.id})`);
+      await as("employee", "can't delete notifications via the API", "deny", (t) => t`delete from public.notifications where recipient_id = ${U.employee}`);
+      await as("employee", "notification triggers can't be called directly", "deny", (t) => t`select private.notify_task_comment()`);
+      await as("manager", "assigning a task as manager notifies the assignee (trigger)", 1, async (t) => {
+        await t`update public.tasks set assignee_id = ${U.employee} where id = ${taskOpen.id}`;
+        await t.unsafe("reset role");
+        return t`select id from public.notifications where task_id = ${taskOpen.id} and recipient_id = ${U.employee} and actor_id = ${U.manager} and type = 'task_assigned'`;
+      });
+      await as("employee", "mentioning an outsider notifies nobody (trigger)", 0, async (t) => {
+        await t`insert into public.task_comments (task_id, author_id, body) values (${taskMine.id}, ${U.employee}, ${`hi <@${U.outsider}> <@${U.suspended}>`})`;
+        await t.unsafe("reset role");
+        return t`select id from public.notifications where recipient_id in (${U.outsider}, ${U.suspended}) and type = 'mention'`;
+      });
+
       // ---------- 0005: task numbers ----------
       await as("employee", "new task gets the next number from the database", 1, (t) => t`with ins as (insert into public.tasks (project_id, title, reporter_id) values (${projA.id}, 'Numbered', ${U.employee}) returning number) select * from ins where number = 4`);
       await as("employee", "a client-chosen task number is replaced by the database", 1, (t) => t`with ins as (insert into public.tasks (project_id, number, title, reporter_id) values (${projA.id}, 99, 'Chosen', ${U.employee}) returning number) select * from ins where number = 4`);

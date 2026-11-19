@@ -345,6 +345,28 @@ async function main() {
       await as("employee", "updates work without updated_at permission", 1, (t) => t`update public.tasks set status = 'in_review' where id = ${taskMine.id}`);
       await as("employee", "clients can't set updated_at directly", "deny", (t) => t`update public.tasks set updated_at = now() where id = ${taskMine.id}`);
 
+      // ---------- 0009: activity history ----------
+      // The fixture projects/tasks/comments above were logged by the triggers.
+      await as("employee", "members read their workspace's activity", "allow", (t) => t`select id from public.activity_log where workspace_id = ${wsA.id}`);
+      await as("employee", "members see who did what on a task", "allow", (t) => t`select id from public.activity_log where task_id = ${taskOthers.id} and action = 'comment_added' and actor_id = ${U.employee2}`);
+      await as("employee", "can't read another workspace's activity", "deny", (t) => t`select id from public.activity_log where workspace_id = ${wsB.id}`);
+      await as("otherOwner", "owner of B can't read A's activity", "deny", (t) => t`select id from public.activity_log where workspace_id = ${wsA.id}`);
+      await as("otherOwner", "owner of B can't find A's task history by task id", "deny", (t) => t`select id from public.activity_log where task_id = ${taskMine.id}`);
+      await as("suspended", "suspended member can't read activity", "deny", (t) => t`select id from public.activity_log`);
+      await as("bannedUser", "suspended account can't read activity", "deny", (t) => t`select id from public.activity_log`);
+      await as(null, "anon can't read activity", "deny", (t) => t`select id from public.activity_log`);
+      await as("owner", "even owners can't forge activity", "deny", (t) => t`insert into public.activity_log (workspace_id, project_id, action, label) values (${wsA.id}, ${projA.id}, 'project_created', 'forged')`);
+      await as("owner", "even owners can't edit activity", "deny", (t) => t`update public.activity_log set label = 'edited' where workspace_id = ${wsA.id}`);
+      await as("owner", "even owners can't delete activity", "deny", (t) => t`delete from public.activity_log where workspace_id = ${wsA.id}`);
+      await as("employee", "a status change is logged with the employee as actor", 1, async (t) => {
+        await t`update public.tasks set status = 'in_progress' where id = ${taskMine.id}`;
+        return t`select id from public.activity_log where task_id = ${taskMine.id} and action = 'task_status_changed' and actor_id = ${U.employee}`;
+      });
+      await as("employee", "comment text is never copied into activity", 0, async (t) => {
+        await t`insert into public.task_comments (task_id, author_id, body) values (${taskMine.id}, ${U.employee}, 'password=hunter2')`;
+        return t`select id from public.activity_log where details::text like '%hunter2%' or label like '%hunter2%'`;
+      });
+
       // ---------- Server-side Super Admin actions (postgres role) ----------
       const server = async (name, expect, fn) => {
         await tx`savepoint t`;
@@ -365,6 +387,9 @@ async function main() {
         await tx`delete from public.admin_audit_log`;
       });
       await server("audit log can't be truncated (even by the server)", "deny", () => tx`truncate public.admin_audit_log`);
+      await server("activity can't be edited (even by the server)", "deny", () => tx`update public.activity_log set label = 'x' where workspace_id = ${wsA.id}`);
+      await server("activity can't be deleted (even by the server)", "deny", () => tx`delete from public.activity_log where workspace_id = ${wsA.id}`);
+      await server("activity can't be truncated (even by the server)", "deny", () => tx`truncate public.activity_log`);
       await server("ownership recovery: Super Admin promotes a member to owner", "allow", () =>
         tx`update public.workspace_members set role = 'owner' where workspace_id = ${wsA.id} and user_id = ${U.admin}`);
       await server("Super Admin can suspend a workspace", "allow", () =>

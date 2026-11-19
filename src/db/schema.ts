@@ -53,6 +53,26 @@ export const taskPriority = pgEnum("task_priority", [
   "urgent",
 ]);
 
+export const activityAction = pgEnum("activity_action", [
+  "task_created",
+  "task_deleted",
+  "task_status_changed",
+  "task_assignee_changed",
+  "task_priority_changed",
+  "task_due_date_changed",
+  "task_title_changed",
+  "task_description_changed",
+  "comment_added",
+  "attachment_added",
+  "attachment_deleted",
+  "project_created",
+  "project_deleted",
+  "project_status_changed",
+  "project_owner_changed",
+  "project_due_date_changed",
+  "project_renamed",
+]);
+
 export const notificationType = pgEnum("notification_type", [
   "task_assigned",
   "task_comment",
@@ -362,6 +382,34 @@ export const taskAttachments = pgTable(
   ],
 ).enableRLS();
 
+// ---------- Activity history (migration 0009) ----------
+// Append-only, written only by database triggers. No foreign keys to tasks,
+// projects or users on purpose: entries outlive them (label is a snapshot).
+// Deleting the workspace deletes its history (the only allowed delete).
+
+export const activityLog = pgTable(
+  "activity_log",
+  {
+    id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    projectId: uuid("project_id").notNull(),
+    taskId: uuid("task_id"),
+    actorId: uuid("actor_id"),
+    action: activityAction("action").notNull(),
+    label: text("label").notNull(),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("activity_log_workspace_idx").on(t.workspaceId, t.createdAt.desc(), t.id.desc()),
+    index("activity_log_project_idx").on(t.projectId, t.createdAt.desc(), t.id.desc()),
+    index("activity_log_task_idx").on(t.taskId, t.createdAt.desc(), t.id.desc()).where(sql`${t.taskId} IS NOT NULL`),
+    check("activity_log_task_actions", sql`(${t.action}::text LIKE 'project\\_%') = (${t.taskId} IS NULL)`),
+  ],
+).enableRLS();
+
 // ---------- Platform (Super Admin) ----------
 // No API grants and no policies (see migration 0003): only the database owner
 // can read or write these. Super Admin is granted only via SQL.
@@ -479,3 +527,4 @@ export type TaskComment = typeof taskComments.$inferSelect;
 export type NewTaskComment = typeof taskComments.$inferInsert;
 export type Notification = typeof notifications.$inferSelect;
 export type TaskAttachment = typeof taskAttachments.$inferSelect;
+export type ActivityEntry = typeof activityLog.$inferSelect;

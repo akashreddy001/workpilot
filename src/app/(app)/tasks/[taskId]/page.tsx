@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense, type ReactNode } from "react";
 
+import { ActivityTimeline } from "@/components/app/activity-timeline";
 import { DueText, PriorityIcon, StatusBadge } from "@/components/app/work-items";
 import { Avatar, Card, CardHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
@@ -18,6 +19,7 @@ import {
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { PRIORITY_LABEL, isOpen, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
+import { listActivity } from "@/lib/activity/queries";
 import { listAttachments } from "@/lib/attachments/attachments";
 import { canAttach, canDeleteAttachment } from "@/lib/attachments/rules";
 import { extractMentionIds } from "@/lib/notifications/mentions";
@@ -64,17 +66,18 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     const task = await getTask(tx, workspace.id, taskId);
     if (!task) return null;
     // Active members feed both the assignee picker (managers+) and @mentions (everyone).
-    const [comments, activeMembers, attachments] = await Promise.all([
+    const [comments, activeMembers, attachments, activity] = await Promise.all([
       listComments(tx, workspace.id, taskId),
       listActiveMemberOptions(tx, workspace.id),
       listAttachments(tx, workspace.id, taskId),
+      listActivity(tx, workspace.id, { kind: "task", taskId }),
     ]);
     // Names for everyone mentioned, including people who have since left.
     const mentionNames = await namesFor(tx, [...new Set(comments.flatMap((c) => extractMentionIds(c.body)))]);
-    return { task, comments, activeMembers, mentionNames, attachments };
+    return { task, comments, activeMembers, mentionNames, attachments, activity };
   });
   if (!data) notFound();
-  const { task, comments, activeMembers, mentionNames, attachments } = data;
+  const { task, comments, activeMembers, mentionNames, attachments, activity } = data;
   const attachmentItems: AttachmentItem[] = attachments.map((a) => ({
     id: a.id,
     fileName: a.fileName,
@@ -212,6 +215,13 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                 names={Object.fromEntries(mentionNames)}
                 mentionable={activeMembers.filter((m) => m.userId !== user.id)}
               />
+            </div>
+          </Card>
+
+          <Card className="xl:col-span-2">
+            <CardHeader title="Activity" description="Everything that changed on this task, oldest first." />
+            <div className="p-5 sm:p-6">
+              <ActivityTimeline scope={{ kind: "task", taskId: task.id }} initial={activity} />
             </div>
           </Card>
       </div>

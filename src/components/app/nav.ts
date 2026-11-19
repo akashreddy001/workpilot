@@ -7,6 +7,7 @@ export type NavIcon =
   | "tasks"
   | "people"
   | "settings"
+  | "activity"
   | "admin";
 
 export type NavItem = {
@@ -28,6 +29,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/tasks", label: "Tasks", icon: "tasks" },
   { href: "/projects", label: "Projects", icon: "projects" },
   { href: "/people", label: "People", icon: "people" },
+  { href: "/activity", label: "Activity", icon: "activity", minRole: "manager" },
   { href: "/settings", label: "Settings", icon: "settings", minRole: "admin" },
   { href: "/admin", label: "Admin console", icon: "admin", superAdminOnly: true },
 ];

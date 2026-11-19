@@ -3,6 +3,7 @@
 import {
   ChevronsUpDown,
   FolderKanban,
+  History,
   LayoutDashboard,
   ListChecks,
   LogOut,
@@ -32,6 +33,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   tasks: ListChecks,
   people: Users,
   settings: Settings,
+  activity: History,
   admin: ShieldCheck,
 };
 

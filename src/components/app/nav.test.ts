@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { navFor, type NavItem } from "./nav";
+import { NAV_ITEMS, navFor, type NavItem } from "./nav";
 
 const items: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
@@ -29,5 +29,12 @@ describe("navFor", () => {
 
   it("platform items never leak into the workspace section", () => {
     expect(hrefs(navFor("owner", true, items).workspace)).not.toContain("/admin");
+  });
+
+  it("the workspace activity feed is listed for managers, admins and owners only", () => {
+    expect(hrefs(navFor("member", false, NAV_ITEMS).workspace)).not.toContain("/activity");
+    for (const role of ["manager", "admin", "owner"] as const) {
+      expect(hrefs(navFor(role, false, NAV_ITEMS).workspace)).toContain("/activity");
+    }
   });
 });

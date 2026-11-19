@@ -64,6 +64,13 @@
       "when": 1795066672605,
       "tag": "0008_attachments",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795069015438,
+      "tag": "0009_activity_log",
+      "breakpoints": true
     }
   ]
 }

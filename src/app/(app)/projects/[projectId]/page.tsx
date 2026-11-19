@@ -4,11 +4,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
+import { ActivityTimeline } from "@/components/app/activity-timeline";
 import { ProjectStatusBadge } from "@/components/app/project-card";
 import { DueText, ItemList, ProgressBar, StatusDistribution, TaskRow } from "@/components/app/work-items";
 import { ButtonLink } from "@/components/ui/button";
 import { Avatar, Card, CardHeader, EmptyState, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
+import { listActivity } from "@/lib/activity/queries";
 import { canCreateTask, canUpdateProject, isManager } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { dueState, progressPercent, todayIso } from "@/lib/dashboard/logic";
@@ -31,15 +33,16 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
   const data = await withRls(user, async (tx) => {
     const project = await getProject(tx, workspace.id, projectId, today);
     if (!project) return null;
-    const [tasks, members] = await Promise.all([
+    const [tasks, members, activity] = await Promise.all([
       listProjectTasks(tx, workspace.id, projectId),
       // Managers can assign anyone active; employees only themselves.
       isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
+      listActivity(tx, workspace.id, { kind: "project", projectId }),
     ]);
-    return { project, tasks, members };
+    return { project, tasks, members, activity };
   });
   if (!data) notFound();
-  const { project, tasks, members } = data;
+  const { project, tasks, members, activity } = data;
   const assigneeOptions = isManager(actor) ? members : [{ userId: user.id, name: "Me" }];
   const pct = progressPercent(project.done, project.total, project.cancelled);
   const open = project.status === "active" || project.status === "on_hold";
@@ -144,6 +147,12 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
         <Card className="self-start">
           <CardHeader title="Tasks by status" description={`${project.total} in total`} />
           <StatusDistribution byStatus={project.byStatus} />
+        </Card>
+        <Card className="xl:col-span-2">
+          <CardHeader title="Activity" description="Changes to this project and its tasks." />
+          <div className="p-5 sm:p-6">
+            <ActivityTimeline scope={{ kind: "project", projectId }} initial={activity} linkEntries />
+          </div>
         </Card>
       </div>
     </div>

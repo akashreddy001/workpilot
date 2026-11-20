@@ -3,6 +3,8 @@ import "server-only";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
+import { extractMentionIds, previewText } from "@/lib/notifications/mentions";
+import { namesFor } from "@/lib/notifications/queries";
 import {
   projects,
   taskComments,
@@ -315,6 +317,7 @@ export async function getTeamWorkload(
 
 export type RecentComment = {
   id: string;
+  /** Plain text for display, with mentions as "@Name". */
   body: string;
   createdAt: Date;
   authorName: string | null;
@@ -330,7 +333,7 @@ export async function getRecentCommentsForUser(
   userId: string,
   limit = 5,
 ): Promise<RecentComment[]> {
-  return tx
+  const rows = await tx
     .select({
       id: taskComments.id,
       body: taskComments.body,
@@ -353,6 +356,10 @@ export async function getRecentCommentsForUser(
     )
     .orderBy(desc(taskComments.createdAt))
     .limit(limit);
+  // Stored bodies hold mentions as <@id>; show them as "@Name", as the
+  // notifications list does.
+  const names = await namesFor(tx, [...new Set(rows.flatMap((r) => extractMentionIds(r.body)))]);
+  return rows.map((r) => ({ ...r, body: previewText(r.body, names, 300) }));
 }
 
 /**

@@ -94,6 +94,7 @@ beforeAll(async () => {
   await db.insert(taskComments).values([
     { taskId: mine.id, authorId: U.manager, body: "How's it going?" },
     { taskId: mine.id, authorId: U.employee, body: "My own note" },
+    { taskId: mine.id, authorId: U.owner, body: `Thanks <@${U.employee}>, nearly there` },
   ]);
   await db.insert(workspaceInvites).values({
     workspaceId: wsA,
@@ -179,7 +180,8 @@ describe("dashboard queries (as each role, under RLS)", () => {
 
   it("recent comments: others' comments on my tasks, not my own", async () => {
     const c = await withRls(asUser(U.employee), (tx) => getRecentCommentsForUser(tx, wsA, U.employee));
-    expect(c.map((x) => x.body)).toEqual(["How's it going?"]);
+    // Mentions are shown as "@Name", never as the stored <@id> token.
+    expect(c.map((x) => x.body).sort()).toEqual(["How's it going?", "Thanks @Itest employee, nearly there"]);
   });
 
   it("a suspended member's queries see nothing", async () => {

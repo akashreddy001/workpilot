@@ -99,7 +99,7 @@ export function DueText({
       ) : (
         <CalendarClock className="size-3.5" aria-hidden />
       )}
-      {dueLabel(due, today)}
+      {dueLabel(due, today, open)}
     </span>
   );
 }

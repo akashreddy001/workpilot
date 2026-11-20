@@ -54,6 +54,10 @@ describe("dates", () => {
     expect(dueLabel("2026-11-10", today)).toBe("8 days overdue");
     expect(dueLabel("2026-11-21", today)).toBe("Due in 3 days");
     expect(dueLabel("2026-12-24", today)).toBe("Due Dec 24");
+    // Finished or cancelled work isn't overdue: just the date.
+    expect(dueLabel("2026-11-10", today, false)).toBe("Due Nov 10");
+    expect(dueLabel("2026-11-18", today, false)).toBe("Due Nov 18");
+    expect(dueLabel(null, today, false)).toBe("No due date");
   });
 });
 

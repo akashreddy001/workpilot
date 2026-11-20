@@ -1,36 +1,88 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# WorkPilot
 
-## Getting Started
+A task and project tool for one company's team: about 10–15 people now, with
+room for 30–50. People sign in, see their own work, and managers see the
+whole team's progress. Built for Filesie; not yet launched (see
+[docs/completion-audit-and-roadmap.md](docs/completion-audit-and-roadmap.md)).
 
-First, run the development server:
+## What it does
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+- **Roles:** Owner, Admin, Manager and Employee in a workspace, plus a
+  platform Super Admin. Exact rules:
+  [docs/roles-and-permissions.md](docs/roles-and-permissions.md).
+- **Projects and tasks:**
+  - status, priority, assignee, due dates
+  - list and board views
+  - checklists, labels, comments with @mentions, file attachments
+- **For each person:** a dashboard for their role, My week, notifications.
+- **For managers:** reports (workload, completion per week, project health,
+  overdue work), the activity feed, and CSV exports (admins and owners).
+- **People:** a directory, departments and job titles, invitations by link
+  (email optional), suspension, and leaving or handing over a workspace.
+- **Operations:** a Super Admin console with an append-only audit log, a
+  health check, and backup and restore scripts.
+
+## How it's built
+
+| Piece | Technology |
+|---|---|
+| Web app | Next.js 16 (App Router, Server Components and Server Actions), React 19, Tailwind CSS 4 |
+| Database | Supabase Postgres 17 through Drizzle ORM and postgres.js |
+| Sign-in | Supabase Auth (email and password, PKCE, `token_hash` email links) |
+| Files | Supabase Storage, private bucket, short-lived signed URLs |
+| Email | Resend (prepared; off until `EMAIL_PROVIDER=resend`) |
+| Hosting | Railway (prepared in `railway.json`; not deployed) |
+
+**Security model:**
+- **Two layers:** every rule is enforced twice, by the app
+  (`src/lib/auth/permissions.ts`) and by Postgres row-level security,
+  triggers and column grants. The app runs workspace queries as the signed-in
+  user (`withRls` in `src/db/rls.ts`), so a hand-crafted request gets the same
+  answer as the UI.
+- **No key that bypasses RLS:** there's no service-role key anywhere, and the
+  Data API is disabled.
+- **Immediate revocation:** every request checks the session is still live,
+  so sign-out everywhere and suspensions take effect at once.
+
+## Running it locally
+
+1. Node.js 20.9 or later (tested on 24).
+2. `npm install`
+3. Copy `.env.example` to `.env.local` and fill in the **development**
+   Supabase project's values. Never commit it, and never name a file
+   `.env.production.local`: the build refuses to run if one exists.
+4. `npm run dev`, then open <http://localhost:3000>.
+
+**Demo data** (development only):
 ```
+node scripts/db/seed-demo.mjs --reset
+```
+This creates the fictional "Larkspur Document Services" workspace, with
+accounts for every role. See [docs/demo-guide.md](docs/demo-guide.md).
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Tests and checks
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Command | What |
+|---|---|
+| `npm test` | Unit tests |
+| `npm run test:integration` | Integration tests against the development database (marked fixtures, removed afterwards) |
+| `npm run db:test-rls` | Database security: 251 RLS cases, always rolled back |
+| `npm run db:audit` | Schema audit (RLS on every table, grants, functions, indexes) |
+| `npm run test:e2e` | Browser tests with Playwright and Microsoft Edge, including accessibility and layout |
+| `npx tsc --noEmit` and `npm run lint` | Types and lint |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Database changes
 
-## Learn More
+Migrations live in `drizzle/`. Each one has a proposal and a rollback in
+`docs/proposals/`, is rehearsed in a rolled-back transaction, and is applied
+only with the owner's explicit approval. The operations
+[runbook](docs/runbook.md) covers migrations, backups, restores and
+incidents.
 
-To learn more about Next.js, take a look at the following resources:
+## Documents
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [Roles and permissions](docs/roles-and-permissions.md)
+- [Completion audit and roadmap](docs/completion-audit-and-roadmap.md)
+- [Demo guide](docs/demo-guide.md)
+- [Production readiness](docs/production-readiness.md)
+- [Runbook](docs/runbook.md) and [backup plan](docs/backup-plan.md)

@@ -48,9 +48,13 @@ export function dueState(
   return "later";
 }
 
-/** Human label for a due date relative to today. */
-export function dueLabel(due: string | null, today: string): string {
+/**
+ * Human label for a due date relative to today. For finished or cancelled
+ * work (`open` false) it's just the date: such a task isn't "overdue".
+ */
+export function dueLabel(due: string | null, today: string, open = true): string {
   if (!due) return "No due date";
+  if (!open) return `Due ${new Date(`${due}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}`;
   const d = daysUntil(due, today);
   if (d === 0) return "Due today";
   if (d === 1) return "Due tomorrow";

@@ -80,6 +80,10 @@ const PEOPLE = [
   ["fatima", "Fatima Noor", "member", "Quality & Compliance", "Compliance Officer"],
 ];
 
+// A confirmed account in no workspace, so an invitation can be accepted live
+// during the demo without any email.
+const NEWCOMER = ["jordan", "Jordan Lee"];
+
 const LABELS = [
   ["Client request", "blue"],
   ["Blocked", "red"],
@@ -182,6 +186,21 @@ const TASKS = {
     ["Write the first issue's outline", "aisha", "T", "low", 40, []],
     ["Collect client success stories", "sofia", "T", "low", 55, ["Waiting on client"]],
   ],
+};
+
+// Descriptions for the tasks most likely to be opened in a demo.
+const DESCRIPTIONS = {
+  "SCAN/Scan batch 14 (12,800 pages)": "Batch 14 is outpatient records from 2009–2012: 40 boxes, about 12,800 pages. Thin carbon copies need the slower feed setting.",
+  "SCAN/Quality-check batch 13": "Sample 2% of pages for image clarity and index accuracy, following the client's quality plan. Anything unreadable goes to a re-scan task.",
+  "SCAN/Replace the worn rollers on scanner 2": "Scanner 2 jams on thin paper. The supplier's engineer replaces the feed rollers; test with a 200-page batch afterwards.",
+  "SCAN/Agree the index fields for X-ray envelopes": "The hospital wants X-ray envelopes indexed separately. Agree the fields (patient ID, date, body part) before batch 15.",
+  "ONB/Draft the client welcome pack": "A short pack every new client receives on day one: who we are, what happens in week one, how to upload documents and who to call.",
+  "ONB/Design the document upload page": "Clients drag and drop files, see progress, and get a receipt. Must work on phones and meet accessibility guidelines.",
+  "ONB/Review data-protection wording with compliance": "Check the portal's consent and privacy text against our data-protection policy before pilot clients see it.",
+  "ISO/Update the statement of applicability": "Review all 93 controls, record exclusions with reasons, and link each control to its evidence for the auditor.",
+  "ISO/Run the internal access review": "Every manager confirms who in their team has access to client systems. Remove leavers and record the result as audit evidence.",
+  "RET/Compare retention periods with legal guidance": "For each record class, compare our retention period with current legal guidance and note any changes needed.",
+  "RET/Check legal holds before any destruction": "No records may be destroyed while a legal hold applies. Confirm with each affected client in writing.",
 };
 
 // Checklists: [project key, task title, items, how many are ticked]
@@ -378,7 +397,7 @@ async function seed({ superadmin }) {
 
   // 1. Accounts (already confirmed), workspace, departments, memberships.
   //    Written directly: these are what invitations and onboarding create.
-  const accounts = [...PEOPLE.map(([key, name]) => [key, name]), ...(superadmin ? [["support", "Sam Support"]] : [])];
+  const accounts = [...PEOPLE.map(([key, name]) => [key, name]), NEWCOMER, ...(superadmin ? [["support", "Sam Support"]] : [])];
   await sql.begin(async (tx) => {
     for (const [key, name] of accounts) {
       const [u] = await tx.unsafe(
@@ -442,8 +461,8 @@ async function seed({ superadmin }) {
       await as(U[reporter], async (tx) => {
         for (const [title, assignee, st, priority, due, labels] of group) {
           const [row] = await tx`
-            insert into public.tasks (project_id, title, status, priority, assignee_id, reporter_id, due_date)
-            values (${P[pkey].id}, ${title}, ${startStatus.get(`${pkey}/${title}`) ?? S[st]}::public.task_status, ${priority}::public.task_priority,
+            insert into public.tasks (project_id, title, description, status, priority, assignee_id, reporter_id, due_date)
+            values (${P[pkey].id}, ${title}, ${DESCRIPTIONS[`${pkey}/${title}`] ?? null},${startStatus.get(`${pkey}/${title}`) ?? S[st]}::public.task_status, ${priority}::public.task_priority,
                     ${assignee ? U[assignee] : null}, ${U[reporter]}, ${due === null ? null : day(due)})
             returning id`;
           T[`${pkey}/${title}`] = row.id;
@@ -458,6 +477,7 @@ async function seed({ superadmin }) {
     return id;
   };
   const assigneeOf = (pkey, title) => TASKS[pkey].find((t) => t[0] === title)[1];
+  for (const key of Object.keys(DESCRIPTIONS)) task(...key.split(/\/(.*)/s, 2)); // catches typos in the content
 
   // 5. Checklists, by the assignee (who may edit them).
   for (const [pkey, title, items, ticked] of CHECKLISTS) {
@@ -527,13 +547,17 @@ async function seed({ superadmin }) {
     }
   });
 
-  // 10. Notifications: mark older assignment notices read (as the recipient),
-  //     so each person's bell shows a few recent, meaningful items.
+  // 10. Notifications: mark assignment notices read (as the recipient), except
+  //     the two most urgent open tasks', so each person's bell shows a few
+  //     meaningful items.
   for (const [key] of PEOPLE) {
     await as(U[key], (tx) => tx`
       update public.notifications set read_at = now()
       where recipient_id = ${U[key]} and read_at is null and type = 'task_assigned'
-        and id not in (select id from public.notifications where recipient_id = ${U[key]} and type = 'task_assigned' order by created_at desc, id desc limit 2)`);
+        and id not in (
+          select n.id from public.notifications n join public.tasks t on t.id = n.task_id
+          where n.recipient_id = ${U[key]} and n.type = 'task_assigned' and t.status in ('todo', 'in_progress', 'in_review')
+          order by t.due_date nulls last, n.id limit 2)`);
   }
 
   await sql`analyze`;
@@ -550,6 +574,7 @@ async function seed({ superadmin }) {
         workspace: { name: "Larkspur Document Services", slug: SLUG },
         accounts: [
           ...PEOPLE.map(([key, name, role, dept, title]) => ({ email: emailOf(key), name, role: role === "member" ? "employee" : role, department: dept, title })),
+          { email: emailOf(NEWCOMER[0]), name: NEWCOMER[1], role: "no workspace yet: invite them during the demo" },
           ...(superadmin ? [{ email: emailOf("support"), name: "Sam Support", role: "super admin (no workspace)" }] : []),
         ],
       },

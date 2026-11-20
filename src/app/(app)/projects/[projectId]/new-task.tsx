@@ -11,8 +11,8 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { createTaskAction } from "../../tasks/actions";
 
 /**
- * "New task" button + dialog. Managers can assign to anyone active;
- * employees can leave it unassigned or take it themselves.
+ * "New task" button + dialog, with an assignee picker of active members
+ * (only owners and admins create and assign tasks).
  */
 export function NewTask({
   projectId,

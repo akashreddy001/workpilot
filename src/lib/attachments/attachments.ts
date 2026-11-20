@@ -81,17 +81,17 @@ export async function startUpload(
   taskId: string,
   file: { name: string; size: number },
 ): Promise<{ id: string; path: string; contentType: string }> {
-  if (!canAttach(actor)) throw new PermissionError();
   const checked = checkFile(file);
   if (!checked.ok) throw new UserFacingError(checked.error);
 
   const [task] = await tx
-    .select({ id: tasks.id })
+    .select({ id: tasks.id, assigneeId: tasks.assigneeId })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(projects.workspaceId, workspaceId), eq(tasks.id, taskId)))
     .limit(1);
   if (!task) throw new UserFacingError("That task doesn't exist or you can't see it.");
+  if (!canAttach(actor, task)) throw new PermissionError("Only the person assigned to this task, or an owner or admin, can add files to it.");
   await enforceRateLimit(tx, "upload", actor.userId);
 
   let row: { id: string; objectPath: string };

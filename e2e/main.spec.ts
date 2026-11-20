@@ -261,8 +261,8 @@ test.describe("reports (Stage 10)", () => {
 });
 
 test.describe("checklists and labels (Stage 11)", () => {
-  test("the assignee works through a checklist: add, tick, rename, reorder, delete", async ({ page }) => {
-    await signIn(page, f().employee.email);
+  test("an owner shapes a checklist (add, rename, reorder, delete); the assignee ticks it (0013)", async ({ page, browser }) => {
+    await signIn(page, f().owner.email);
     await page.goto(`/tasks/${f().taskId}`);
     const add = page.getByLabel("New checklist item");
     for (const item of ["Collect screenshots", "Write intro", "Proofread"]) {
@@ -271,10 +271,6 @@ test.describe("checklists and labels (Stage 11)", () => {
       await expect(page.getByText(item, { exact: true })).toBeVisible();
     }
     await expect(page.getByLabel("New checklist item")).toHaveValue("");
-
-    await page.getByRole("checkbox", { name: "Collect screenshots" }).check();
-    await expect(page.getByText("1 of 3 done")).toBeVisible();
-    await expect(page.getByText(/Done by Ezra Employee/)).toBeVisible();
 
     await page.getByRole("button", { name: 'Actions for "Write intro"' }).click();
     await page.getByRole("menuitem", { name: "Rename" }).click();
@@ -290,10 +286,21 @@ test.describe("checklists and labels (Stage 11)", () => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByText("Write the intro", { exact: true })).toHaveCount(0);
 
+    // The assignee ticks items off, but can't add, rename, reorder or delete.
+    const ctx = await browser.newContext();
+    const emp = await ctx.newPage();
+    await signIn(emp, f().employee.email);
+    await emp.goto(`/tasks/${f().taskId}`);
+    await expect(emp.getByLabel("New checklist item")).toHaveCount(0);
+    await expect(emp.getByRole("button", { name: /^Actions for / })).toHaveCount(0);
+    await emp.getByRole("checkbox", { name: "Collect screenshots" }).check();
+    await expect(emp.getByText("1 of 2 done")).toBeVisible();
+    await expect(emp.getByText(/Done by Ezra Employee/)).toBeVisible();
     // Everything was saved.
-    await page.reload();
-    await expect(page.getByText("1 of 2 done")).toBeVisible();
-    await expect(page.getByRole("checkbox", { name: "Collect screenshots" })).toBeChecked();
+    await emp.reload();
+    await expect(emp.getByText("1 of 2 done")).toBeVisible();
+    await expect(emp.getByRole("checkbox", { name: "Collect screenshots" })).toBeChecked();
+    await ctx.close();
   });
 
   test("a colleague who isn't on the task sees the checklist read-only", async ({ page }) => {
@@ -305,7 +312,7 @@ test.describe("checklists and labels (Stage 11)", () => {
     for (const box of await page.getByRole("checkbox").all()) await expect(box).toBeDisabled();
   });
 
-  test("a manager creates a label, puts it on a task, and filters the list and board by it", async ({ page }) => {
+  test("an owner creates a label, puts it on a task, and filters the list and board by it", async ({ page }) => {
     await signIn(page, f().owner.email);
     await page.goto("/labels");
     await page.getByLabel("New label").fill("Launch");
@@ -346,7 +353,7 @@ test.describe("regression (Stage 12)", () => {
     await expect(page.getByText("Field Operations", { exact: true })).toHaveCount(0);
   });
 
-  test("a manager-level user creates, edits and deletes a project", async ({ page }) => {
+  test("an owner creates, edits and deletes a project", async ({ page }) => {
     await signIn(page, f().owner.email);
     await page.goto("/projects/new");
     await page.getByLabel("Project name").fill("Regression project");
@@ -413,6 +420,9 @@ test.describe("regression (Stage 12)", () => {
   });
 });
 
+/** The fixture task is due tomorrow (UTC): next week's calendar when tomorrow is a Monday. */
+const dueNextWeek = () => new Date(Date.now() + 86_400_000).getUTCDay() === 1;
+
 test.describe("calendar and bulk edit (R3)", () => {
   test("the calendar shows a task on its due date and opens it", async ({ page }) => {
     await signIn(page, f().employee.email);
@@ -423,7 +433,8 @@ test.describe("calendar and bulk edit (R3)", () => {
     await expect(page).toHaveURL(/cal=week/);
     // The task is due tomorrow, which may be next week (on Sundays).
     const chip = page.getByRole("link", { name: new RegExp(`^${f().taskKey} Prepare launch notes`) }).first();
-    if (!(await chip.count())) await page.getByRole("link", { name: "Next week" }).click();
+    // Decided from the date, not by looking (the page may still be loading).
+    if (dueNextWeek()) await page.getByRole("link", { name: "Next week" }).click();
     await expect(chip).toBeVisible();
     await chip.click();
     await expect(page).toHaveURL(new RegExp(`/tasks/${f().taskId}$`));
@@ -433,14 +444,13 @@ test.describe("calendar and bulk edit (R3)", () => {
     await page.setViewportSize({ width: 375, height: 812 });
     await signIn(page, f().employee.email);
     await page.goto("/tasks?layout=calendar&cal=week");
-    const agenda = page.locator("main").getByText("Prepare launch notes");
-    if (!(await agenda.count())) await page.getByRole("link", { name: "Next week" }).click();
+    if (dueNextWeek()) await page.getByRole("link", { name: "Next week" }).click();
     await expect(page.locator("main").getByText("Prepare launch notes").last()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
   });
 
-  test("a manager bulk-edits the priority of a selected task", async ({ page }) => {
-    await signIn(page, f().manager.email);
+  test("an admin bulk-edits the priority of a selected task", async ({ page }) => {
+    await signIn(page, f().admin.email);
     await page.goto("/tasks?view=all");
     await page.getByRole("button", { name: "Select" }).click();
     await page.getByRole("checkbox", { name: new RegExp(`^Select ${f().taskKey} `) }).check();
@@ -449,20 +459,22 @@ test.describe("calendar and bulk edit (R3)", () => {
     await page.getByLabel("New priority").selectOption("high");
     await page.getByRole("button", { name: "Apply to 1" }).click();
     await expect(page.getByRole("status").filter({ hasText: "1 task updated." })).toBeVisible();
-    // No delete for managers (admins and owners only).
-    await expect(page.getByRole("button", { name: /Delete \d+ selected/ })).toHaveCount(0);
+    // Admins can also delete in bulk.
+    await expect(page.getByRole("button", { name: /Delete 0 selected/ })).toHaveCount(1);
     await page.goto(`/tasks/${f().taskId}`);
     await expect(page.getByRole("main")).toContainText("High");
   });
 
-  test("an employee can select their own tasks but gets no delete", async ({ page }) => {
-    await signIn(page, f().employee.email);
-    await page.goto("/tasks");
-    await page.getByRole("button", { name: "Select" }).click();
-    await expect(page.getByRole("checkbox", { name: new RegExp(`^Select ${f().taskKey} `) })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Delete \d+ selected/ })).toHaveCount(0);
-    await page.getByRole("button", { name: "Done" }).click();
-    await expect(page.getByRole("checkbox")).toHaveCount(0);
+  test("managers and employees get no bulk edit (0013)", async ({ browser }) => {
+    for (const who of [f().employee.email, f().manager.email]) {
+      const ctx = await browser.newContext();
+      const page = await ctx.newPage();
+      await signIn(page, who);
+      await page.goto("/tasks?view=all");
+      await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Select" })).toHaveCount(0);
+      await ctx.close();
+    }
   });
 });
 
@@ -483,7 +495,7 @@ test.describe("role workflows (Stage 12)", () => {
     expect((await page.request.get("/tasks/export")).status()).toBe(200);
   });
 
-  test("manager: projects, labels, reports and any task's checklist; no settings, invitations or exports", async ({ page }) => {
+  test("manager: reports and the activity feed; no projects, labels, task editing, settings, invitations or exports (0013)", async ({ page }) => {
     await signIn(page, f().manager.email);
     await expect(nav(page).getByRole("link", { name: "Reports" })).toBeVisible();
     await expect(nav(page).getByRole("link", { name: "Settings" })).toHaveCount(0);
@@ -502,12 +514,19 @@ test.describe("role workflows (Stage 12)", () => {
       expect((await page.request.get(path)).status(), path).toBe(403);
     }
     await page.goto("/projects/new");
-    await expect(page.getByLabel("Project name")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await expect(page.getByLabel("Project name")).toHaveCount(0);
     await page.goto("/labels");
-    await expect(page.getByLabel("New label")).toBeVisible();
-    // A task assigned to someone else: managers may edit its checklist.
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Labels");
+    await expect(page.getByLabel("New label")).toHaveCount(0);
+    // A task assigned to someone else: read-only for a manager.
     await page.goto(`/tasks/${f().taskId}`);
-    await expect(page.getByLabel("New checklist item")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Prepare launch notes" })).toBeVisible();
+    for (const control of ["Edit details", "Assign", "Edit labels", "Delete task", "Set"]) {
+      await expect(page.getByRole("button", { name: control, exact: true }), control).toHaveCount(0);
+    }
+    await expect(page.getByLabel("New checklist item")).toHaveCount(0);
+    await expect(page.getByText("Only the person assigned to this task, or an owner or admin, can update its progress.")).toBeVisible();
   });
 
   test("employee: no project creation, label management or reports", async ({ page }) => {

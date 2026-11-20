@@ -6,7 +6,7 @@ import { db } from "@/db";
 import type { RlsTx } from "@/db/rls";
 import { users, workspaceInvites, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
-import { PermissionError, assertAllowed, canInviteMembers, type Actor } from "@/lib/auth/permissions";
+import { PermissionError, assertAllowed, canInviteMembers, invitableRoles, type Actor } from "@/lib/auth/permissions";
 import { lockAccountMemberships } from "@/lib/workspaces";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
@@ -46,6 +46,7 @@ export async function createInvite(
   input: InviteCreateInput,
 ): Promise<{ id: string; token: string }> {
   assertAllowed(canInviteMembers(actor), "Only workspace admins can invite people.");
+  assertAllowed(invitableRoles(actor).includes(input.role), "Only the owner can invite admins.");
 
   const [member] = await tx
     .select({ userId: workspaceMembers.userId })
@@ -95,6 +96,12 @@ export async function createInvite(
 /** Revoke a pending invitation. Its link stops working immediately. */
 export async function revokeInvite(tx: RlsTx, actor: Actor, workspaceId: string, inviteId: string): Promise<void> {
   assertAllowed(canInviteMembers(actor), "Only workspace admins can manage invitations.");
+  const [inv] = await tx
+    .select({ role: workspaceInvites.role })
+    .from(workspaceInvites)
+    .where(and(eq(workspaceInvites.workspaceId, workspaceId), eq(workspaceInvites.id, inviteId)))
+    .limit(1);
+  if (inv && inv.role !== "owner") assertAllowed(invitableRoles(actor).includes(inv.role), "Only the owner can manage admin invitations.");
   try {
     const rows = await tx
       .update(workspaceInvites)

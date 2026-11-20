@@ -19,7 +19,7 @@ import {
 
 import { DashboardHeader, Panel, StatGrid } from "./sections";
 
-/** Employees: their own work first, plus tasks they can pick up. */
+/** Employees: their own work first, plus the workspace's unassigned tasks (assigned by owners and admins). */
 export async function EmployeeDashboard({
   user,
   workspace,
@@ -51,7 +51,7 @@ export async function EmployeeDashboard({
         firstName={firstName}
         workspaceName={workspace.name}
         roleLabel={roleLabel}
-        description="Your tasks, what's due soon and work you can pick up."
+        description="Your tasks, what's due soon, and what's waiting to be assigned."
       />
 
       <StatGrid>
@@ -64,7 +64,7 @@ export async function EmployeeDashboard({
           tone={counts.overdue > 0 ? "danger" : "success"}
           hint={counts.overdue > 0 ? "Past their due date" : "You're on schedule"}
         />
-        <Stat label="Up for grabs" value={counts.unassigned} icon={Hand} tone="neutral" hint="Unassigned tasks" />
+        <Stat label="Unassigned" value={counts.unassigned} icon={Hand} tone="neutral" hint="Waiting for an owner or admin to assign" />
       </StatGrid>
 
       <div className="grid gap-6 xl:grid-cols-3">
@@ -85,11 +85,11 @@ export async function EmployeeDashboard({
           </Panel>
 
           <Panel
-            title="Up for grabs"
-            description="Unassigned tasks you can take on."
+            title="Unassigned tasks"
+            description="Waiting to be assigned by an owner or admin."
             isEmpty={grabs.length === 0}
             emptyIcon={Hand}
-            emptyTitle="Nothing to pick up"
+            emptyTitle="Nothing waiting"
             emptyDescription="Unassigned tasks in your workspace will show up here."
           >
             <ItemList>

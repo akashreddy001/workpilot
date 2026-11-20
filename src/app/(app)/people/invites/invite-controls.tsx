@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ActionMessage } from "@/components/ui/feedback";
 import { Field, Input, Select } from "@/components/ui/field";
-import { INVITABLE_ROLES } from "@/lib/invites/schemas";
+import type { INVITABLE_ROLES } from "@/lib/invites/schemas";
 
 import { createInviteAction, renewInviteAction, revokeInviteAction, type InviteFormState } from "./actions";
 
@@ -53,7 +53,7 @@ function LinkReveal({ link }: { link: NonNullable<NonNullable<InviteFormState>["
   );
 }
 
-export function InviteForm({ departments }: { departments: Option[] }) {
+export function InviteForm({ departments, roles }: { departments: Option[]; /** Roles this person may invite as (admins: manager or employee; owners also admin). */ roles: (typeof INVITABLE_ROLES)[number][] }) {
   const [state, action, pending] = useActionState(createInviteAction, undefined);
   const v = state?.fieldErrors || state?.error ? state.values : undefined;
   const fe = state?.fieldErrors ?? {};
@@ -77,7 +77,7 @@ export function InviteForm({ departments }: { departments: Option[] }) {
         </Field>
         <Field id="invite-role" label="Role" error={fe.role}>
           <Select id="invite-role" name="role" defaultValue={v?.role ?? "member"} invalid={fe.role}>
-            {INVITABLE_ROLES.map((r) => (
+            {roles.map((r) => (
               <option key={r} value={r}>{ROLE_LABEL[r]}</option>
             ))}
           </Select>

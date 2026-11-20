@@ -9,14 +9,17 @@ import { DueText, PriorityIcon, StatusBadge } from "@/components/app/work-items"
 import { Avatar, Card, CardHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
 import {
+  allowedStatuses,
   canAssignTask,
   canDeleteComment,
   canEditChecklist,
   canManageLabels,
   canDeleteTask,
+  canTickChecklist,
   canUpdateComment,
   canUpdateTask,
-  isManager,
+  isAdmin,
+  type TaskStatusValue,
 } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { PRIORITY_LABEL, isOpen, todayIso } from "@/lib/dashboard/logic";
@@ -62,6 +65,43 @@ function Person({ id, name }: { id: string | null; name: string | null }) {
   );
 }
 
+const STEP_LABEL: Record<string, string> = {
+  "todo>in_progress": "Start work",
+  "in_progress>in_review": "Submit for review",
+  "in_review>in_progress": "Withdraw from review",
+  "in_progress>todo": "Back to To do",
+};
+
+/**
+ * What the Progress card offers. Owners and admins: the usual next step as a
+ * button (if allowed) and a picker of every allowed status. The assignee: one
+ * button per work step. A note explains anything that isn't offered.
+ */
+function statusChoices(status: TaskStatusValue, allowed: TaskStatusValue[], admin: boolean, assignee: boolean) {
+  if (admin) {
+    const next = nextStatus(status);
+    const steps = next && allowed.includes(next.to) ? [{ to: next.to, label: next.label === "Mark done" ? "Approve and mark done" : next.label }] : [];
+    const note =
+      status === "in_review" && !allowed.includes("done")
+        ? "You can't approve your own task. Another owner or admin completes it."
+        : !allowed.includes("done") && status !== "done"
+          ? "Tasks assigned to you are completed by another owner or admin."
+          : undefined;
+    return { steps, options: [status, ...allowed] as TaskStatusValue[], note };
+  }
+  if (assignee) {
+    const steps = allowed.map((to) => ({ to, label: STEP_LABEL[`${status}>${to}`] ?? to }));
+    const note =
+      status === "in_review"
+        ? "Submitted. An owner or admin will review it and mark it done."
+        : status === "done" || status === "cancelled"
+          ? "Only an owner or admin can reopen this task."
+          : "When the work is finished, submit it for review. An owner or admin marks it done.";
+    return { steps, options: null, note };
+  }
+  return { steps: [], options: null, note: "Only the person assigned to this task, or an owner or admin, can update its progress." };
+}
+
 async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await params;
   if (!uuid.safeParse(taskId).success) notFound();
@@ -103,13 +143,20 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     uploadedAt: a.uploadedAt.toISOString(),
     canDelete: canDeleteAttachment(actor, a),
   }));
-  const members = isManager(actor) ? activeMembers : [];
+  const members = isAdmin(actor) ? activeMembers : [];
 
+  // Permission model v2: owners and admins edit the task's definition and
+  // assign it; its assignee works on it (status steps, checklist ticks,
+  // evidence). The server actions and the database check the same rules.
   const ref = { assigneeId: task.assigneeId, reporterId: task.reporterId };
   const canEdit = canUpdateTask(actor, ref);
   const canEditList = canEditChecklist(actor, ref);
-  const canAssignAny = isManager(actor);
-  const canClaim = !canAssignAny && task.assigneeId === null && canAssignTask(actor, ref, user.id);
+  const canTick = canTickChecklist(actor, ref);
+  const canAssignAny = canAssignTask(actor);
+  const canClaim = false;
+  const isAssignee = task.assigneeId === user.id;
+  const allowed = allowedStatuses(actor, ref, task.status);
+  const progress = statusChoices(task.status, allowed, isAdmin(actor), isAssignee);
   const key = `${task.projectKey}-${task.number}`;
   // A current assignee who's no longer active still shows in the picker.
   const memberOptions =
@@ -166,7 +213,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
           <Card className="xl:col-span-2">
             <CardHeader title="Checklist" />
             <div className="p-5 sm:p-6">
-              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList} />
+              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList} canTick={canTick} />
             </div>
           </Card>
 
@@ -174,12 +221,12 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
           <Card>
             <CardHeader title="Progress" />
             <div className="p-5">
-              {canEdit ? (
-                <StatusControl taskId={task.id} status={task.status} next={nextStatus(task.status)} canEdit={canEdit} />
+              {progress.steps.length > 0 || progress.options ? (
+                <StatusControl taskId={task.id} status={task.status} steps={progress.steps} options={progress.options} note={progress.note} />
               ) : (
                 <div className="space-y-2">
                   <StatusBadge status={task.status} />
-                  <p className="text-xs text-muted">Only the assignee, the reporter, or a manager can update this task.</p>
+                  <p className="text-xs text-muted">{progress.note}</p>
                 </div>
               )}
             </div>
@@ -245,7 +292,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
               description={`${attachments.length} ${attachments.length === 1 ? "file" : "files"}`}
             />
             <div className="p-5 sm:p-6">
-              <Attachments taskId={task.id} items={attachmentItems} canUpload={canAttach(actor)} />
+              <Attachments taskId={task.id} items={attachmentItems} canUpload={canAttach(actor, ref)} />
             </div>
           </Card>
 

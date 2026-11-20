@@ -73,7 +73,8 @@ beforeAll(async () => {
     { workspaceId: wsOther, userId: ids.outsider, role: "owner" },
   ]);
   const [p] = await db.insert(projects).values({ workspaceId: ws, key: "AT", name: "Attachments" }).returning({ id: projects.id });
-  [{ id: taskId }] = await db.insert(tasks).values({ projectId: p.id, title: "With files", reporterId: ids.owner }).returning({ id: tasks.id });
+  // Assigned to emp: since 0013 only owners, admins and the task's assignee add files.
+  [{ id: taskId }] = await db.insert(tasks).values({ projectId: p.id, title: "With files", reporterId: ids.owner, assigneeId: ids.emp }).returning({ id: tasks.id });
 
   const { url, publishableKey } = getSupabaseEnv();
   for (const w of Object.keys(ids) as Who[]) {
@@ -162,6 +163,12 @@ describe("upload, list, download (real Storage)", () => {
 });
 
 describe("deleting", () => {
+  it("someone not assigned to the task can't add files to it (0013)", async () => {
+    await expect(withRls(session("emp2"), (tx) => startUpload(tx, actor("emp2"), ws, taskId, { name: "nope.txt", size: 4 }))).rejects.toThrow(/Only the person assigned to this task/);
+    // A forged role reaches the database, which refuses the pending row.
+    await expect(withRls(session("emp2"), (tx) => startUpload(tx, { userId: ids.emp2, role: "admin" }, ws, taskId, { name: "nope.txt", size: 4 }))).rejects.toThrow();
+  });
+
   it("only the uploader or an admin can delete; the file goes from Storage too", async () => {
     const a = await upload("emp", "Delete me.pdf", pdf("bye"));
     await expect(withRls(session("emp2"), (tx) => deleteAttachment(tx, clients.emp2, actor("emp2"), ws, a.id))).rejects.toThrow(/Only the person/);
@@ -175,7 +182,7 @@ describe("deleting", () => {
   });
 
   it("deleting the task leaves no reachable file; the sweep removes the stored objects", async () => {
-    const c = await upload("emp2", "Orphan.pdf", pdf("c"));
+    const c = await upload("emp", "Orphan.pdf", pdf("c")); // the assignee (0013)
     await db.delete(tasks).where(eq(tasks.id, taskId)); // rows cascade, objects stay
     const [{ before }] = await db.execute<{ before: number }>(sql`select count(*)::int before from storage.objects where name = ${c.path}`);
     expect(before).toBe(1);

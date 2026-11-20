@@ -11,7 +11,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { Avatar, Card, CardHeader, EmptyState, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
 import { listActivity } from "@/lib/activity/queries";
-import { canCreateTask, canUpdateProject, isManager } from "@/lib/auth/permissions";
+import { canAssignTask, canCreateTask, canUpdateProject } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { dueState, progressPercent, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
@@ -36,14 +36,14 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
     const [tasks, members, activity] = await Promise.all([
       listProjectTasks(tx, workspace.id, projectId),
       // Managers can assign anyone active; employees only themselves.
-      isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
+      canAssignTask(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
       listActivity(tx, workspace.id, { kind: "project", projectId }),
     ]);
     return { project, tasks, members, activity };
   });
   if (!data) notFound();
   const { project, tasks, members, activity } = data;
-  const assigneeOptions = isManager(actor) ? members : [{ userId: user.id, name: "Me" }];
+  const assigneeOptions = members;
   const pct = progressPercent(project.done, project.total, project.cancelled);
   const open = project.status === "active" || project.status === "on_hold";
 

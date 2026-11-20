@@ -49,8 +49,12 @@ describe("types and limits", () => {
 
 describe("permissions", () => {
   const me = "u1";
-  it("any member can attach", () => {
-    expect(canAttach({ userId: me, role: "member" })).toBe(true);
+  it("only owners, admins and the task's assignee attach (0013)", () => {
+    expect(canAttach({ userId: me, role: "member" }, { assigneeId: me })).toBe(true);
+    expect(canAttach({ userId: me, role: "member" }, { assigneeId: "someone-else" })).toBe(false);
+    expect(canAttach({ userId: me, role: "member" }, { assigneeId: null })).toBe(false);
+    expect(canAttach({ userId: me, role: "manager" }, { assigneeId: "someone-else" })).toBe(false);
+    expect(canAttach({ userId: me, role: "admin" }, { assigneeId: "someone-else" })).toBe(true);
   });
   it("uploader or admin+ can delete", () => {
     expect(canDeleteAttachment({ userId: me, role: "member" }, { uploadedBy: me })).toBe(true);

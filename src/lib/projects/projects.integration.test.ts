@@ -55,16 +55,19 @@ afterAll(async () => {
 describe("project mutations", () => {
   let web = "";
 
-  it("a manager creates a project with an owner and dates", async () => {
-    web = await as("manager", (tx) =>
-      createProject(tx, actor("manager"), wsA, input({ ownerId: U.emp, startDate: "2026-11-01", dueDate: "2026-11-10" })),
+  it("an admin creates a project with an owner and dates", async () => {
+    web = await as("admin", (tx) =>
+      createProject(tx, actor("admin"), wsA, input({ ownerId: U.emp, startDate: "2026-11-01", dueDate: "2026-11-10" })),
     );
     const p = await as("emp", (tx) => getProject(tx, wsA, web, TODAY));
     expect(p).toMatchObject({ key: "WEB", name: "Website", ownerName: "Eve Employee", dueDate: "2026-11-10", total: 0 });
   });
 
-  it("employees can't create projects (app rule, and RLS for a forged role)", async () => {
+  it("managers and employees can't create projects (app rule, and RLS for a forged role) (0013)", async () => {
     await expect(as("emp", (tx) => createProject(tx, actor("emp"), wsA, input({ key: "EMP" })))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("manager", (tx) => createProject(tx, actor("manager"), wsA, input({ key: "MGR" })))).rejects.toBeInstanceOf(PermissionError);
+    const forgedManager: Actor = { userId: U.manager, role: "admin" };
+    await expect(as("manager", (tx) => createProject(tx, forgedManager, wsA, input({ key: "FRM" })))).rejects.toThrow();
     const forged: Actor = { userId: U.emp, role: "admin" };
     await expect(as("emp", (tx) => createProject(tx, forged, wsA, input({ key: "FRG" })))).rejects.toThrow();
     const [{ n }] = await db.select({ n: sql<number>`count(*)` }).from(projects).where(eq(projects.workspaceId, wsA));
@@ -72,9 +75,9 @@ describe("project mutations", () => {
   });
 
   it("duplicate keys and non-member owners are field errors", async () => {
-    await expect(as("manager", (tx) => createProject(tx, actor("manager"), wsA, input({ name: "Other" })))).rejects.toMatchObject({ field: "key" });
-    await expect(as("manager", (tx) => createProject(tx, actor("manager"), wsA, input({ key: "OUT", ownerId: U.bOwner })))).rejects.toMatchObject({ field: "ownerId" });
-    await expect(as("manager", (tx) => createProject(tx, actor("manager"), wsA, input({ key: "SUS", ownerId: U.gone })))).rejects.toBeInstanceOf(FieldError);
+    await expect(as("admin", (tx) => createProject(tx, actor("admin"), wsA, input({ name: "Other" })))).rejects.toMatchObject({ field: "key" });
+    await expect(as("admin", (tx) => createProject(tx, actor("admin"), wsA, input({ key: "OUT", ownerId: U.bOwner })))).rejects.toMatchObject({ field: "ownerId" });
+    await expect(as("admin", (tx) => createProject(tx, actor("admin"), wsA, input({ key: "SUS", ownerId: U.gone })))).rejects.toBeInstanceOf(FieldError);
   });
 
   it("the same key is fine in another workspace", async () => {
@@ -82,15 +85,20 @@ describe("project mutations", () => {
     expect(id).toBeTruthy();
   });
 
-  it("a manager edits status and dates; an employee can't", async () => {
-    await as("manager", (tx) => updateProject(tx, actor("manager"), wsA, web, input({ status: "on_hold", ownerId: U.emp, dueDate: "2026-12-24" })));
+  it("an admin edits status and dates; managers and employees can't (0013)", async () => {
+    await as("admin", (tx) => updateProject(tx, actor("admin"), wsA, web, input({ status: "on_hold", ownerId: U.emp, dueDate: "2026-12-24" })));
     expect(await as("emp", (tx) => getProject(tx, wsA, web, TODAY))).toMatchObject({ status: "on_hold", dueDate: "2026-12-24" });
     await expect(as("emp", (tx) => updateProject(tx, actor("emp"), wsA, web, input({ name: "Hacked" })))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("manager", (tx) => updateProject(tx, actor("manager"), wsA, web, input({ name: "Hacked", dueDate: "2030-01-01" })))).rejects.toBeInstanceOf(PermissionError);
+    // A forged role reaches the database, which refuses it (RLS: 0 rows or an error).
+    const forged: Actor = { userId: U.manager, role: "admin" };
+    await expect(as("manager", (tx) => updateProject(tx, forged, wsA, web, input({ name: "Hacked" })))).rejects.toThrow();
+    expect(await as("emp", (tx) => getProject(tx, wsA, web, TODAY))).toMatchObject({ name: "Website", dueDate: "2026-12-24" });
   });
 
-  it("can't edit another workspace's project, even as a manager", async () => {
-    await expect(as("manager", (tx) => updateProject(tx, actor("manager"), wsA, projB, input({ key: "SEC" })))).rejects.toThrow(UserFacingError);
-    await expect(as("manager", (tx) => updateProject(tx, actor("manager"), wsB, projB, input({ key: "SEC" })))).rejects.toThrow(UserFacingError);
+  it("can't edit another workspace's project, even as an admin", async () => {
+    await expect(as("admin", (tx) => updateProject(tx, actor("admin"), wsA, projB, input({ key: "SEC" })))).rejects.toThrow(UserFacingError);
+    await expect(as("admin", (tx) => updateProject(tx, actor("admin"), wsB, projB, input({ key: "SEC" })))).rejects.toThrow(UserFacingError);
     const [p] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, projB));
     expect(p.name).toBe("Secret");
   });

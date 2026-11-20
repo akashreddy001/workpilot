@@ -67,8 +67,12 @@ export function checkFile(file: { name: string; size: number }): FileCheck {
 }
 
 /** Any active member can attach (as with comments). */
-export function canAttach(actor: Actor): boolean {
-  return hasRole(actor, "member");
+/**
+ * Add a file to a task: owners, admins and the task's assignee (migration
+ * 0013). Everyone who can see the task can download its files.
+ */
+export function canAttach(actor: Actor, task: { assigneeId: string | null }): boolean {
+  return hasRole(actor, "admin") || (task.assigneeId !== null && task.assigneeId === actor.userId);
 }
 
 /** The uploader, or admins and owners. */

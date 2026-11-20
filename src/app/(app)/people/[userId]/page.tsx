@@ -50,7 +50,7 @@ async function Profile({ params }: { params: Promise<{ userId: string }> }) {
   // Roles this actor may set for this person (already permission-checked).
   const roles = assignableRoles(actor).filter((r) => r !== member.role && canChangeMemberRole(actor, target, r));
   const can = {
-    editProfile: canEditMemberProfile(actor),
+    editProfile: canEditMemberProfile(actor, target),
     changeRole: roles.length > 0,
     setStatus: canSetMemberStatus(actor, target),
     remove: !isSelf && canRemoveMember(actor, target),
@@ -60,7 +60,9 @@ async function Profile({ params }: { params: Promise<{ userId: string }> }) {
     ? "You can't change your own role. Another admin or owner can."
     : member.role === "owner"
       ? "Only an owner can change or remove another owner."
-      : undefined;
+      : member.role === "admin" && actor.role !== "owner"
+        ? "Only the owner can change, suspend or remove an admin."
+        : undefined;
 
   const joined = member.joinedAt.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 

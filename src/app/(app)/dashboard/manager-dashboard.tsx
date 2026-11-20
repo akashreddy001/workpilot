@@ -80,7 +80,7 @@ export async function ManagerDashboard({
 
           <Panel
             title="Unassigned tasks"
-            description="Open tasks without an owner. As a manager you can assign them."
+            description="Open tasks without an owner. An owner or admin assigns them."
             isEmpty={unassigned.length === 0}
             emptyIcon={Inbox}
             emptyTitle="Queue is clear"

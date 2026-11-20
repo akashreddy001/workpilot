@@ -3,7 +3,9 @@ import "server-only";
 import { sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { PermissionError, assertAllowed, canEditChecklist, type Actor } from "@/lib/auth/permissions";
+import { PermissionError, assertAllowed, canEditChecklist, canTickChecklist, type Actor } from "@/lib/auth/permissions";
+
+const SHAPE_MESSAGE = "Only owners and admins can add, rename, reorder or remove checklist items.";
 import { UserFacingError } from "@/lib/people/mutations";
 
 import type { MoveDirection } from "./logic";
@@ -49,14 +51,19 @@ async function loadTask(tx: RlsTx, workspaceId: string, taskId: string) {
   return t;
 }
 
-/** The item's task, checked against the edit rule. */
-async function loadEditableItem(tx: RlsTx, actor: Actor, workspaceId: string, itemId: string) {
+/**
+ * The item's task, checked against the rule for this kind of change:
+ * "shape" (rename, reorder, delete) is for owners and admins; "tick" also
+ * for the task's assignee (migration 0013).
+ */
+async function loadEditableItem(tx: RlsTx, actor: Actor, workspaceId: string, itemId: string, kind: "shape" | "tick" = "shape") {
   const [row] = await tx.execute<{ taskId: string; assigneeId: string | null; reporterId: string | null }>(sql`
     select c.task_id as "taskId", t.assignee_id as "assigneeId", t.reporter_id as "reporterId"
     from public.task_checklist_items c join public.tasks t on t.id = c.task_id
     where c.id = ${itemId}::uuid and c.workspace_id = ${workspaceId}::uuid`);
   if (!row) throw new UserFacingError("That checklist item no longer exists.");
-  assertAllowed(canEditChecklist(actor, row), "Only the assignee, the reporter, or a manager can change this checklist.");
+  if (kind === "tick") assertAllowed(canTickChecklist(actor, row), "Only the person assigned to this task, or an owner or admin, can tick its checklist.");
+  else assertAllowed(canEditChecklist(actor, row), SHAPE_MESSAGE);
   return row;
 }
 
@@ -87,7 +94,7 @@ export async function checklistSummaries(
 
 export async function addChecklistItem(tx: RlsTx, actor: Actor, workspaceId: string, taskId: string, body: string) {
   const task = await loadTask(tx, workspaceId, taskId);
-  assertAllowed(canEditChecklist(actor, task), "Only the assignee, the reporter, or a manager can change this checklist.");
+  assertAllowed(canEditChecklist(actor, task), SHAPE_MESSAGE);
   try {
     const [row] = await tx.execute<{ id: string }>(sql`
       insert into public.task_checklist_items (task_id, body) values (${taskId}::uuid, ${body}) returning id`);
@@ -99,7 +106,7 @@ export async function addChecklistItem(tx: RlsTx, actor: Actor, workspaceId: str
 
 /** Sets (not toggles) done, so a double click can't undo itself. */
 export async function setChecklistItemDone(tx: RlsTx, actor: Actor, workspaceId: string, itemId: string, done: boolean) {
-  await loadEditableItem(tx, actor, workspaceId, itemId);
+  await loadEditableItem(tx, actor, workspaceId, itemId, "tick");
   try {
     const rows = await tx.execute(sql`
       update public.task_checklist_items set is_done = ${done} where id = ${itemId}::uuid returning id`);

@@ -101,9 +101,14 @@ describe("board", () => {
   it("a move is refused for someone who can't change the task (same rule as the task page)", async () => {
     const [{ id }] = await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.title, "C review"));
     const emp: Actor = { userId: ids.emp, role: "member" };
-    await expect(as("emp", (tx) => setTaskStatus(tx, emp, ws, id, "done"))).rejects.toThrow();
+    await expect(as("emp", (tx) => setTaskStatus(tx, emp, ws, id, "in_progress"))).rejects.toThrow();
+    // The assignee can't move their own task to Done (0013): submitting is theirs, approving isn't.
     const emp2: Actor = { userId: ids.emp2, role: "member" };
-    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "done"));
+    await expect(as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "done"))).rejects.toThrow(/approve your own task/);
+    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_progress"));
+    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_review"));
+    const owner: Actor = { userId: ids.owner, role: "owner" };
+    await as("owner", (tx) => setTaskStatus(tx, owner, ws, id, "done"));
     const [row] = await db.select({ status: tasks.status, completedAt: tasks.completedAt }).from(tasks).where(eq(tasks.id, id));
     expect(row.status).toBe("done");
     expect(row.completedAt).not.toBeNull();

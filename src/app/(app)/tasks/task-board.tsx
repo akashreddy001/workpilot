@@ -10,6 +10,7 @@ import { ActionMessage } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import type { Label } from "@/lib/labels/logic";
 import { STATUS_LABEL, isOpen } from "@/lib/dashboard/logic";
+import { canChangeTaskStatus, type Actor } from "@/lib/auth/permissions";
 import { BOARD_COLUMNS, neighbourColumn, type BoardStatus } from "@/lib/tasks/board";
 
 import { moveTaskAction } from "./actions";
@@ -23,6 +24,8 @@ export type BoardCardView = {
   dueDate: string | null;
   projectName: string;
   assigneeName: string | null;
+  assigneeId: string | null;
+  /** The viewer may move this card at all (owners, admins, its assignee). */
   canMove: boolean;
   labels: Label[];
   checklist?: { done: number; total: number };
@@ -35,9 +38,13 @@ type Move = { id: string; to: BoardStatus };
  * buttons (keyboard and screen-reader friendly) and can also be dragged to
  * another column. Moves show immediately (optimistic) and are saved through
  * the same server action and permission checks as the task page; a refused
- * move snaps back with the reason.
+ * move snaps back with the reason. Which columns a card may go to follows the
+ * same rule as the server (permission model v2): owners and admins anywhere,
+ * except Done for their own tasks; the assignee only along the work steps.
  */
-export function TaskBoard({ cards, counts, today }: { cards: BoardCardView[]; counts: Record<BoardStatus, number>; today: string }) {
+export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardView[]; counts: Record<BoardStatus, number>; today: string; actor: Actor }) {
+  const mayMove = (c: BoardCardView, to: BoardStatus) =>
+    c.canMove && to !== c.status && canChangeTaskStatus(actor, { assigneeId: c.assigneeId, reporterId: null }, c.status, to);
   const [shown, applyMove] = useOptimistic(cards, (state: BoardCardView[], m: Move) =>
     state.map((c) => (c.id === m.id ? { ...c, status: m.to } : c)),
   );
@@ -49,6 +56,10 @@ export function TaskBoard({ cards, counts, today }: { cards: BoardCardView[]; co
 
   const move = (card: BoardCardView, to: BoardStatus) => {
     if (card.status === to || !card.canMove) return;
+    if (!mayMove(card, to)) {
+      setError(`${card.key}: ${to === "done" ? "submit it for review; another owner or admin marks it done." : `you can't move it to ${STATUS_LABEL[to]}.`}`);
+      return;
+    }
     setError(null);
     start(async () => {
       applyMove({ id: card.id, to });
@@ -103,8 +114,10 @@ export function TaskBoard({ cards, counts, today }: { cards: BoardCardView[]; co
                 </h2>
                 <ul className="mt-1 flex flex-1 flex-col gap-2">
                   {colCards.map((c) => {
-                    const left = neighbourColumn(c.status, -1);
-                    const right = neighbourColumn(c.status, 1);
+                    const l = neighbourColumn(c.status, -1);
+                    const r = neighbourColumn(c.status, 1);
+                    const left = l && mayMove(c, l) ? l : null;
+                    const right = r && mayMove(c, r) ? r : null;
                     return (
                       <li
                         key={c.id}
@@ -145,7 +158,7 @@ export function TaskBoard({ cards, counts, today }: { cards: BoardCardView[]; co
                                 type="button"
                                 disabled={!left}
                                 onClick={() => left && move(c, left)}
-                                aria-label={left ? `Move ${c.key} to ${STATUS_LABEL[left]}` : `${c.key} is in the first column`}
+                                aria-label={left ? `Move ${c.key} to ${STATUS_LABEL[left]}` : l ? `${c.key} can't move to ${STATUS_LABEL[l]}` : `${c.key} is in the first column`}
                                 className="inline-flex size-7 items-center justify-center rounded-md text-muted ring-1 ring-line hover:bg-surface-hover hover:text-fg disabled:opacity-30"
                               >
                                 <ChevronLeft className="size-4" aria-hidden />
@@ -154,7 +167,7 @@ export function TaskBoard({ cards, counts, today }: { cards: BoardCardView[]; co
                                 type="button"
                                 disabled={!right}
                                 onClick={() => right && move(c, right)}
-                                aria-label={right ? `Move ${c.key} to ${STATUS_LABEL[right]}` : `${c.key} is in the last column`}
+                                aria-label={right ? `Move ${c.key} to ${STATUS_LABEL[right]}` : r ? `${c.key} can't move to ${STATUS_LABEL[r]}` : `${c.key} is in the last column`}
                                 className="inline-flex size-7 items-center justify-center rounded-md text-muted ring-1 ring-line hover:bg-surface-hover hover:text-fg disabled:opacity-30"
                               >
                                 <ChevronRight className="size-4" aria-hidden />

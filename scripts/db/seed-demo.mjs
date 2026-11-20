@@ -20,8 +20,10 @@
 //   - Fictional company and people; no real Filesie names or customer data.
 //   - No email is sent: accounts are created already confirmed.
 //
-// Realism: projects, tasks, labels, checklists, comments (with @mentions) and
-// attachments are created AS the person doing them (role authenticated +
+// Realism (permission model v2): owners and admins create the projects,
+// tasks, labels and checklists; assignees tick their checklists, attach
+// evidence and move their tasks along; an admin approves. Everything is done
+// AS the person doing it (role authenticated +
 // their JWT claims, as the app does), so RLS applies and the activity history
 // and notifications name the right people. Only users, memberships and the
 // completion dates of finished tasks (spread over past weeks, for the
@@ -49,10 +51,22 @@ if (existsSync(".env.prod.local")) {
   }
 }
 
-const SLUG = "demo-larkspur";
+// --suffix <letters>: seed a separate copy (slug "demo-larkspur-<suffix>",
+// emails "demo-<name>-<suffix>@..."), e.g. to test this script without
+// touching the demo. Its clean-up and its "non-demo data unchanged" check then
+// treat the real demo workspace as data that must not change.
+const SUFFIX = (() => {
+  const i = process.argv.indexOf("--suffix");
+  if (i < 0) return "";
+  const v = process.argv[i + 1] ?? "";
+  if (!/^[a-z]{2,12}$/.test(v)) throw new Error("--suffix takes 2-12 lowercase letters");
+  return v;
+})();
+const SLUG = SUFFIX ? `demo-larkspur-${SUFFIX}` : "demo-larkspur";
 const DOMAIN = "demo.workpilot.test";
-const EMAIL_RE = "^demo-[a-z]+@demo\\.workpilot\\.test$";
-const OUT = "node_modules/.cache/demo-accounts.json";
+const EMAIL_RE = SUFFIX ? `^demo-[a-z]+-${SUFFIX}@demo\\.workpilot\\.test$` : "^demo-[a-z]+@demo\\.workpilot\\.test$";
+const OUT = SUFFIX ? `node_modules/.cache/demo-accounts-${SUFFIX}.json` : "node_modules/.cache/demo-accounts.json";
+const WORKSPACE_NAME = SUFFIX ? `Larkspur Document Services (test ${SUFFIX})` : "Larkspur Document Services";
 const BUCKET = "task-attachments";
 
 const sql = postgres(url, { max: 1, onnotice: () => {} });
@@ -97,12 +111,12 @@ const LABELS = [
 
 // key, name, description, status, owner, created by, start (days from today), due
 const PROJECTS = [
-  ["ONB", "Client onboarding portal", "A self-service portal where new clients upload documents, sign agreements and track their first batch.", "active", "meera", "meera", -42, 24],
-  ["SCAN", "St. Aldric Hospital records digitisation", "Scan, index and quality-check 180,000 patient records for St. Aldric Hospital (fictional client), batch by batch.", "active", "tomas", "tomas", -63, 9],
+  ["ONB", "Client onboarding portal", "A self-service portal where new clients upload documents, sign agreements and track their first batch.", "active", "meera", "daniel", -42, 24],
+  ["SCAN", "St. Aldric Hospital records digitisation", "Scan, index and quality-check 180,000 patient records for St. Aldric Hospital (fictional client), batch by batch.", "active", "tomas", "daniel", -63, 9],
   ["RET", "Records retention policy review", "Review retention periods for every record class and agree destruction schedules with clients.", "active", "kavya", "daniel", -28, 46],
   ["ISO", "ISO 27001 surveillance audit", "Prepare evidence, close last year's findings and host the external surveillance audit.", "active", "fatima", "daniel", -35, 17],
   ["MOVE", "Warehouse relocation", "Move the archive store to the new climate-controlled warehouse with zero lost boxes.", "completed", "daniel", "daniel", -96, -6],
-  ["NEWS", "Client newsletter relaunch", "A quarterly newsletter for clients. Paused until the onboarding portal launches.", "on_hold", "meera", "meera", -20, 70],
+  ["NEWS", "Client newsletter relaunch", "A quarterly newsletter for clients. Paused until the onboarding portal launches.", "on_hold", "meera", "priya", -20, 70],
 ];
 
 // Task: [title, assignee | null, status, priority, due (days from today) | null, labels, reporter?]
@@ -122,7 +136,7 @@ const TASKS = {
     ["Choose the portal's file size limits", "sofia", "D", "low", -12, ["Quick win"]],
     ["Translate the welcome pack into Spanish", null, "T", "low", 22, []],
     ["Review data-protection wording with compliance", "fatima", "R", "high", 1, ["Compliance"]],
-    ["Fix the pilot client's duplicate account", "ben", "D", "urgent", -3, ["Client request"], "ben"],
+    ["Fix the pilot client's duplicate account", "ben", "D", "urgent", -3, ["Client request"]],
     ["Set up billing codes for onboarding fees", "aisha", "T", "medium", -1, ["Billing"]],
     ["Decide on portal launch date", "meera", "T", "high", 10, []],
   ],
@@ -144,7 +158,7 @@ const TASKS = {
     ["Collect batch 15 from the hospital", "ravi", "T", "high", 6, ["Scanning"]],
     ["Scan batch 15", null, "T", "high", 9, ["Scanning"]],
     ["Invoice batches 12 and 13", "aisha", "D", "medium", -8, ["Billing"]],
-    ["Re-scan 40 faded pages from batch 13", "chen", "T", "medium", -3, ["Quality check"], "chen"],
+    ["Re-scan 40 faded pages from batch 13", "chen", "T", "medium", -3, ["Quality check"]],
     ["Order replacement toner cartridges", "ravi", "C", "low", -15, ["Quick win"]],
     ["Plan the final handover meeting", "tomas", "T", "medium", 9, []],
   ],
@@ -223,7 +237,7 @@ const COMMENTS = [
   ["SCAN", "Scan batch 14 (12,800 pages)", "tomas", "Thanks for the warning. @ravi can you prioritise the roller replacement? I'll let the hospital know."],
   ["SCAN", "Scan batch 14 (12,800 pages)", "ravi", "Engineer booked for tomorrow morning. Parts arrived today."],
   ["SCAN", "Replace the worn rollers on scanner 2", "ravi", "Parts are here. Engineer comes tomorrow at 9."],
-  ["SCAN", "Quality-check batch 13", "chen", "Sampled 330 pages. 40 are too faded to read, so I've opened a re-scan task for them. Everything else passes."],
+  ["SCAN", "Quality-check batch 13", "chen", "Sampled 330 pages. 40 are too faded to read and need a re-scan. Everything else passes."],
   ["SCAN", "Quality-check batch 13", "tomas", "Good catch. @luis please hold the index for those 40 pages until the re-scan is done."],
   ["SCAN", "Agree the index fields for X-ray envelopes", "tomas", "Still waiting for the hospital's records manager to confirm. Chasing again today."],
   ["SCAN", "Invoice batches 12 and 13", "aisha", "Invoices sent. The hospital's finance team confirmed receipt."],
@@ -250,11 +264,12 @@ const COMMENTS = [
 const TODAY = [
   ["ONB", "Draft the client welcome pack", "aisha", { status: "in_review" }],
   ["SCAN", "Quality-check batch 13", "chen", { status: "in_review" }],
-  ["SCAN", "Scan batch 14 (12,800 pages)", "tomas", { priority: "urgent" }],
+  ["SCAN", "Scan batch 14 (12,800 pages)", "daniel", { priority: "urgent" }],
   ["ISO", "Update the statement of applicability", "fatima", { status: "in_review" }],
   ["RET", "Compare retention periods with legal guidance", "kavya", { status: "in_progress" }],
   ["ONB", "Design the document upload page", "sofia", { status: "in_progress" }],
-  ["RET", "Draft the destruction certificate template", "nadia", { status: "done" }],
+  // Approved by an admin (since 0013 nobody completes their own task).
+  ["RET", "Draft the destruction certificate template", "daniel", { status: "done" }],
 ];
 
 // Attachments: [project key, task title, uploader, file name, type, content]
@@ -281,7 +296,7 @@ const ATTACHMENTS = [
 // Helpers
 // ---------------------------------------------------------------------------
 
-const emailOf = (key) => `demo-${key}@${DOMAIN}`;
+const emailOf = (key) => `demo-${key}${SUFFIX ? `-${SUFFIX}` : ""}@${DOMAIN}`;
 
 /** Run as a signed-in user: RLS, column grants and triggers apply, and
  *  auth.uid() names them in the activity history and notifications. */
@@ -411,7 +426,7 @@ async function seed({ superadmin }) {
         values (${u.id}, ${u.id}, ${sql.json({ sub: u.id, email: emailOf(key), email_verified: true })}, 'email', now(), now())`;
     }
     if (superadmin) await tx`insert into public.platform_admins (user_id, granted_by, note) values (${U.support}, 'seed-demo.mjs', 'demo Super Admin')`;
-    const [ws] = await tx`insert into public.workspaces (name, slug) values ('Larkspur Document Services', ${SLUG}) returning id`;
+    const [ws] = await tx`insert into public.workspaces (name, slug) values (${WORKSPACE_NAME}, ${SLUG}) returning id`;
     U.workspace = ws.id;
     const depts = {};
     for (const d of DEPARTMENTS) {
@@ -427,7 +442,7 @@ async function seed({ superadmin }) {
 
   // 2. Labels, by a manager.
   const L = {};
-  await as(U.meera, async (tx) => {
+  await as(U.daniel, async (tx) => {
     for (const [name, color] of LABELS) {
       const [row] = await tx`insert into public.labels (workspace_id, name, color) values (${wsId}, ${name}, ${color}) returning id`;
       L[name] = row.id;
@@ -479,15 +494,18 @@ async function seed({ superadmin }) {
   const assigneeOf = (pkey, title) => TASKS[pkey].find((t) => t[0] === title)[1];
   for (const key of Object.keys(DESCRIPTIONS)) task(...key.split(/\/(.*)/s, 2)); // catches typos in the content
 
-  // 5. Checklists, by the assignee (who may edit them).
+  // 5. Checklists: written by an admin, ticked off by the assignee (0013).
   for (const [pkey, title, items, ticked] of CHECKLISTS) {
     const who = assigneeOf(pkey, title);
-    await as(U[who], async (tx) => {
-      const ids = [];
+    const ids = await as(U.daniel, async (tx) => {
+      const out = [];
       for (const body of items) {
         const [row] = await tx`insert into public.task_checklist_items (task_id, body) values (${task(pkey, title)}, ${body}) returning id`;
-        ids.push(row.id);
+        out.push(row.id);
       }
+      return out;
+    });
+    await as(U[who], async (tx) => {
       for (const id of ids.slice(0, ticked)) await tx`update public.task_checklist_items set is_done = true where id = ${id}`;
     });
   }
@@ -571,7 +589,7 @@ async function seed({ superadmin }) {
       {
         note: "Demo accounts for the development project only. All use the same password. Created by scripts/db/seed-demo.mjs.",
         password,
-        workspace: { name: "Larkspur Document Services", slug: SLUG },
+        workspace: { name: WORKSPACE_NAME, slug: SLUG },
         accounts: [
           ...PEOPLE.map(([key, name, role, dept, title]) => ({ email: emailOf(key), name, role: role === "member" ? "employee" : role, department: dept, title })),
           { email: emailOf(NEWCOMER[0]), name: NEWCOMER[1], role: "no workspace yet: invite them during the demo" },

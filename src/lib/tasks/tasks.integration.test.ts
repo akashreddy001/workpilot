@@ -67,102 +67,131 @@ afterAll(async () => {
 });
 
 describe("creating tasks", () => {
-  it("an employee creates a task as reporter; numbers come from the project", async () => {
-    const a = await as("emp", (tx) => createTask(tx, actor("emp"), wsA, draft({ title: "First" })));
-    const b = await as("emp", (tx) => createTask(tx, actor("emp"), wsA, draft({ title: "Second", assigneeId: U.emp })));
+  it("an admin creates a task as reporter; numbers come from the project", async () => {
+    const a = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "First" })));
+    const b = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Second", assigneeId: U.emp })));
     expect([a.number, b.number]).toEqual([1, 2]);
-    expect(await row(a.id)).toMatchObject({ reporterId: U.emp, assigneeId: null });
+    expect(await row(a.id)).toMatchObject({ reporterId: U.admin, assigneeId: null });
     expect(await row(b.id)).toMatchObject({ assigneeId: U.emp });
   });
 
-  it("employees can't assign new tasks to someone else; managers can", async () => {
-    await expect(as("emp", (tx) => createTask(tx, actor("emp"), wsA, draft({ assigneeId: U.emp2 })))).rejects.toBeInstanceOf(PermissionError);
-    const t = await as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "For Ed", assigneeId: U.emp2 })));
-    expect((await row(t.id)).assigneeId).toBe(U.emp2);
+  it("managers and employees can't create tasks (app rule, and the database for a forged role) (0013)", async () => {
+    await expect(as("emp", (tx) => createTask(tx, actor("emp"), wsA, draft({ title: "Mine" })))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Managed", assigneeId: U.emp2 })))).rejects.toBeInstanceOf(PermissionError);
+    const forged: Actor = { userId: U.manager, role: "admin" };
+    await expect(as("manager", (tx) => createTask(tx, forged, wsA, draft({ title: "Forged" })))).rejects.toThrow();
+    const titles = (await db.select({ title: tasks.title }).from(tasks)).map((t) => t.title);
+    expect(titles).not.toContain("Forged");
   });
 
   it("assigning to a suspended member or outsider is a field error", async () => {
-    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ assigneeId: U.gone })))).rejects.toBeInstanceOf(FieldError);
-    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ assigneeId: U.bOwner })))).rejects.toMatchObject({ field: "assigneeId" });
+    await expect(as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ assigneeId: U.gone })))).rejects.toBeInstanceOf(FieldError);
+    await expect(as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ assigneeId: U.bOwner })))).rejects.toMatchObject({ field: "assigneeId" });
   });
 
   it("can't create a task in another workspace's project", async () => {
-    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ projectId: projB })))).rejects.toThrow(UserFacingError);
-    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsB, draft({ projectId: projB })))).rejects.toThrow(UserFacingError);
+    await expect(as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ projectId: projB })))).rejects.toThrow(UserFacingError);
+    await expect(as("admin", (tx) => createTask(tx, actor("admin"), wsB, draft({ projectId: projB })))).rejects.toThrow(UserFacingError);
   });
 });
 
 describe("updating tasks", () => {
   let mine = "";
   let eds = "";
+  let adminOwn = "";
   beforeAll(async () => {
-    ({ id: mine } = await as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Eve's", assigneeId: U.emp }))));
-    ({ id: eds } = await as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Ed's", assigneeId: U.emp2 }))));
+    ({ id: mine } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Eve's", assigneeId: U.emp }))));
+    ({ id: eds } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Ed's", assigneeId: U.emp2 }))));
+    ({ id: adminOwn } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Admin's own", assigneeId: U.admin }))));
   });
 
-  it("assignee edits details and moves status; completed_at follows done", async () => {
-    await as("emp", (tx) => updateTaskDetails(tx, actor("emp"), wsA, mine, { title: "Eve's (edited)", description: "Notes", priority: "high", dueDate: "2026-12-01" }));
-    await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "done"));
+  it("the assignee moves along the work steps; only an owner or admin completes it (0013)", async () => {
+    await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_progress"));
+    await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_review"));
+    expect((await row(mine)).status).toBe("in_review");
+    await expect(as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "done"))).rejects.toThrow(/approve your own task/);
+    await as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "done"));
     const done = await row(mine);
-    expect(done).toMatchObject({ title: "Eve's (edited)", priority: "high", status: "done", dueDate: "2026-12-01" });
+    expect(done).toMatchObject({ title: "Eve's", status: "done" });
     expect(done.completedAt).toBeInstanceOf(Date);
     expect(done.updatedAt.getTime()).toBeGreaterThan(done.createdAt.getTime());
-    await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "todo"));
+    await as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "todo"));
     expect((await row(mine)).completedAt).toBeNull();
   });
 
-  it("employees can't edit a colleague's task", async () => {
-    await expect(as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, eds, "done"))).rejects.toBeInstanceOf(PermissionError);
+  it("the assignee can't change the task's details (app rule, and the database for a forged role) (0013)", async () => {
+    await expect(as("emp", (tx) => updateTaskDetails(tx, actor("emp"), wsA, mine, { title: "Edited", description: "x", priority: "urgent", dueDate: "2030-01-01" }))).rejects.toBeInstanceOf(PermissionError);
+    const forged: Actor = { userId: U.emp, role: "admin" };
+    await expect(as("emp", (tx) => updateTaskDetails(tx, forged, wsA, mine, { title: "Edited", description: "x", priority: "urgent", dueDate: "2030-01-01" }))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("emp", (tx) => setTaskStatus(tx, forged, wsA, mine, "done"))).rejects.toBeInstanceOf(PermissionError);
+    expect(await row(mine)).toMatchObject({ title: "Eve's", status: "todo" });
+  });
+
+  it("employees can't touch a colleague's task", async () => {
+    await expect(as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, eds, "in_progress"))).rejects.toBeInstanceOf(PermissionError);
     await expect(as("emp", (tx) => updateTaskDetails(tx, actor("emp"), wsA, eds, { title: "x", description: null, priority: "low", dueDate: null }))).rejects.toBeInstanceOf(PermissionError);
     expect((await row(eds)).title).toBe("Ed's");
   });
 
-  it("managers edit any task", async () => {
-    await as("manager", (tx) => setTaskStatus(tx, actor("manager"), wsA, eds, "in_review"));
-    expect((await row(eds)).status).toBe("in_review");
+  it("managers can't edit or move someone else's task (0013)", async () => {
+    await expect(as("manager", (tx) => setTaskStatus(tx, actor("manager"), wsA, eds, "in_review"))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("manager", (tx) => updateTaskDetails(tx, actor("manager"), wsA, eds, { title: "Managed", description: null, priority: "low", dueDate: null }))).rejects.toBeInstanceOf(PermissionError);
+    expect(await row(eds)).toMatchObject({ title: "Ed's", status: "todo" });
+  });
+
+  it("an admin edits any task's details, but nobody completes a task assigned to themselves", async () => {
+    await as("admin", (tx) => updateTaskDetails(tx, actor("admin"), wsA, eds, { title: "Ed's (edited)", description: "Notes", priority: "high", dueDate: "2026-12-01" }));
+    expect(await row(eds)).toMatchObject({ title: "Ed's (edited)", priority: "high", dueDate: "2026-12-01" });
+    await expect(as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, adminOwn, "done"))).rejects.toThrow(/approve your own task/);
+    // Even past the app rule (forged), the database refuses self-approval.
+    await as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, adminOwn, "in_review"));
+    const sneaky: Actor = { userId: U.admin, role: "owner" };
+    await expect(as("admin", (tx) => setTaskStatus(tx, { ...sneaky, userId: U.admin }, wsA, adminOwn, "done"))).rejects.toThrow();
+    expect((await row(adminOwn)).status).toBe("in_review");
   });
 });
 
-describe("assigning and claiming", () => {
+describe("assigning", () => {
   let open = "";
   beforeAll(async () => {
-    ({ id: open } = await as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Up for grabs" }))));
+    ({ id: open } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Unassigned task" }))));
   });
 
-  it("an employee claims an unassigned task", async () => {
-    await as("emp", (tx) => assignTask(tx, actor("emp"), wsA, open, U.emp));
-    expect((await row(open)).assigneeId).toBe(U.emp);
-  });
-
-  it("a colleague can't take it over, and the claimer can't hand it off", async () => {
+  it("employees can't take or hand off tasks (0013)", async () => {
+    await expect(as("emp", (tx) => assignTask(tx, actor("emp"), wsA, open, U.emp))).rejects.toBeInstanceOf(PermissionError);
     await expect(as("emp2", (tx) => assignTask(tx, actor("emp2"), wsA, open, U.emp2))).rejects.toBeInstanceOf(PermissionError);
-    await expect(as("emp", (tx) => assignTask(tx, actor("emp"), wsA, open, U.emp2))).rejects.toBeInstanceOf(PermissionError);
-    await expect(as("emp", (tx) => assignTask(tx, actor("emp"), wsA, open, null))).rejects.toBeInstanceOf(PermissionError);
-    expect((await row(open)).assigneeId).toBe(U.emp);
+    expect((await row(open)).assigneeId).toBeNull();
   });
 
-  it("a forged manager role is still stopped by the database", async () => {
-    const forged: Actor = { userId: U.emp, role: "manager" };
-    await expect(as("emp", (tx) => assignTask(tx, forged, wsA, open, U.emp2))).rejects.toBeInstanceOf(PermissionError);
-    expect((await row(open)).assigneeId).toBe(U.emp);
+  it("managers can't assign (0013)", async () => {
+    await expect(as("manager", (tx) => assignTask(tx, actor("manager"), wsA, open, U.emp))).rejects.toBeInstanceOf(PermissionError);
+    expect((await row(open)).assigneeId).toBeNull();
   });
 
-  it("a manager reassigns and unassigns", async () => {
-    await as("manager", (tx) => assignTask(tx, actor("manager"), wsA, open, U.emp2));
+  it("a forged admin role is still stopped by the database", async () => {
+    const forged: Actor = { userId: U.emp, role: "admin" };
+    await expect(as("emp", (tx) => assignTask(tx, forged, wsA, open, U.emp))).rejects.toBeInstanceOf(PermissionError);
+    expect((await row(open)).assigneeId).toBeNull();
+  });
+
+  it("an admin assigns, reassigns and unassigns", async () => {
+    await as("admin", (tx) => assignTask(tx, actor("admin"), wsA, open, U.emp));
+    expect((await row(open)).assigneeId).toBe(U.emp);
+    await as("admin", (tx) => assignTask(tx, actor("admin"), wsA, open, U.emp2));
     expect((await row(open)).assigneeId).toBe(U.emp2);
-    await as("manager", (tx) => assignTask(tx, actor("manager"), wsA, open, null));
+    await as("admin", (tx) => assignTask(tx, actor("admin"), wsA, open, null));
     expect((await row(open)).assigneeId).toBeNull();
   });
 
   it("can't touch another workspace's task", async () => {
-    await expect(as("manager", (tx) => assignTask(tx, actor("manager"), wsA, taskB, U.manager))).rejects.toThrow(UserFacingError);
-    expect(await as("manager", (tx) => getTask(tx, wsA, taskB))).toBeNull();
+    await expect(as("admin", (tx) => assignTask(tx, actor("admin"), wsA, taskB, U.manager))).rejects.toThrow(UserFacingError);
+    expect(await as("admin", (tx) => getTask(tx, wsA, taskB))).toBeNull();
   });
 });
 
 describe("deleting tasks", () => {
   it("managers can't, admins can (comments go too)", async () => {
-    const t = await as("emp", (tx) => createTask(tx, actor("emp"), wsA, draft({ title: "To delete" })));
+    const t = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "To delete" })));
     await as("emp", (tx) => addComment(tx, actor("emp"), wsA, t.id, "bye"));
     await expect(as("manager", (tx) => deleteTask(tx, actor("manager"), wsA, t.id))).rejects.toBeInstanceOf(PermissionError);
     await as("admin", (tx) => deleteTask(tx, actor("admin"), wsA, t.id));
@@ -175,7 +204,7 @@ describe("comments", () => {
   let task = "";
   let eveComment = "";
   beforeAll(async () => {
-    ({ id: task } = await as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Discuss", assigneeId: U.emp }))));
+    ({ id: task } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Discuss", assigneeId: U.emp }))));
   });
 
   it("members comment; list is oldest first with author names", async () => {
@@ -209,9 +238,10 @@ describe("task list views", () => {
   it("mine / reported / unassigned / done / search", async () => {
     const titles = async (k: keyof typeof U, o: Record<string, string>) =>
       (await as(k, (tx) => listTasks(tx, wsA, U[k], q(o)))).rows.map((r) => r.title).sort();
-    expect(await titles("emp", {})).toEqual(["Discuss", "Eve's (edited)", "Second"]);
-    expect(await titles("emp", { view: "reported" })).toEqual(["First", "Second"]);
-    expect(await titles("emp", { view: "unassigned" })).toEqual(["First", "Up for grabs"]);
+    expect(await titles("emp", {})).toEqual(["Discuss", "Eve's", "Second"]);
+    expect(await titles("emp", { view: "reported" })).toEqual([]);
+    expect(await titles("admin", { view: "reported" })).toEqual(expect.arrayContaining(["First", "Second", "Discuss"]));
+    expect(await titles("emp", { view: "unassigned" })).toEqual(["First", "Unassigned task"]);
     expect(await titles("manager", { view: "all", status: "open", q: "PA-1" })).toEqual(expect.arrayContaining(["First"]));
     const all = await as("emp", (tx) => listTasks(tx, wsA, U.emp, q({ view: "all", status: "all" })));
     expect(all.rows.every((r) => r.projectKey === "PA")).toBe(true); // never workspace B's task

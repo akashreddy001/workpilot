@@ -52,7 +52,7 @@ export async function createProject(
   workspaceId: string,
   input: ProjectInput,
 ): Promise<string> {
-  assertAllowed(canCreateProject(actor), "Only managers and admins can create projects.");
+  assertAllowed(canCreateProject(actor), "Only owners and admins can create projects.");
   try {
     const [row] = await tx
       .insert(projects)
@@ -71,7 +71,7 @@ export async function updateProject(
   projectId: string,
   input: ProjectInput,
 ): Promise<void> {
-  assertAllowed(canUpdateProject(actor), "Only managers and admins can edit projects.");
+  assertAllowed(canUpdateProject(actor), "Only owners and admins can edit projects.");
   try {
     const rows = await tx
       .update(projects)
@@ -91,7 +91,7 @@ export async function deleteProject(
   workspaceId: string,
   projectId: string,
 ): Promise<void> {
-  assertAllowed(canDeleteProject(actor), "Only admins can delete projects.");
+  assertAllowed(canDeleteProject(actor), "Only owners and admins can delete projects.");
   try {
     const rows = await tx
       .delete(projects)

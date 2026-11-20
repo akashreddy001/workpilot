@@ -31,8 +31,8 @@ if (!has0011) {
 }
 
 const tag = randomUUID().slice(0, 8);
-const A = randomUUID(); // assignee
-const M = randomUUID(); // manager
+const A = randomUUID(); // an admin (since 0013 only owners and admins add checklist items)
+const M = randomUUID(); // the owner
 let ws = null;
 let task = null;
 const results = [];
@@ -44,7 +44,7 @@ async function setup() {
               ${`race-${tag}-${who}@workpilot.test`}, '{}'::jsonb, now(), now())`;
   }
   [{ id: ws }] = await sql`insert into public.workspaces (name, slug) values (${`Race ${tag}`}, ${`race-${tag}`}) returning id`;
-  await sql`insert into public.workspace_members (workspace_id, user_id, role) values (${ws}, ${A}, 'member'), (${ws}, ${M}, 'manager')`;
+  await sql`insert into public.workspace_members (workspace_id, user_id, role) values (${ws}, ${A}, 'admin'), (${ws}, ${M}, 'owner')`;
   const [p] = await sql`insert into public.projects (workspace_id, key, name) values (${ws}, 'R', 'Race') returning id`;
   [{ id: task }] = await sql`insert into public.tasks (project_id, title, assignee_id, reporter_id) values (${p.id}, 'Race', ${A}, ${M}) returning id`;
 }

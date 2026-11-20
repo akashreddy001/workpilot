@@ -135,16 +135,28 @@ describe("listing, revoking and renewing", () => {
 
   it("revoke kills the link; renew issues a new one and kills the old", async () => {
     const e = `renew-${tag}@x.co`;
-    const first = await as("admin", (tx) => createInvite(tx, actor("admin"), wsA, input({ email: e, role: "admin" })));
+    const first = await as("admin", (tx) => createInvite(tx, actor("admin"), wsA, input({ email: e, role: "manager" })));
     const renewed = await as("admin", (tx) => renewInvite(tx, actor("admin"), wsA, first.id));
     expect(renewed.email).toBe(e);
     expect((await getInviteByToken(first.token))?.state).toBe("revoked");
-    expect(await getInviteByToken(renewed.token)).toMatchObject({ state: "pending", role: "admin", workspaceName: "Invites A" });
+    expect(await getInviteByToken(renewed.token)).toMatchObject({ state: "pending", role: "manager", workspaceName: "Invites A" });
 
     await as("admin", (tx) => revokeInvite(tx, actor("admin"), wsA, renewed.id));
     expect((await getInviteByToken(renewed.token))?.state).toBe("revoked");
     await expect(as("admin", (tx) => revokeInvite(tx, actor("admin"), wsA, renewed.id))).rejects.toThrow(/no longer pending/);
     await expect(as("member", (tx) => revokeInvite(tx, actor("member"), wsA, renewed.id))).rejects.toBeInstanceOf(PermissionError);
+  });
+
+  it("only the owner invites admins, and manages admin invitations (0013)", async () => {
+    const e = `future-admin-${tag}@x.co`;
+    await expect(as("admin", (tx) => createInvite(tx, actor("admin"), wsA, input({ email: e, role: "admin" })))).rejects.toThrow(/Only the owner can invite admins/);
+    const inv = await as("owner", (tx) => createInvite(tx, actor("owner"), wsA, input({ email: e, role: "admin" })));
+    expect(await getInviteByToken(inv.token)).toMatchObject({ state: "pending", role: "admin" });
+    await expect(as("admin", (tx) => revokeInvite(tx, actor("admin"), wsA, inv.id))).rejects.toThrow(/Only the owner can manage admin invitations/);
+    await expect(as("admin", (tx) => renewInvite(tx, actor("admin"), wsA, inv.id))).rejects.toBeInstanceOf(PermissionError);
+    expect((await getInviteByToken(inv.token))?.state).toBe("pending");
+    await as("owner", (tx) => revokeInvite(tx, actor("owner"), wsA, inv.id));
+    expect((await getInviteByToken(inv.token))?.state).toBe("revoked");
   });
 
   it("an admin of another workspace can't revoke", async () => {

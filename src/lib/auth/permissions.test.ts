@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   PermissionError,
   assertAllowed,
+  WORK_STEPS,
+  allowedStatuses,
   assignableRoles,
   canAssignTask,
+  canChangeTaskStatus,
   canChangeMemberRole,
   canCreateComment,
   canCreateProject,
@@ -23,6 +26,7 @@ import {
   canRemoveMember,
   canSetMemberStatus,
   canStepDown,
+  canTickChecklist,
   canUpdateComment,
   canUpdateProject,
   canUpdateTask,
@@ -31,7 +35,9 @@ import {
   canViewProjects,
   canViewReports,
   canViewTasks,
+  canWorkOnTask,
   hasRole,
+  invitableRoles,
   type Actor,
 } from "./permissions";
 
@@ -72,11 +78,25 @@ describe("members", () => {
     expect(canInviteMembers(employee)).toBe(false);
   });
 
-  it("admins change employee and admin roles but not ownership", () => {
-    expect(canChangeMemberRole(admin, otherEmployee, "admin")).toBe(true);
-    expect(canChangeMemberRole(admin, { userId: "admin-2", role: "admin" }, "member")).toBe(true);
+  it("admins move people between Manager and Employee only (0013)", () => {
+    expect(canChangeMemberRole(admin, otherEmployee, "manager")).toBe(true);
+    expect(canChangeMemberRole(admin, { userId: "mgr-2", role: "manager" }, "member")).toBe(true);
+    // The Admin role is the owner's to grant or remove.
+    expect(canChangeMemberRole(admin, otherEmployee, "admin")).toBe(false);
+    expect(canChangeMemberRole(admin, { userId: "admin-2", role: "admin" }, "member")).toBe(false);
     expect(canChangeMemberRole(admin, otherEmployee, "owner")).toBe(false);
     expect(canChangeMemberRole(admin, owner, "member")).toBe(false);
+  });
+
+  it("owners grant and remove the Admin role", () => {
+    expect(canChangeMemberRole(owner, otherEmployee, "admin")).toBe(true);
+    expect(canChangeMemberRole(owner, admin, "member")).toBe(true);
+  });
+
+  it("admins invite managers and employees; owners also admins", () => {
+    expect(invitableRoles(owner)).toEqual(["admin", "manager", "member"]);
+    expect(invitableRoles(admin)).toEqual(["manager", "member"]);
+    expect(invitableRoles(employee)).toEqual([]);
   });
 
   it("owner can grant and change ownership", () => {
@@ -92,7 +112,9 @@ describe("members", () => {
 
   it("removal rules", () => {
     expect(canRemoveMember(admin, otherEmployee)).toBe(true);
-    expect(canRemoveMember(admin, { userId: "admin-2", role: "admin" })).toBe(true);
+    expect(canRemoveMember(admin, { userId: "mgr-2", role: "manager" })).toBe(true);
+    expect(canRemoveMember(admin, { userId: "admin-2", role: "admin" })).toBe(false);
+    expect(canRemoveMember(owner, { userId: "admin-2", role: "admin" })).toBe(true);
     expect(canRemoveMember(admin, owner)).toBe(false);
     expect(canRemoveMember(owner, { userId: "owner-2", role: "owner" })).toBe(true);
     expect(canRemoveMember(employee, otherEmployee)).toBe(false);
@@ -127,16 +149,22 @@ describe("leaving the workspace", () => {
 
 describe("checklists and labels (0011)", () => {
   const manager: Actor = { userId: "m", role: "manager" };
-  it("checklists follow the task's edit rule, with no unassigned-task exception", () => {
-    expect(canEditChecklist(employee, { assigneeId: employee.userId, reporterId: null })).toBe(true);
-    expect(canEditChecklist(employee, { assigneeId: null, reporterId: employee.userId })).toBe(true);
-    expect(canEditChecklist(employee, { assigneeId: "someone", reporterId: "else" })).toBe(false);
-    expect(canEditChecklist(employee, { assigneeId: null, reporterId: "else" })).toBe(false);
-    expect(canEditChecklist(manager, { assigneeId: "someone", reporterId: "else" })).toBe(true);
+  it("only owners and admins shape a checklist (0013)", () => {
+    expect(canEditChecklist(employee, { assigneeId: employee.userId, reporterId: null })).toBe(false);
+    expect(canEditChecklist(manager, { assigneeId: "someone", reporterId: "else" })).toBe(false);
+    expect(canEditChecklist(admin, { assigneeId: "someone", reporterId: "else" })).toBe(true);
+    expect(canEditChecklist(owner, { assigneeId: null, reporterId: null })).toBe(true);
   });
-  it("labels are managed by managers, admins and owners", () => {
+  it("the assignee (and owners and admins) tick checklist items", () => {
+    expect(canTickChecklist(employee, { assigneeId: employee.userId, reporterId: null })).toBe(true);
+    expect(canTickChecklist(employee, { assigneeId: null, reporterId: employee.userId })).toBe(false);
+    expect(canTickChecklist(employee, { assigneeId: "someone", reporterId: null })).toBe(false);
+    expect(canTickChecklist(manager, { assigneeId: "someone", reporterId: null })).toBe(false);
+    expect(canTickChecklist(admin, { assigneeId: "someone", reporterId: null })).toBe(true);
+  });
+  it("labels are managed by owners and admins (0013)", () => {
     expect(canManageLabels(employee)).toBe(false);
-    expect(canManageLabels(manager)).toBe(true);
+    expect(canManageLabels(manager)).toBe(false);
     expect(canManageLabels(admin)).toBe(true);
     expect(canManageLabels(owner)).toBe(true);
   });
@@ -171,18 +199,50 @@ describe("tasks", () => {
   const someoneElses = { assigneeId: "emp-2", reporterId: "admin-1" };
   const unassigned = { assigneeId: null, reporterId: "admin-1" };
 
-  it("everyone views and creates", () => {
-    for (const a of [owner, admin, employee]) {
-      expect(canViewTasks(a)).toBe(true);
-      expect(canCreateTask(a)).toBe(true);
-    }
+  it("everyone views; only owners and admins create (0013)", () => {
+    for (const a of [owner, admin, employee]) expect(canViewTasks(a)).toBe(true);
+    expect(canCreateTask(owner)).toBe(true);
+    expect(canCreateTask(admin)).toBe(true);
+    expect(canCreateTask(employee)).toBe(false);
   });
 
-  it("employees update tasks assigned to or reported by them only", () => {
-    expect(canUpdateTask(employee, mine)).toBe(true);
-    expect(canUpdateTask(employee, reportedByMe)).toBe(true);
+  it("employees can't edit a task's definition, even their own (0013)", () => {
+    expect(canUpdateTask(employee, mine)).toBe(false);
+    expect(canUpdateTask(employee, reportedByMe)).toBe(false);
     expect(canUpdateTask(employee, someoneElses)).toBe(false);
-    expect(canUpdateTask(employee, unassigned)).toBe(false);
+  });
+
+  it("the assignee works on their task; nobody else below admin does", () => {
+    expect(canWorkOnTask(employee, mine)).toBe(true);
+    expect(canWorkOnTask(employee, reportedByMe)).toBe(false);
+    expect(canWorkOnTask(employee, unassigned)).toBe(false);
+    expect(canWorkOnTask(admin, someoneElses)).toBe(true);
+  });
+
+  it("the assignee follows the work steps and never completes their own task", () => {
+    expect(canChangeTaskStatus(employee, mine, "todo", "in_progress")).toBe(true);
+    expect(canChangeTaskStatus(employee, mine, "in_progress", "in_review")).toBe(true);
+    expect(canChangeTaskStatus(employee, mine, "in_review", "in_progress")).toBe(true);
+    expect(canChangeTaskStatus(employee, mine, "in_progress", "todo")).toBe(true);
+    expect(canChangeTaskStatus(employee, mine, "in_review", "done")).toBe(false);
+    expect(canChangeTaskStatus(employee, mine, "todo", "in_review")).toBe(false);
+    expect(canChangeTaskStatus(employee, mine, "todo", "cancelled")).toBe(false);
+    expect(canChangeTaskStatus(employee, mine, "done", "todo")).toBe(false);
+    expect(canChangeTaskStatus(employee, someoneElses, "todo", "in_progress")).toBe(false);
+    expect(canChangeTaskStatus(employee, reportedByMe, "todo", "in_progress")).toBe(false);
+    expect(allowedStatuses(employee, mine, "in_progress")).toEqual(["todo", "in_review"]);
+    expect(WORK_STEPS.done).toEqual([]);
+  });
+
+  it("owners and admins complete others' tasks, never their own", () => {
+    expect(canChangeTaskStatus(admin, mine, "in_review", "done")).toBe(true);
+    expect(canChangeTaskStatus(admin, unassigned, "todo", "done")).toBe(true);
+    expect(canChangeTaskStatus(admin, { assigneeId: admin.userId, reporterId: null }, "in_review", "done")).toBe(false);
+    expect(canChangeTaskStatus(owner, { assigneeId: owner.userId, reporterId: null }, "in_review", "done")).toBe(false);
+    expect(canChangeTaskStatus(owner, { assigneeId: admin.userId, reporterId: null }, "in_review", "done")).toBe(true);
+    expect(canChangeTaskStatus(admin, someoneElses, "done", "todo")).toBe(true);
+    expect(canChangeTaskStatus(admin, someoneElses, "todo", "cancelled")).toBe(true);
+    expect(allowedStatuses(admin, { assigneeId: admin.userId, reporterId: null }, "in_review")).toEqual(["todo", "in_progress", "cancelled"]);
   });
 
   it("admins and owners update any task", () => {
@@ -190,11 +250,11 @@ describe("tasks", () => {
     expect(canUpdateTask(owner, someoneElses)).toBe(true);
   });
 
-  it("employees may only take unassigned tasks for themselves", () => {
-    expect(canAssignTask(employee, unassigned, employee.userId)).toBe(true);
-    expect(canAssignTask(employee, unassigned, "emp-2")).toBe(false);
+  it("only owners and admins assign; employees can't take tasks themselves (0013)", () => {
+    expect(canAssignTask(employee, unassigned, employee.userId)).toBe(false);
     expect(canAssignTask(employee, mine, "emp-2")).toBe(false);
     expect(canAssignTask(admin, mine, "emp-2")).toBe(true);
+    expect(canAssignTask(owner, unassigned, "emp-2")).toBe(true);
   });
 
   it("only admins and owners delete tasks", () => {
@@ -239,16 +299,20 @@ describe("manager", () => {
     expect(hasRole(employee, "manager")).toBe(false);
   });
 
-  it("creates and edits projects but can't delete them", () => {
-    expect(canCreateProject(manager)).toBe(true);
-    expect(canUpdateProject(manager)).toBe(true);
+  it("can't create, edit or delete projects (0013)", () => {
+    expect(canCreateProject(manager)).toBe(false);
+    expect(canUpdateProject(manager)).toBe(false);
     expect(canDeleteProject(manager)).toBe(false);
   });
 
-  it("edits and assigns any task but can't delete tasks", () => {
-    expect(canUpdateTask(manager, someoneElses)).toBe(true);
-    expect(canAssignTask(manager, someoneElses, "emp-1")).toBe(true);
+  it("can't edit, assign, create or delete tasks; works only on their own (0013)", () => {
+    expect(canUpdateTask(manager, someoneElses)).toBe(false);
+    expect(canAssignTask(manager, someoneElses, "emp-1")).toBe(false);
+    expect(canCreateTask(manager)).toBe(false);
     expect(canDeleteTask(manager, someoneElses)).toBe(false);
+    expect(canChangeTaskStatus(manager, someoneElses, "todo", "in_progress")).toBe(false);
+    expect(canChangeTaskStatus(manager, { assigneeId: manager.userId, reporterId: null }, "in_progress", "in_review")).toBe(true);
+    expect(canChangeTaskStatus(manager, { assigneeId: manager.userId, reporterId: null }, "in_review", "done")).toBe(false);
   });
 
   it("can't touch workspace settings, members or roles", () => {
@@ -277,7 +341,8 @@ describe("member management", () => {
 
   it("canSetMemberStatus follows the role-change target rules", () => {
     expect(canSetMemberStatus(admin, otherEmployee)).toBe(true);
-    expect(canSetMemberStatus(admin, { userId: "admin-2", role: "admin" })).toBe(true);
+    expect(canSetMemberStatus(admin, { userId: "admin-2", role: "admin" })).toBe(false);
+    expect(canSetMemberStatus(owner, { userId: "admin-2", role: "admin" })).toBe(true);
     expect(canSetMemberStatus(admin, otherOwner)).toBe(false);
     expect(canSetMemberStatus(owner, otherOwner)).toBe(true);
     expect(canSetMemberStatus(manager, otherEmployee)).toBe(false);
@@ -289,18 +354,21 @@ describe("member management", () => {
     expect(canSetMemberStatus(admin, admin)).toBe(false);
   });
 
-  it("profile fields and departments are admin-managed", () => {
-    expect(canEditMemberProfile(owner)).toBe(true);
-    expect(canEditMemberProfile(admin)).toBe(true);
-    expect(canEditMemberProfile(manager)).toBe(false);
-    expect(canEditMemberProfile(employee)).toBe(false);
+  it("profile fields: owners for anyone else, admins for managers and employees", () => {
+    expect(canEditMemberProfile(owner, otherEmployee)).toBe(true);
+    expect(canEditMemberProfile(owner, { userId: "admin-2", role: "admin" })).toBe(true);
+    expect(canEditMemberProfile(admin, otherEmployee)).toBe(true);
+    expect(canEditMemberProfile(admin, { userId: "admin-2", role: "admin" })).toBe(false);
+    expect(canEditMemberProfile(admin, admin)).toBe(false);
+    expect(canEditMemberProfile(manager, otherEmployee)).toBe(false);
+    expect(canEditMemberProfile(employee, otherEmployee)).toBe(false);
     expect(canManageDepartments(admin)).toBe(true);
     expect(canManageDepartments(manager)).toBe(false);
   });
 
-  it("assignableRoles: owners can grant owner, admins up to admin, others nothing", () => {
+  it("assignableRoles: owners grant any role, admins only manager and employee", () => {
     expect(assignableRoles(owner)).toEqual(["owner", "admin", "manager", "member"]);
-    expect(assignableRoles(admin)).toEqual(["admin", "manager", "member"]);
+    expect(assignableRoles(admin)).toEqual(["manager", "member"]);
     expect(assignableRoles(manager)).toEqual([]);
     expect(assignableRoles(employee)).toEqual([]);
   });

@@ -3,11 +3,15 @@
 // They must match docs/roles-and-permissions.md and the RLS policies in
 // drizzle/0003_authz_rls.sql (checked by `npm run db:test-rls`).
 //
-// Workspace roles (workspace_members.role), highest first:
-//   owner   - full control, including deleting the workspace
-//   admin   - manages members, workspace settings, projects, tasks, comments
-//   manager - creates and edits projects, edits and assigns any task
-//   member  - "employee": works on their tasks and comments
+// Workspace roles (workspace_members.role), highest first. Permission model
+// v2 (migration 0013): owners and admins control every operational change;
+// managers and employees carry out the work assigned to them.
+//   owner   - full control, including the Admin role and deleting the workspace
+//   admin   - granted by an owner: projects, tasks, assignments, completion,
+//             labels, managers and employees, workspace settings
+//   manager - works on assigned tasks and submits them for review; oversight
+//             (reports, activity); no editing of definitions
+//   member  - "employee": works on assigned tasks and submits them for review
 // Super Admin is a platform role (platform_admins), not handled here.
 
 export type Role = "owner" | "admin" | "manager" | "member";
@@ -46,11 +50,15 @@ export const canDeleteWorkspace = isOwner;
 export const canViewMembers: Check = () => true;
 export const canInviteMembers = isAdmin;
 
+/** Roles an admin may manage (change between, suspend, remove, invite). The
+ *  Admin and Owner roles are the owner's alone (migration 0013). */
+const ADMIN_MANAGED: readonly Role[] = ["manager", "member"];
+const adminManages = (role: Role) => ADMIN_MANAGED.includes(role);
+
 /**
- * Change someone's role. Admins manage employees, managers and other admins;
- * managers and employees can't change roles. Only the owner can grant or take
- * away ownership, or change another owner.
- * Nobody changes their own role here (prevents locking yourself out).
+ * Change someone's role. Owners change any role (including granting or
+ * removing Admin and Owner); admins only move people between Manager and
+ * Employee. Nobody changes their own role (prevents locking yourself out).
  */
 export function canChangeMemberRole(
   actor: Actor,
@@ -58,24 +66,23 @@ export function canChangeMemberRole(
   newRole: Role,
 ): boolean {
   if (actor.userId === target.userId) return false;
+  if (isOwner(actor)) return true;
   if (!isAdmin(actor)) return false;
-  if (target.role === "owner" || newRole === "owner") return isOwner(actor);
-  return true;
+  return adminManages(target.role) && adminManages(newRole);
 }
 
 /**
- * Remove someone from the workspace. Admins can remove employees and admins,
- * only the owner can remove another owner, and anyone can leave unless they
- * are an owner (an owner must hand over ownership first).
+ * Remove someone from the workspace. Owners remove anyone else; admins only
+ * managers and employees. Anyone can leave unless they're an owner (an owner
+ * hands over ownership first).
  */
 export function canRemoveMember(
   actor: Actor,
   target: { userId: string; role: Role },
 ): boolean {
   if (actor.userId === target.userId) return target.role !== "owner";
-  if (!isAdmin(actor)) return false;
-  if (target.role === "owner") return isOwner(actor);
-  return true;
+  if (isOwner(actor)) return true;
+  return isAdmin(actor) && adminManages(target.role);
 }
 
 /**
@@ -94,22 +101,28 @@ export const canStepDown = (actor: Actor, otherActiveOwners: number): boolean =>
   actor.role === "owner" && otherActiveOwners > 0;
 
 /**
- * Suspend or reactivate someone. Same target rules as changing a role:
- * admins manage employees, managers and admins; only an owner can suspend an
- * owner; nobody suspends themselves (they'd lock themselves out).
+ * Suspend or reactivate someone. Owners: anyone else; admins: managers and
+ * employees only. Nobody suspends themselves (they'd lock themselves out).
  */
 export function canSetMemberStatus(
   actor: Actor,
   target: { userId: string; role: Role },
 ): boolean {
   if (actor.userId === target.userId) return false;
-  if (!isAdmin(actor)) return false;
-  if (target.role === "owner") return isOwner(actor);
-  return true;
+  if (isOwner(actor)) return true;
+  return isAdmin(actor) && adminManages(target.role);
 }
 
-/** Department and job title are set by admins (also for themselves). */
-export const canEditMemberProfile = isAdmin;
+/**
+ * Department and job title. Owners set anyone else's; admins set managers'
+ * and employees'. Nobody edits their own membership row (the database's
+ * members_update rule), so an owner's or admin's own is set by an owner.
+ */
+export function canEditMemberProfile(actor: Actor, target: { userId: string; role: Role }): boolean {
+  if (actor.userId === target.userId) return false;
+  if (isOwner(actor)) return true;
+  return isAdmin(actor) && adminManages(target.role);
+}
 
 /** Create, rename and delete departments. */
 export const canManageDepartments = isAdmin;
@@ -117,15 +130,23 @@ export const canManageDepartments = isAdmin;
 /** Roles an actor may grant when changing someone's role (UI choices). */
 export function assignableRoles(actor: Actor): Role[] {
   if (isOwner(actor)) return ["owner", "admin", "manager", "member"];
-  if (isAdmin(actor)) return ["admin", "manager", "member"];
+  if (isAdmin(actor)) return ["manager", "member"];
+  return [];
+}
+
+/** Roles an actor may invite people as (nobody is invited as an owner). */
+export function invitableRoles(actor: Actor): Exclude<Role, "owner">[] {
+  if (isOwner(actor)) return ["admin", "manager", "member"];
+  if (isAdmin(actor)) return ["manager", "member"];
   return [];
 }
 
 // ---------- Projects ----------
 
 export const canViewProjects: Check = () => true;
-export const canCreateProject = isManager;
-export const canUpdateProject = isManager;
+/** Projects are created and edited by owners and admins (migration 0013). */
+export const canCreateProject = isAdmin;
+export const canUpdateProject = isAdmin;
 export const canDeleteProject = isAdmin;
 
 // ---------- Tasks ----------
@@ -136,37 +157,75 @@ export type TaskRef = {
 };
 
 export const canViewTasks: Check = () => true;
-export const canCreateTask: Check = () => true;
+/** Tasks are created by owners and admins (migration 0013). */
+export const canCreateTask: Check = (actor) => isAdmin(actor);
 
-/** Managers+ update any task; employees only tasks assigned to or reported by them. */
-export function canUpdateTask(actor: Actor, task: TaskRef): boolean {
-  if (isManager(actor)) return true;
-  return task.assigneeId === actor.userId || task.reporterId === actor.userId;
+/**
+ * Edit a task's definition: title, description, priority, due date, project.
+ * Owners and admins only; for everyone else the database refuses every
+ * change except the work steps (private.enforce_task_work_rules).
+ */
+export function canUpdateTask(actor: Actor, task?: TaskRef): boolean {
+  void task;
+  return isAdmin(actor);
 }
 
-/** Managers+ assign freely; employees can only take an unassigned task for themselves. */
-export function canAssignTask(
-  actor: Actor,
-  task: TaskRef,
-  newAssigneeId: string | null,
-): boolean {
-  if (isManager(actor)) return true;
-  return task.assigneeId === null && newAssigneeId === actor.userId;
+/** Work on a task (status steps, ticking its checklist, evidence): owners, admins and its assignee. */
+export function canWorkOnTask(actor: Actor, task: TaskRef): boolean {
+  return isAdmin(actor) || (task.assigneeId !== null && task.assigneeId === actor.userId);
+}
+
+export type TaskStatusValue = "todo" | "in_progress" | "in_review" | "done" | "cancelled";
+
+/** The work steps an assignee may take: start, submit for review, and back one step. */
+export const WORK_STEPS: Readonly<Record<TaskStatusValue, readonly TaskStatusValue[]>> = {
+  todo: ["in_progress"],
+  in_progress: ["in_review", "todo"],
+  in_review: ["in_progress"],
+  done: [],
+  cancelled: [],
+};
+
+/**
+ * Change a task's status. Owners and admins: any change, except completing
+ * a task assigned to themselves (nobody approves their own work). The
+ * assignee: only the work steps. Everyone else: nothing. The database
+ * trigger enforces the same rule.
+ */
+export function canChangeTaskStatus(actor: Actor, task: TaskRef, from: TaskStatusValue, to: TaskStatusValue): boolean {
+  if (from === to) return true;
+  if (isAdmin(actor)) return !(to === "done" && task.assigneeId === actor.userId);
+  if (task.assigneeId === null || task.assigneeId !== actor.userId) return false;
+  return WORK_STEPS[from].includes(to);
+}
+
+/** The statuses this person may move a task to from `from` (for the UI). */
+export function allowedStatuses(actor: Actor, task: TaskRef, from: TaskStatusValue): TaskStatusValue[] {
+  return (["todo", "in_progress", "in_review", "done", "cancelled"] as const).filter(
+    (to) => to !== from && canChangeTaskStatus(actor, task, from, to),
+  );
+}
+
+/** Assign, reassign or unassign: owners and admins only (no more "take it yourself"). */
+export function canAssignTask(actor: Actor, task?: TaskRef, newAssigneeId?: string | null): boolean {
+  void task;
+  void newAssigneeId;
+  return isAdmin(actor);
 }
 
 export const canDeleteTask: (actor: Actor, task?: TaskRef) => boolean = (actor) =>
   isAdmin(actor);
 
 /**
- * Checklist items and a task's labels (migration 0011) follow the task's edit
- * rule: managers+, or the task's assignee or reporter. No exception for
- * unassigned tasks: take the task first. private.can_edit_task enforces the
- * same rule in the database.
+ * A task's checklist structure (add, rename, reorder, delete items) and its
+ * labels: owners and admins (private.can_edit_task in the database).
  */
-export const canEditChecklist = (actor: Actor, task: TaskRef): boolean => canUpdateTask(actor, task);
+export const canEditChecklist = (actor: Actor, task?: TaskRef): boolean => canUpdateTask(actor, task);
 export const canLabelTask = canEditChecklist;
-/** Create, rename, recolour and delete the workspace's labels: managers, admins and owners. */
-export const canManageLabels = (actor: Actor): boolean => isManager(actor);
+/** Tick or untick checklist items: owners, admins and the task's assignee. */
+export const canTickChecklist = (actor: Actor, task: TaskRef): boolean => canWorkOnTask(actor, task);
+/** Create, rename, recolour and delete the workspace's labels: owners and admins. */
+export const canManageLabels = (actor: Actor): boolean => isAdmin(actor);
 
 // ---------- Comments ----------
 

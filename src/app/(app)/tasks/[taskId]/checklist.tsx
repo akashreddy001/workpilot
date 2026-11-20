@@ -33,12 +33,15 @@ type Change = { id: string; done?: boolean; removed?: boolean; body?: string };
 const fmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function ItemRow({
-  item, index, count, canEdit, onToggle, onRename, onMove, onDelete,
+  item, index, count, canEdit, canTick, onToggle, onRename, onMove, onDelete,
 }: {
   item: ChecklistItemView;
   index: number;
   count: number;
+  /** Add, rename, reorder, delete: owners and admins. */
   canEdit: boolean;
+  /** Tick and untick: also the task's assignee. */
+  canTick: boolean;
   onToggle: (item: ChecklistItemView) => void;
   onRename: (item: ChecklistItemView, body: string) => void;
   onMove: (item: ChecklistItemView, dir: "up" | "down") => void;
@@ -54,7 +57,7 @@ function ItemRow({
         id={inputId}
         type="checkbox"
         checked={item.isDone}
-        disabled={!canEdit}
+        disabled={!canTick}
         onChange={() => onToggle(item)}
         className="mt-0.5 size-5 shrink-0 cursor-pointer rounded accent-accent disabled:cursor-default"
       />
@@ -118,8 +121,11 @@ function ItemRow({
   );
 }
 
-/** A task's checklist: progress, items and (for people who can edit the task) controls. */
-export function Checklist({ taskId, items, canEdit }: { taskId: string; items: ChecklistItemView[]; canEdit: boolean }) {
+/**
+ * A task's checklist: progress and items. Owners and admins shape it (add,
+ * rename, reorder, delete); the assignee ticks items off (permission model v2).
+ */
+export function Checklist({ taskId, items, canEdit, canTick = canEdit }: { taskId: string; items: ChecklistItemView[]; canEdit: boolean; canTick?: boolean }) {
   // Changes show at once; the server's answer (refresh) replaces them, or the
   // error explains why they went back.
   const [view, apply] = useOptimistic(items, (state: ChecklistItemView[], c: Change) =>
@@ -158,7 +164,7 @@ export function Checklist({ taskId, items, canEdit }: { taskId: string; items: C
         </div>
       ) : (
         <p className="text-sm text-muted">
-          {canEdit ? "Break the task into steps. Tick them off as you go." : "No checklist yet."}
+          {canEdit ? "Break the task into steps for the person doing it." : "No checklist yet."}
         </p>
       )}
 
@@ -173,6 +179,7 @@ export function Checklist({ taskId, items, canEdit }: { taskId: string; items: C
               index={i}
               count={view.length}
               canEdit={canEdit}
+              canTick={canTick}
               onToggle={(it) => act({ id: it.id, done: !it.isDone }, () => setChecklistItemDoneAction(it.id, !it.isDone))}
               onRename={(it, body) => body.trim() !== it.body && act({ id: it.id, body: body.trim() }, () => renameChecklistItemAction(it.id, body))}
               onMove={(it, dir) => act({ id: it.id }, () => moveChecklistItemAction(it.id, dir))}

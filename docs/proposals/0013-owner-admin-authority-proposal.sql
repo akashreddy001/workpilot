@@ -1,0 +1,111 @@
+-- =============================================================================
+-- APPLIED TO DEVELOPMENT (2026-11-21, owner-approved). NOT applied to
+-- production (separate approval). Results on development: db:audit 0/0,
+-- db:test-rls 309/309, race tests pass, integration 200/200, unit 211/211.
+-- Migration 0013 (permission model v2, phase 1):
+-- owner and admin authority. The SQL to apply is
+-- drizzle/0013_owner_admin_authority.sql (this file explains it).
+-- Plan: docs/proposals/permission-model-v2-plan.md (Q1-Q9 approved
+-- 2026-11-21, with "no one approves their own task").
+--
+-- ORDER: after 0012. Development first; production only after a separate
+-- approval (production is at 0012, empty).
+--
+-- SCOPE: who may WRITE. Who may READ is unchanged until phase 3. No tables,
+-- columns, enums or data change. Comments are unchanged (any member can
+-- comment on a task they can see).
+--
+-- SCHEMA AND RLS CHANGES
+--   New functions (private schema, invoker rights, search_path ''):
+--     is_task_assignee(task)          caller is the task's assignee and an
+--                                     active member
+--     enforce_task_work_rules()       BEFORE UPDATE trigger on tasks
+--     enforce_checklist_work_rules()  BEFORE UPDATE trigger on checklist items
+--   Changed functions:
+--     can_edit_task(task)             was: manager+, or assignee/reporter
+--                                     now: owner/admin only (checklist
+--                                     structure, task labels)
+--     enforce_task_assignment()       was: manager+, or taking an unassigned
+--                                     task yourself; now: owner/admin only
+--   Changed policies (ALTER POLICY, same names):
+--     tasks_insert        member+ as reporter (manager+ to assign others)
+--                         -> admin+ as reporter
+--     tasks_update        manager+, or assignee/reporter/unassigned
+--                         -> admin+, or the assignee (trigger limits fields)
+--     projects_insert/update        manager+ -> admin+
+--     labels_insert/update/delete   manager+ -> admin+
+--     checklist_update    can_edit_task -> can_edit_task OR assignee (tick only)
+--     attachments_insert  any member -> admin+ or the task's assignee
+--     members_update/insert/delete  admin+ for non-owners
+--                         -> admins only for managers and employees; Admin and
+--                            Owner rows and roles: owners only
+--     invites_insert/update         admin+ any role
+--                         -> admins invite/revoke managers and employees;
+--                            Admin invitations: owners only
+--
+-- WHAT THE TRIGGER ENFORCES (for API callers; server code without a user is
+-- not affected)
+--   Owners and admins: any change, except setting Done on a task assigned to
+--     themselves.
+--   Everyone else (only the assignee reaches it, by tasks_update):
+--     - status only, along To do > In progress > In review, and back one step
+--       (In review > In progress, In progress > To do)
+--     - title, description, priority, due date, assignee, reporter, project,
+--       position and completed_at must stay the same
+--   Checklist: non-admins (the assignee) may change is_done only.
+--
+-- SECURITY IMPLICATIONS
+--   - Every definition change is now refused in the database for managers
+--     and employees, whatever the request (browser, forged action, bulk edit,
+--     board drag): RLS for rows, the trigger for columns and transitions.
+--   - Self-approval is impossible for everyone, owners included.
+--   - Privilege escalation: an admin can no longer create, promote, demote,
+--     suspend or remove admins, or invite one. Owners keep full control;
+--     nobody changes their own membership row (unchanged); the last-owner
+--     trigger and the 0010 step-down function are unchanged.
+--   - New functions are invoker-rights (RLS still applies inside); the
+--     trigger functions can't be executed directly (EXECUTE revoked).
+--
+-- EFFECT ON EXISTING DATA AND USERS
+--   - No data changes. Existing tasks keep their status, assignee and
+--     history; existing Done tasks stay Done.
+--   - Behaviour changes at once for managers and employees (that's the point):
+--     no creating, editing, assigning, labelling or shaping checklists;
+--     status only along the work steps; "Take this task" is gone.
+--   - The development demo data is untouched; future demo resets use the
+--     updated seed (tasks created by Owner/Admin).
+--   - A workspace whose only owner/admin is assigned a task can't complete it
+--     until the task is reassigned or another admin exists (by design: "no
+--     one approves their own task").
+--
+-- RISKS
+--   - Broad change (15 policies, 2 functions, 2 triggers): mitigated by the
+--     309-case RLS suite (33 new 0013 cases), the exact-text rollback check,
+--     and running everything in one transaction (all or nothing).
+--   - Performance: new checks are per-row only on UPDATE of a single task or
+--     checklist item (trigger), and set-based helpers stay in the policies.
+--   - App code paths that used to rely on managers/employees editing are
+--     updated in the same change (rules, actions, UI, tests).
+--
+-- TESTS DONE (development database; applied ONLY inside rolled-back
+-- transactions, nothing kept)
+--   node scripts/db/test-rls.mjs --dry-run drizzle/0013_owner_admin_authority.sql
+--     -> 309/309 (276 existing cases, adjusted where 0013 changes the
+--        expectation, plus 33 new: work steps, forged column changes,
+--        self-approval, admin/owner role control, invitations, attachments,
+--        checklist ticking vs editing, labels)
+--   npm run db:test-rls (without 0013, i.e. production's schema) -> 276/276
+--   0013 + rollback in one rolled-back run -> 276/276, and every policy,
+--     function and trigger is byte-identical to before.
+--   Unit tests (app rules): 211/211.
+--
+-- PLAN AFTER APPROVAL
+--   1. Re-check .env.local points at development (not production), apply:
+--      npm run db:migrate
+--   2. db:audit, db:test-rls (309), race tests, integration and browser tests
+--      updated for the new rules, a four-role walkthrough on the demo data
+--      (read-only checks plus clearly marked test edits), then commit.
+--
+-- ROLLBACK: docs/proposals/0013-owner-admin-authority-rollback.sql (restores
+-- every policy and function exactly; no data changes; rehearsed).
+-- =============================================================================

@@ -191,9 +191,6 @@ export function BulkEdit({
             )}
           </div>
         </div>
-        {!canAssignOthers && field === "assignee" && (
-          <p className="text-xs text-muted">You can take unassigned tasks for yourself. Managers and admins can assign anyone.</p>
-        )}
 
         {result && <ActionMessage state={result.ok ? { ok: true, message: result.message } : { error: result.error }} />}
         {result?.skipped && result.skipped.length > 0 && (

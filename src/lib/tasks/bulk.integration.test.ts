@@ -13,8 +13,8 @@ import { UserFacingError } from "@/lib/people/mutations";
 import { BULK_LIMIT, bulkInputSchema, bulkUpdateTasks } from "./bulk";
 import { listCalendarTasks } from "./queries";
 
-// Bulk edit (R3) and the calendar query against the real database, as each
-// role under RLS. Fixtures are marked with a random tag and removed afterwards.
+// Bulk edit (R3; owner and admin only since 0013) and the calendar query
+// against the real database, as each role under RLS. Fixtures are marked with a random tag and removed afterwards.
 
 const tag = randomUUID().slice(0, 8);
 const U = { owner: randomUUID(), manager: randomUUID(), emp: randomUUID(), emp2: randomUUID(), outsider: randomUUID() };
@@ -57,6 +57,7 @@ beforeAll(async () => {
       { projectId: ops.id, title: "Unassigned", reporterId: U.manager, dueDate: "2026-11-25" },
       { projectId: ops.id, title: "Manager's", assigneeId: U.manager, reporterId: U.manager, dueDate: "2026-12-02" },
       { projectId: web.id, title: "No date", assigneeId: U.emp, reporterId: U.emp },
+      { projectId: web.id, title: "Owner's", assigneeId: U.owner, reporterId: U.owner, dueDate: "2026-12-10" },
       { projectId: sec.id, title: "B's", assigneeId: U.outsider, reporterId: U.outsider, dueDate: "2026-11-20" },
     ])
     .returning({ id: tasks.id, title: tasks.title });
@@ -69,9 +70,9 @@ afterAll(async () => {
 });
 
 describe("bulk edit (as each role, under RLS)", () => {
-  it("a manager changes the status of tasks across projects; each change is in the history under their name", async () => {
+  it("the owner changes the status of tasks across projects; each change is in the history under their name", async () => {
     const ids = [T["Emp's"], T["Emp2's"], T["Manager's"]];
-    const r = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, ids, { field: "status", value: "in_progress" }));
+    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, ids, { field: "status", value: "in_progress" }));
     expect(r.updated.sort()).toEqual([...ids].sort());
     expect(r.skipped).toEqual([]);
     for (const id of ids) expect((await task(id)).status).toBe("in_progress");
@@ -80,35 +81,37 @@ describe("bulk edit (as each role, under RLS)", () => {
       .from(activityLog)
       .where(and(inArray(activityLog.taskId, ids), eq(activityLog.action, "task_status_changed")));
     expect(logged).toHaveLength(3);
-    expect(logged.every((l) => l.actorId === U.manager)).toBe(true);
+    expect(logged.every((l) => l.actorId === U.owner)).toBe(true);
   });
 
   it("done sets the completion time and reopening clears it, as for a single edit", async () => {
     const id = T["Manager's"];
-    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [id], { field: "status", value: "done" }));
+    await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [id], { field: "status", value: "done" }));
     expect((await task(id)).completedAt).not.toBeNull();
-    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [id], { field: "status", value: "todo" }));
+    await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [id], { field: "status", value: "todo" }));
     expect((await task(id)).completedAt).toBeNull();
   });
 
-  it("an employee's selection is partly refused: their own task changes, a colleague's is skipped with the reason", async () => {
+  it("managers and employees can't change definitions in bulk: every task is skipped with the reason (0013)", async () => {
     const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Emp's"], T["Emp2's"]], { field: "priority", value: "urgent" }));
-    expect(r.updated).toEqual([T["Emp's"]]);
-    expect(r.skipped).toEqual([{ id: T["Emp2's"], reason: expect.stringMatching(/only edit tasks assigned to you/) }]);
-    expect((await task(T["Emp's"])).priority).toBe("urgent");
-    expect((await task(T["Emp2's"])).priority).toBe("medium");
+    expect(r.updated).toEqual([]);
+    expect(r.skipped.map((s) => s.id).sort()).toEqual([T["Emp's"], T["Emp2's"]].sort());
+    expect(r.skipped.every((s) => /Only owners and admins can change a task's details/.test(s.reason))).toBe(true);
+    const m = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp2's"]], { field: "status", value: "in_review" }));
+    expect(m.updated).toEqual([]);
+    expect((await task(T["Emp's"])).priority).toBe("medium");
+    expect((await task(T["Emp2's"])).status).toBe("in_progress");
   });
 
-  it("an employee can take unassigned tasks for themselves, but not reassign a colleague's", async () => {
-    const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Unassigned"], T["Emp2's"]], { field: "assignee", value: U.emp }));
-    expect(r.updated).toEqual([T["Unassigned"]]);
-    expect(r.skipped.map((s) => s.id)).toEqual([T["Emp2's"]]);
-    expect((await task(T["Unassigned"])).assigneeId).toBe(U.emp);
-    expect((await task(T["Emp2's"])).assigneeId).toBe(U.emp2);
+  it("an employee can't take an unassigned task through bulk edit (0013)", async () => {
+    const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Unassigned"]], { field: "assignee", value: U.emp }));
+    expect(r.updated).toEqual([]);
+    expect(r.skipped[0].reason).toMatch(/Only owners and admins can assign/);
+    expect((await task(T["Unassigned"])).assigneeId).toBeNull();
   });
 
   it("reassigning notifies the new assignee, as a single edit does", async () => {
-    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp2's"]], { field: "assignee", value: U.emp }));
+    await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Emp2's"]], { field: "assignee", value: U.emp }));
     const n = await db
       .select()
       .from(notifications)
@@ -117,7 +120,7 @@ describe("bulk edit (as each role, under RLS)", () => {
   });
 
   it("another workspace's task is skipped and stays unchanged", async () => {
-    const r = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp's"], T["B's"]], { field: "dueDate", value: "2026-12-24" }));
+    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Emp's"], T["B's"]], { field: "dueDate", value: "2026-12-24" }));
     expect(r.updated).toEqual([T["Emp's"]]);
     expect(r.skipped).toEqual([{ id: T["B's"], reason: "That task doesn't exist or you can't see it." }]);
     expect((await task(T["Emp's"])).dueDate).toBe("2026-12-24");
@@ -125,15 +128,22 @@ describe("bulk edit (as each role, under RLS)", () => {
   });
 
   it("a database refusal skips only that task (assignee outside the workspace)", async () => {
-    const r = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Manager's"]], { field: "assignee", value: U.outsider }));
+    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Manager's"]], { field: "assignee", value: U.outsider }));
     expect(r.updated).toEqual([]);
     expect(r.skipped[0].reason).toMatch(/active member of this workspace/);
     expect((await task(T["Manager's"])).assigneeId).toBe(U.manager);
   });
 
   it("due dates can be removed", async () => {
-    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp's"]], { field: "dueDate", value: null }));
+    await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Emp's"]], { field: "dueDate", value: null }));
     expect((await task(T["Emp's"])).dueDate).toBeNull();
+  });
+
+  it("nobody completes their own task in bulk either: it's skipped, the rest go through (0013)", async () => {
+    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Owner's"], T["Emp's"]], { field: "status", value: "done" }));
+    expect(r.updated).toEqual([T["Emp's"]]);
+    expect(r.skipped).toEqual([{ id: T["Owner's"], reason: expect.stringMatching(/approve your own task/) }]);
+    expect((await task(T["Owner's"])).status).toBe("todo");
   });
 
   it("only admins and owners can bulk-delete; nothing is touched when a manager tries", async () => {
@@ -183,6 +193,7 @@ describe("calendar query (under RLS)", () => {
     const { rows } = await as("emp", (tx) =>
       listCalendarTasks(tx, wsA, U.emp, { ...all, view: "mine" }, { start: "2026-11-01", end: "2026-12-31" }));
     expect(rows.every((r) => r.assigneeId === U.emp)).toBe(true);
-    expect(rows.map((r) => r.title).sort()).toEqual(["Emp2's", "Unassigned"]);
+    // Emp2's was reassigned to the employee by the owner; employees can't take tasks themselves (0013).
+    expect(rows.map((r) => r.title).sort()).toEqual(["Emp2's"]);
   });
 });

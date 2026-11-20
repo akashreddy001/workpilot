@@ -70,7 +70,7 @@ export async function labelsForTasks(tx: RlsTx, workspaceId: string, taskIds: st
 }
 
 export async function createLabel(tx: RlsTx, actor: Actor, workspaceId: string, input: LabelInput): Promise<string> {
-  assertAllowed(canManageLabels(actor), "Only managers, admins and owners can manage labels.");
+  assertAllowed(canManageLabels(actor), "Only owners and admins can manage labels.");
   try {
     const [row] = await tx.execute<{ id: string }>(sql`
       insert into public.labels (workspace_id, name, color) values (${workspaceId}::uuid, ${input.name}, ${input.color}) returning id`);
@@ -81,7 +81,7 @@ export async function createLabel(tx: RlsTx, actor: Actor, workspaceId: string, 
 }
 
 export async function updateLabel(tx: RlsTx, actor: Actor, workspaceId: string, id: string, input: LabelInput) {
-  assertAllowed(canManageLabels(actor), "Only managers, admins and owners can manage labels.");
+  assertAllowed(canManageLabels(actor), "Only owners and admins can manage labels.");
   try {
     const rows = await tx.execute(sql`
       update public.labels set name = ${input.name}, color = ${input.color}
@@ -94,7 +94,7 @@ export async function updateLabel(tx: RlsTx, actor: Actor, workspaceId: string, 
 
 /** Deleting a label removes it from every task (the tasks themselves stay). */
 export async function deleteLabel(tx: RlsTx, actor: Actor, workspaceId: string, id: string) {
-  assertAllowed(canManageLabels(actor), "Only managers, admins and owners can manage labels.");
+  assertAllowed(canManageLabels(actor), "Only owners and admins can manage labels.");
   try {
     const rows = await tx.execute(sql`
       delete from public.labels where id = ${id}::uuid and workspace_id = ${workspaceId}::uuid returning id`);
@@ -118,7 +118,7 @@ export async function setTaskLabel(
   tx: RlsTx, actor: Actor, workspaceId: string, taskId: string, labelId: string, on: boolean,
 ) {
   const task = await loadTaskRef(tx, workspaceId, taskId);
-  assertAllowed(canLabelTask(actor, task), "Only the assignee, the reporter, or a manager can change this task's labels.");
+  assertAllowed(canLabelTask(actor, task), "Only owners and admins can change a task's labels.");
   try {
     if (on) {
       await tx.execute(sql`

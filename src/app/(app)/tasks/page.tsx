@@ -7,7 +7,7 @@ import { ItemList, TaskRow } from "@/components/app/work-items";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canAssignTask, canDeleteTask, canUpdateTask, isAdmin, isManager } from "@/lib/auth/permissions";
+import { canAssignTask, canDeleteTask, canWorkOnTask, isAdmin } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { cn } from "@/lib/cn";
 import { todayIso } from "@/lib/dashboard/logic";
@@ -29,7 +29,7 @@ export const metadata: Metadata = { title: "Tasks · WorkPilot" };
 const VIEWS: { key: TaskListQuery["view"]; label: string; empty: string }[] = [
   { key: "mine", label: "Assigned to me", empty: "Nothing assigned to you." },
   { key: "reported", label: "Created by me", empty: "You haven't created any tasks." },
-  { key: "unassigned", label: "Up for grabs", empty: "No unassigned tasks." },
+  { key: "unassigned", label: "Unassigned", empty: "No unassigned tasks." },
   { key: "all", label: "All tasks", empty: "No tasks yet." },
 ];
 
@@ -171,7 +171,8 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
         dueDate: t.dueDate,
         projectName: t.projectName,
         assigneeName: t.assigneeName,
-        canMove: canUpdateTask(actor, t),
+        assigneeId: t.assigneeId,
+        canMove: canWorkOnTask(actor, t),
         labels: labelMap.get(t.id) ?? [],
         checklist: checklists.get(t.id),
       })),
@@ -182,7 +183,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
         <PageHeader title="Tasks" description={`${total} ${total === 1 ? "task" : "tasks"} on the board · ${view.label.toLowerCase()}`} actions={exportButton} />
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line">{viewTabs}<div className="order-first ml-auto pb-1.5 sm:order-none">{layoutToggle}</div></div>
         <TaskFilters hideStatus labels={allLabels} />
-        <TaskBoard cards={cards} counts={data.counts} today={today} />
+        <TaskBoard cards={cards} counts={data.counts} today={today} actor={actor} />
       </div>
     );
   }
@@ -195,13 +196,13 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
       checklistSummaries(tx, workspace.id, ids),
       listLabels(tx, workspace.id),
       // Bulk edit's assignee choices: managers assign anyone active; employees only themselves.
-      isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([{ userId: user.id, name: "Me" }]),
+      canAssignTask(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
     ]);
     return { rows, total, labelMap, checklists, allLabels, members };
   });
-  // A task can be selected for bulk edit if the person may change it (or, for
-  // employees, take it). The server checks every task again.
-  const selectable = (t: (typeof rows)[number]) => canUpdateTask(actor, t) || canAssignTask(actor, t, user.id);
+  // Bulk edit changes definitions and assignments: owners and admins only
+  // (permission model v2). The server checks every task again.
+  const selectable = () => isAdmin(actor);
   const pages = Math.max(1, Math.ceil(total / TASK_PAGE_SIZE));
   const filtered = Boolean(query.q || query.priority || query.label || query.status !== "open");
 
@@ -214,9 +215,9 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
       <TaskFilters labels={allLabels} />
 
       <BulkEdit
-        items={rows.map((t) => ({ id: t.id, key: `${t.projectKey}-${t.number}`, selectable: selectable(t) }))}
+        items={rows.map((t) => ({ id: t.id, key: `${t.projectKey}-${t.number}`, selectable: selectable() }))}
         members={members}
-        canAssignOthers={isManager(actor)}
+        canAssignOthers={canAssignTask(actor)}
         canDelete={canDeleteTask(actor)}
       >
       <Card className="overflow-hidden">
@@ -224,7 +225,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
           filtered ? (
             <EmptyState icon={SearchX} title="No tasks match" description="Try a different search or clear the filters." />
           ) : (
-            <EmptyState icon={CircleCheck} title={view.empty} description={query.view === "mine" ? "Check “Up for grabs” for tasks you can take." : undefined} />
+            <EmptyState icon={CircleCheck} title={view.empty} description={query.view === "mine" ? "An owner or admin assigns tasks to you." : undefined} />
           )
         ) : (
           <ItemList>
@@ -236,7 +237,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
                 showAssignee={query.view !== "mine"}
                 labels={labelMap.get(t.id)}
                 checklist={checklists.get(t.id)}
-                leading={<BulkCheckbox id={t.id} label={`${t.projectKey}-${t.number} ${t.title}`} selectable={selectable(t)} />}
+                leading={<BulkCheckbox id={t.id} label={`${t.projectKey}-${t.number} ${t.title}`} selectable={selectable()} />}
               />
             ))}
           </ItemList>

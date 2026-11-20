@@ -35,42 +35,56 @@ const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
 
 // ---------- Status ----------
 
+/**
+ * Status changes, as the server allows them for this person (permission
+ * model v2): owners and admins get a picker with every allowed status; the
+ * assignee gets one button per work step (start, submit for review, back one
+ * step). `steps` and `options` come from allowedStatuses() on the server,
+ * which the server action checks again.
+ */
 export function StatusControl({
   taskId,
   status,
-  next,
-  canEdit,
+  steps,
+  options,
+  note,
 }: {
   taskId: string;
   status: Status;
-  next: { to: Status; label: string } | null;
-  canEdit: boolean;
+  /** Buttons, the first one primary. */
+  steps: { to: Status; label: string }[];
+  /** Picker choices (owners and admins), or null for no picker. */
+  options: Status[] | null;
+  /** Why something isn't offered (e.g. completing your own task). */
+  note?: string;
 }) {
   const [state, action, pending] = useActionState(setTaskStatusAction, undefined);
-  if (!canEdit) return null;
   return (
     <div className="space-y-2">
-      {next && (
-        <form action={action}>
+      {steps.map((step, i) => (
+        <form key={step.to} action={action}>
           <input type="hidden" name="taskId" value={taskId} />
-          <input type="hidden" name="status" value={next.to} />
-          <Button type="submit" className="w-full" disabled={pending}>
-            {next.label}
-            <ArrowRight aria-hidden />
+          <input type="hidden" name="status" value={step.to} />
+          <Button type="submit" variant={i === 0 ? "primary" : "secondary"} className="w-full" disabled={pending}>
+            {step.label}
+            {i === 0 && <ArrowRight aria-hidden />}
           </Button>
         </form>
+      ))}
+      {options && options.length > 1 && (
+        /* Keyed so the select shows the saved status after each update. */
+        <form key={status} action={action} className="flex gap-2">
+          <input type="hidden" name="taskId" value={taskId} />
+          <label htmlFor="status-select" className="sr-only">Status</label>
+          <Select id="status-select" name="status" defaultValue={status}>
+            {STATUS_OPTIONS.filter((s) => options.includes(s.value)).map((s) => (
+              <option key={s.value} value={s.value}>{s.label}</option>
+            ))}
+          </Select>
+          <Button type="submit" variant="secondary" disabled={pending}>Set</Button>
+        </form>
       )}
-      {/* Keyed so the select shows the saved status after each update. */}
-      <form key={status} action={action} className="flex gap-2">
-        <input type="hidden" name="taskId" value={taskId} />
-        <label htmlFor="status-select" className="sr-only">Status</label>
-        <Select id="status-select" name="status" defaultValue={status}>
-          {STATUS_OPTIONS.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
-        </Select>
-        <Button type="submit" variant="secondary" disabled={pending}>Set</Button>
-      </form>
+      {note && <p className="text-xs text-muted">{note}</p>}
       <ActionMessage state={state?.error ? state : undefined} />
     </div>
   );

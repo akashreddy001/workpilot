@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { ROLE_LABEL } from "@/components/app/nav";
 import { Badge, Card, CardHeader, EmptyState, PageHeader, Skeleton, type Tone } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canInviteMembers } from "@/lib/auth/permissions";
+import { canInviteMembers, invitableRoles } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { listInvites, type InviteRow } from "@/lib/invites/queries";
 import type { InviteState } from "@/lib/invites/tokens";
@@ -64,7 +64,7 @@ async function Invitations() {
             description="They sign in or create an account with this email, then join with the role you pick."
           />
           <div className="p-5">
-            <InviteForm departments={depts.map((d) => ({ value: d.id, label: d.name }))} />
+            <InviteForm departments={depts.map((d) => ({ value: d.id, label: d.name }))} roles={invitableRoles(actor)} />
           </div>
         </Card>
 

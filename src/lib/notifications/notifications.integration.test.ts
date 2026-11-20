@@ -60,14 +60,14 @@ describe("created by the app's own task and comment code", () => {
     expect(n).toMatchObject({ type: "task_assigned", actorName: NAMES.mgr, taskKey: `NT-${t.number}`, taskTitle: "Write the brief", read: false });
   });
 
-  it("reassigning notifies the new assignee only; claiming a task yourself notifies nobody", async () => {
+  it("reassigning notifies the new assignee only; assigning yourself notifies nobody", async () => {
     const t = await newTask("Review copy", U.emp);
     await asMgr((tx) => assignTask(tx, actor(U.mgr, "owner"), ws, t.id, U.emp2));
     expect((await mine("emp2")).filter((x) => x.taskId === t.id).map((x) => x.type)).toEqual(["task_assigned"]);
 
     const open = await newTask("Unclaimed", null);
-    await withRls(session(U.emp), (tx) => assignTask(tx, actor(U.emp, "member"), ws, open.id, U.emp));
-    expect((await mine("emp")).filter((x) => x.taskId === open.id)).toHaveLength(0);
+    await asMgr((tx) => assignTask(tx, actor(U.mgr, "owner"), ws, open.id, U.mgr));
+    expect((await mine("mgr")).filter((x) => x.taskId === open.id)).toHaveLength(0);
   });
 
   it("a comment notifies assignee and reporter; mentions show names in the preview", async () => {

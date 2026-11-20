@@ -48,8 +48,8 @@ beforeAll(async () => {
     { workspaceId: ws, userId: ids.emp2, role: "member" },
     { workspaceId: wsOther, userId: ids.outsider, role: "owner" },
   ]);
-  projectId = await as("mgr", (tx) =>
-    createProject(tx, actor("mgr"), ws, { name: "Website", key: "WEB", description: null, status: "active", ownerId: null, startDate: null, dueDate: null }),
+  projectId = await as("owner", (tx) =>
+    createProject(tx, actor("owner"), ws, { name: "Website", key: "WEB", description: null, status: "active", ownerId: null, startDate: null, dueDate: null }),
   );
   otherProjectId = await as("outsider", (tx) =>
     createProject(tx, actor("outsider"), wsOther, { name: "Secret B", key: "SEC", description: null, status: "active", ownerId: null, startDate: null, dueDate: null }),
@@ -66,25 +66,25 @@ afterAll(async () => {
 describe("entries record the right user, action, time and workspace", () => {
   it("task lifecycle through the app's own code", async () => {
     const start = Date.now();
-    const t = await as("mgr", (tx) =>
-      createTask(tx, actor("mgr"), ws, { projectId, title: "Homepage", description: null, priority: "medium", assigneeId: ids.emp, dueDate: null }),
+    const t = await as("owner", (tx) =>
+      createTask(tx, actor("owner"), ws, { projectId, title: "Homepage", description: null, priority: "medium", assigneeId: ids.emp, dueDate: null }),
     );
     await as("emp", (tx) => setTaskStatus(tx, actor("emp"), ws, t.id, "in_progress"));
-    await as("mgr", (tx) => assignTask(tx, actor("mgr"), ws, t.id, ids.emp2));
-    await as("emp2", (tx) =>
-      updateTaskDetails(tx, actor("emp2"), ws, t.id, { title: "Homepage copy", description: "contains a password: hunter2", priority: "high", dueDate: "2027-03-01" }),
+    await as("owner", (tx) => assignTask(tx, actor("owner"), ws, t.id, ids.emp2));
+    await as("owner", (tx) =>
+      updateTaskDetails(tx, actor("owner"), ws, t.id, { title: "Homepage copy", description: "contains a password: hunter2", priority: "high", dueDate: "2027-03-01" }),
     );
     await as("emp", (tx) => addComment(tx, actor("emp"), ws, t.id, "my token is abc123"));
 
     const rows = await rawLog(eq(activityLog.taskId, t.id));
     expect(rows.map((r) => `${r.action}:${Object.entries(ids).find(([, v]) => v === r.actorId)?.[0]}`)).toEqual([
-      "task_created:mgr",
+      "task_created:owner",
       "task_status_changed:emp",
-      "task_assignee_changed:mgr",
-      "task_priority_changed:emp2",
-      "task_due_date_changed:emp2",
-      "task_title_changed:emp2",
-      "task_description_changed:emp2",
+      "task_assignee_changed:owner",
+      "task_priority_changed:owner",
+      "task_due_date_changed:owner",
+      "task_title_changed:owner",
+      "task_description_changed:owner",
       "comment_added:emp",
     ]);
     for (const r of rows) {
@@ -100,15 +100,15 @@ describe("entries record the right user, action, time and workspace", () => {
   });
 
   it("project changes and deletes are logged with the actor; history outlives the task", async () => {
-    await as("mgr", (tx) =>
-      updateProject(tx, actor("mgr"), ws, projectId, { name: "Website v2", key: "WEB", description: null, status: "on_hold", ownerId: ids.emp, startDate: null, dueDate: null }),
+    await as("owner", (tx) =>
+      updateProject(tx, actor("owner"), ws, projectId, { name: "Website v2", key: "WEB", description: null, status: "on_hold", ownerId: ids.emp, startDate: null, dueDate: null }),
     );
     const proj = await rawLog(and(eq(activityLog.projectId, projectId), sql`${activityLog.taskId} is null`)!);
     expect(proj.map((r) => r.action)).toEqual(["project_created", "project_status_changed", "project_owner_changed", "project_renamed"]);
-    expect(proj.every((r) => r.actorId === ids.mgr)).toBe(true);
+    expect(proj.every((r) => r.actorId === ids.owner)).toBe(true);
 
-    const t = await as("mgr", (tx) =>
-      createTask(tx, actor("mgr"), ws, { projectId, title: "Short-lived", description: null, priority: "low", assigneeId: null, dueDate: null }),
+    const t = await as("owner", (tx) =>
+      createTask(tx, actor("owner"), ws, { projectId, title: "Short-lived", description: null, priority: "low", assigneeId: null, dueDate: null }),
     );
     await as("owner", (tx) => deleteTask(tx, actor("owner"), ws, t.id));
     const rows = await rawLog(eq(activityLog.taskId, t.id));
@@ -122,10 +122,10 @@ describe("reading: timelines, wording, pagination", () => {
     const [t] = await rawLog(eq(activityLog.label, "WEB-1 Homepage"));
     const page = await as("emp2", (tx) => listActivity(tx, ws, { kind: "task", taskId: t.taskId! }));
     const texts = page.items.map((i) => `${i.actorName} ${i.text}`);
-    expect(texts.at(-1)).toBe(`${NAMES.mgr} created this task, assigned to ${NAMES.emp}`);
+    expect(texts.at(-1)).toBe(`${NAMES.owner} created this task, assigned to ${NAMES.emp}`);
     expect(texts).toContain(`${NAMES.emp} changed the status from To do to In progress`);
-    expect(texts).toContain(`${NAMES.mgr} assigned this task to ${NAMES.emp2} (was ${NAMES.emp})`);
-    expect(texts).toContain(`${NAMES.emp2} renamed this task from “Homepage” to “Homepage copy”`);
+    expect(texts).toContain(`${NAMES.owner} assigned this task to ${NAMES.emp2} (was ${NAMES.emp})`);
+    expect(texts).toContain(`${NAMES.owner} renamed this task from “Homepage” to “Homepage copy”`);
     expect(texts[0]).toBe(`${NAMES.emp} commented`);
     // newest first, strictly
     const times = page.items.map((i) => i.createdAt);
@@ -133,8 +133,8 @@ describe("reading: timelines, wording, pagination", () => {
   });
 
   it("pages with a keyset cursor: no gaps, no repeats", async () => {
-    const t = await as("mgr", (tx) =>
-      createTask(tx, actor("mgr"), ws, { projectId, title: "Busy", description: null, priority: "medium", assigneeId: ids.emp, dueDate: null }),
+    const t = await as("owner", (tx) =>
+      createTask(tx, actor("owner"), ws, { projectId, title: "Busy", description: null, priority: "medium", assigneeId: ids.emp, dueDate: null }),
     );
     // Inserted directly (the activity trigger still fires): 24 comments through
     // the app in a few seconds would hit the comment rate limit, by design.

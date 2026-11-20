@@ -75,8 +75,13 @@ export async function updateMemberProfile(
   workspaceId: string,
   input: { userId: string; departmentId: string | null; jobTitle: string | null },
 ) {
-  assertAllowed(canEditMemberProfile(actor), "Only workspace admins can edit profiles.");
-  await loadTarget(tx, workspaceId, input.userId);
+  const target = await loadTarget(tx, workspaceId, input.userId);
+  assertAllowed(
+    canEditMemberProfile(actor, target),
+    actor.userId === target.userId
+      ? "You can't change your own department or title. An owner can."
+      : "Only an owner can change an admin's or owner's profile; admins edit managers and employees.",
+  );
   try {
     expectOne(
       await tx

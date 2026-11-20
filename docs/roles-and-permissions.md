@@ -20,35 +20,48 @@ through the audited admin screens, never through normal workspace pages.
 Ranked: **Owner > Admin > Manager > Employee**. In the database, Employee is
 stored as `member`.
 
+**Permission model v2 (migration 0013, 2026-11-21):** owners and admins
+control every operational change; managers and employees carry out the work
+assigned to them. Who can *see* what is unchanged until phase 3. Plan:
+`docs/proposals/permission-model-v2-plan.md`.
+
 | Action | Owner | Admin | Manager | Employee |
 |---|:-:|:-:|:-:|:-:|
 | See the workspace, its members, projects, tasks, comments | ✓ | ✓ | ✓ | ✓ |
 | Rename workspace / change its URL | ✓ | ✓ | – | – |
 | Delete the workspace | ✓ | – | – | – |
-| Add members, change roles up to Admin, suspend or remove members | ✓ | ✓ | – | – |
+| Invite managers and employees; change roles between Manager and Employee; suspend or remove them; departments and job titles | ✓ | ✓ | – | – |
+| Invite, grant, change, suspend or remove **Admins** | ✓ | – | – | – |
 | Grant, change or remove the Owner role | ✓ | – | – | – |
-| Change **their own** role (role form) | – | – | – | – |
+| Change **their own** membership (role, status, department, title) | – | – | – | – |
 | Step down from owner to admin (0010) | only while another active owner remains | – | – | – |
 | Leave the workspace | step down first | ✓ | ✓ | ✓ |
-| Create and edit projects | ✓ | ✓ | ✓ | – |
-| Delete projects | ✓ | ✓ | – | – |
-| Create tasks (as reporter) | ✓ | ✓ | ✓ | ✓ |
-| Edit tasks | any | any | any | assigned to or reported by them |
-| Assign or reassign tasks | any | any | any | take an unassigned task for themselves |
+| Create, edit and delete projects | ✓ | ✓ | – | – |
+| Create tasks | ✓ | ✓ | – | – |
+| Edit a task's definition (title, description, priority, due date) | ✓ | ✓ | – | – |
+| Assign or reassign tasks (no "take it yourself") | ✓ | ✓ | – | – |
 | Delete tasks | ✓ | ✓ | – | – |
-| Bulk edit tasks (status, assignee, priority, due date), up to 100 at once (R3) | any | any | any | same as editing one by one: their own tasks, and taking unassigned ones; others are skipped |
-| Bulk delete tasks (R3) | ✓ | ✓ | – | – |
-| Calendar of tasks by due date (R3) | ✓ | ✓ | ✓ | ✓ (the same tasks they see in the list) |
+| Move a task along the work steps (To do → In progress → In review, and back one step) | any | any | tasks assigned to them | tasks assigned to them |
+| Complete a task (→ Done), cancel or reopen | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | – | – |
+| Bulk edit tasks (status, assignee, priority, due date), up to 100 at once | ✓ | ✓ | – | – |
+| Bulk delete tasks | ✓ | ✓ | – | – |
+| Calendar of tasks by due date | ✓ | ✓ | ✓ | ✓ (the same tasks they see in the list) |
 | Comment / edit own comments | ✓ | ✓ | ✓ | ✓ |
 | Delete other people's comments | ✓ | ✓ | – | – |
-| Change a task's checklist (add, tick, rename, reorder, delete) (0011) | any | any | any | tasks assigned to or reported by them (not unassigned ones) |
-| Put labels on tasks / take them off (0011) | any | any | any | same as checklists |
-| Create, rename, recolour and delete workspace labels (0011) | ✓ | ✓ | ✓ | – |
-| See checklists and labels | ✓ | ✓ | ✓ | ✓ |
+| Shape a task's checklist (add, rename, reorder, delete items) | ✓ | ✓ | – | – |
+| Tick checklist items | any | any | tasks assigned to them | tasks assigned to them |
+| Put labels on tasks / take them off | ✓ | ✓ | – | – |
+| Create, rename, recolour and delete workspace labels | ✓ | ✓ | – | – |
+| Attach files (evidence) to a task | any | any | tasks assigned to them | tasks assigned to them |
+| Delete a file | any | any | own uploads | own uploads |
+| See checklists, labels and files | ✓ | ✓ | ✓ | ✓ |
 | Workspace activity feed (`/activity`) | ✓ | ✓ | ✓ | – (each task's own history: ✓) |
 | Reports (`/reports`) | ✓ | ✓ | ✓ | – |
 | CSV downloads (tasks, people, workload report) | ✓ | ✓ | – | – |
-| Invitations, departments, job titles | ✓ | ✓ | – | – |
+
+**Nobody approves their own work:** a task assigned to an owner or admin is
+completed by another owner or admin (database trigger
+`private.enforce_task_work_rules`).
 
 Always true:
 
@@ -61,7 +74,7 @@ Always true:
 Every rule above is enforced twice: by the app (`src/lib/auth/permissions.ts`,
 clear messages) and by the database (row-level security, triggers and column
 grants), so a hand-crafted request gets the same answer. `npm run db:test-rls`
-(251 cases) and the integration tests check both, including workspace
+(309 cases) and the integration tests check both, including workspace
 isolation (`src/lib/security/isolation.integration.test.ts`).
 
 ## Super Admin (platform operator)

@@ -8,6 +8,7 @@ import {
   PermissionError,
   assertAllowed,
   canAssignTask,
+  canChangeTaskStatus,
   canCreateComment,
   canCreateTask,
   canDeleteComment,
@@ -63,21 +64,26 @@ function expectOne(rows: unknown[]) {
   if (rows.length !== 1) throw new PermissionError();
 }
 
+const DEFINITION_MESSAGE = "Only owners and admins can change a task's details. You can update its progress.";
+
+/** Why a status change was refused, in the person's terms. */
+function statusMessage(actor: Actor, task: { assigneeId: string | null }, to: Status): string {
+  if (to === "done" && task.assigneeId === actor.userId) {
+    return "You can't approve your own task. Submit it for review; another owner or admin completes it.";
+  }
+  if (task.assigneeId !== actor.userId) return "Only the person assigned to this task, or an owner or admin, can change its status.";
+  if (to === "done") return "Submit the task for review; an owner or admin marks it done.";
+  return "Only owners and admins can make that status change.";
+}
+
 export async function createTask(
   tx: RlsTx,
   actor: Actor,
   workspaceId: string,
   input: TaskCreateInput,
 ): Promise<{ id: string; number: number }> {
-  assertAllowed(canCreateTask(actor));
-  // You're the reporter; assigning to someone else is a manager decision.
-  const draft = { assigneeId: null, reporterId: actor.userId };
-  if (input.assigneeId) {
-    assertAllowed(
-      canAssignTask(actor, draft, input.assigneeId),
-      "Only managers and admins can assign tasks to someone else.",
-    );
-  }
+  assertAllowed(canCreateTask(actor), "Only owners and admins can create tasks.");
+  if (input.assigneeId) assertAllowed(canAssignTask(actor), "Only owners and admins can assign tasks.");
   const [project] = await tx
     .select({ id: projects.id })
     .from(projects)
@@ -112,7 +118,7 @@ export async function updateTaskDetails(
   input: TaskDetailsInput,
 ) {
   const task = await loadTask(tx, workspaceId, taskId);
-  assertAllowed(canUpdateTask(actor, task), "You can only edit tasks assigned to you or that you created.");
+  assertAllowed(canUpdateTask(actor, task), DEFINITION_MESSAGE);
   try {
     expectOne(await tx.update(tasks).set(input).where(eq(tasks.id, taskId)).returning({ id: tasks.id }));
   } catch (e) {
@@ -128,8 +134,8 @@ export async function setTaskStatus(
   status: Status,
 ) {
   const task = await loadTask(tx, workspaceId, taskId);
-  assertAllowed(canUpdateTask(actor, task), "You can only update tasks assigned to you or that you created.");
   if (task.status === status) return;
+  assertAllowed(canChangeTaskStatus(actor, task, task.status, status), statusMessage(actor, task, status));
   try {
     expectOne(
       await tx
@@ -152,7 +158,7 @@ export async function setTaskFields(
   fields: { priority?: TaskDetailsInput["priority"]; dueDate?: string | null },
 ) {
   const task = await loadTask(tx, workspaceId, taskId);
-  assertAllowed(canUpdateTask(actor, task), "You can only edit tasks assigned to you or that you created.");
+  assertAllowed(canUpdateTask(actor, task), DEFINITION_MESSAGE);
   try {
     expectOne(await tx.update(tasks).set(fields).where(eq(tasks.id, taskId)).returning({ id: tasks.id }));
   } catch (e) {
@@ -160,7 +166,7 @@ export async function setTaskFields(
   }
 }
 
-/** Assign, reassign or unassign. Employees may only take an unassigned task for themselves. */
+/** Assign, reassign or unassign: owners and admins only. */
 export async function assignTask(
   tx: RlsTx,
   actor: Actor,
@@ -170,12 +176,7 @@ export async function assignTask(
 ) {
   const task = await loadTask(tx, workspaceId, taskId);
   if (task.assigneeId === assigneeId) return;
-  assertAllowed(
-    canAssignTask(actor, task, assigneeId),
-    task.assigneeId === null && assigneeId === actor.userId
-      ? "You can't take this task."
-      : "Only managers and admins can reassign tasks. You can take unassigned tasks for yourself.",
-  );
+  assertAllowed(canAssignTask(actor, task, assigneeId), "Only owners and admins can assign tasks.");
   try {
     expectOne(await tx.update(tasks).set({ assigneeId }).where(eq(tasks.id, taskId)).returning({ id: tasks.id }));
   } catch (e) {

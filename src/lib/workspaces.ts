@@ -76,6 +76,25 @@ export class SlugTakenError extends Error {
   }
 }
 
+/**
+ * One workspace per account, safe under simultaneous requests: take this
+ * per-account transaction lock before checking the account's memberships
+ * and adding one. Invitation acceptance and workspace creation both use it,
+ * so two requests for the same person queue instead of both succeeding
+ * (found in Stage 12: two invitations accepted at once gave one account two
+ * workspaces).
+ */
+export async function lockAccountMemberships(tx: { execute: typeof db.execute }, userId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('workpilot:account-memberships'), hashtext(${userId}))`);
+}
+
+/** The account already belongs to a workspace (one per account). */
+export class AlreadyInWorkspaceError extends Error {
+  constructor() {
+    super("Your account already belongs to a workspace.");
+  }
+}
+
 export class WorkspaceCreationClosedError extends Error {
   constructor() {
     super(WORKSPACE_CREATION_CLOSED_MESSAGE);
@@ -108,6 +127,11 @@ export async function createWorkspaceWithOwner(
         const [row] = await tx.select({ n: count() }).from(workspaces);
         if (!canCreateWorkspace(mode, row?.n ?? 0)) throw new WorkspaceCreationClosedError();
       }
+
+      // One workspace per account, checked under the per-account lock.
+      await lockAccountMemberships(tx, user.id);
+      const [mine] = await tx.select({ n: count() }).from(workspaceMembers).where(eq(workspaceMembers.userId, user.id));
+      if ((mine?.n ?? 0) > 0) throw new AlreadyInWorkspaceError();
 
       // The sign-up trigger normally creates the profile; this covers accounts
       // created before the trigger existed.

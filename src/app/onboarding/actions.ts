@@ -7,6 +7,7 @@ import { workspaceNameSchema, workspaceSlugSchema } from "@/lib/settings/schemas
 import {
   SlugTakenError,
   WorkspaceCreationClosedError,
+  AlreadyInWorkspaceError,
   createWorkspaceWithOwner,
   getUserWorkspaces,
   isUserSuspended,
@@ -48,6 +49,8 @@ export async function createWorkspace(
     await createWorkspaceWithOwner(user, { name, slug });
   } catch (error) {
     if (error instanceof WorkspaceCreationClosedError) return { error: error.message, name, slug };
+    // Joined or created a workspace in another tab meanwhile: just go there.
+    if (error instanceof AlreadyInWorkspaceError) redirect("/dashboard");
     if (error instanceof SlugTakenError) {
       return {
         fieldErrors: { slug: "That URL is already taken. Try another one." },

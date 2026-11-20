@@ -1,6 +1,5 @@
 -- =============================================================================
--- APPLIED TO DEVELOPMENT ONLY (2026-11-20, owner-approved). NOT applied to
--- production (needs 0010 and 0011 first, and a separate approval).
+-- APPLIED TO DEVELOPMENT AND PRODUCTION (2026-11-20), each owner-approved.
 -- Results on development: db:test-rls 251/251, db:audit 0/0, race tests
 -- pass; query plans all <= 20 ms; pages ~1 s (see docs/stage-12-review.md).
 -- Migration 0012 (Phase 4, stage 12): faster

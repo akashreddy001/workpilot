@@ -1,6 +1,5 @@
 -- =============================================================================
--- APPLIED TO DEVELOPMENT ONLY (2026-11-20, owner-approved). NOT applied to
--- production (needs 0010 first and a separate approval).
+-- APPLIED TO DEVELOPMENT AND PRODUCTION (2026-11-20), each owner-approved.
 -- Migration 0011 (Phase 4, stage 11): task checklists
 -- and labels, plus indexes on the 10 foreign keys db:audit has flagged.
 -- The SQL to apply is drizzle/0011_checklists_labels.sql (this file explains

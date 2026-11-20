@@ -413,6 +413,63 @@ test.describe("regression (Stage 12)", () => {
   });
 });
 
+test.describe("role workflows (Stage 12)", () => {
+  const nav = (page: Page) => page.getByRole("navigation").first();
+
+  test("admin: settings without workspace deletion, invitations, reports and exports", async ({ page }) => {
+    await signIn(page, f().admin.email);
+    for (const item of ["Reports", "Activity", "Settings"]) await expect(nav(page).getByRole("link", { name: item })).toBeVisible();
+    await page.goto("/settings");
+    await expect(page.getByRole("main")).toContainText("Only the workspace owner can delete the workspace.");
+    await expect(page.getByRole("heading", { name: "Danger zone" })).toHaveCount(0);
+    await page.goto("/people/invites");
+    await expect(page.getByLabel("Email address")).toBeVisible();
+    await page.goto("/reports");
+    await expect(page.getByRole("link", { name: "Workload CSV" })).toBeVisible();
+    expect((await page.request.get("/people/export")).status()).toBe(200);
+    expect((await page.request.get("/tasks/export")).status()).toBe(200);
+  });
+
+  test("manager: projects, labels, reports and any task's checklist; no settings, invitations or exports", async ({ page }) => {
+    await signIn(page, f().manager.email);
+    await expect(nav(page).getByRole("link", { name: "Reports" })).toBeVisible();
+    await expect(nav(page).getByRole("link", { name: "Settings" })).toHaveCount(0);
+    // These pages read the user inside a Suspense boundary, so Next.js has
+    // already sent HTTP 200 when notFound() runs; what matters is that the
+    // not-found page is shown and none of the page's content is.
+    for (const [path, content] of [["/settings", "Workspace name"], ["/people/invites", "Email address"]] as const) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 }), path).toHaveText("Page not found");
+      await expect(page.getByLabel(content), path).toHaveCount(0);
+    }
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Reports");
+    await expect(page.getByRole("link", { name: "Workload CSV" })).toHaveCount(0);
+    for (const path of ["/reports/export", "/tasks/export", "/people/export"]) {
+      expect((await page.request.get(path)).status(), path).toBe(403);
+    }
+    await page.goto("/projects/new");
+    await expect(page.getByLabel("Project name")).toBeVisible();
+    await page.goto("/labels");
+    await expect(page.getByLabel("New label")).toBeVisible();
+    // A task assigned to someone else: managers may edit its checklist.
+    await page.goto(`/tasks/${f().taskId}`);
+    await expect(page.getByLabel("New checklist item")).toBeVisible();
+  });
+
+  test("employee: no project creation, label management or reports", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto("/projects/new");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await expect(page.getByLabel("Project name")).toHaveCount(0);
+    await page.goto("/labels");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Labels");
+    await expect(page.getByLabel("New label")).toHaveCount(0);
+    await page.goto("/reports");
+    await expect(page.getByRole("main")).toContainText("Only managers, admins and owners can see reports");
+  });
+});
+
 test.describe("layout on phones", () => {
   test.use({ viewport: { width: 375, height: 812 } });
 

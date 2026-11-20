@@ -17,6 +17,9 @@ export type Fixture = {
   password: string;
   workspaceSlug: string;
   owner: { id: string; email: string; name: string };
+  /** Workspace admin and manager, for role checks (Stage 12). */
+  admin: { id: string; email: string; name: string };
+  manager: { id: string; email: string; name: string };
   employee: { id: string; email: string; name: string };
   /** Signed up but invited nowhere: must not be able to create a workspace (F1). */
   newcomer: { id: string; email: string; name: string };
@@ -68,18 +71,20 @@ export async function createFixture(): Promise<Fixture> {
     const coowner = await mkUser("coowner", "Cora Coowner");
     const invitee = await mkUser("invitee", "Ivan Invitee");
     const superadmin = await mkUser("superadmin", "Sasha Superadmin");
+    const admin = await mkUser("admin", "Ada Admin");
+    const manager = await mkUser("manager", "Max Manager");
     // Removed with the user (platform_admins.user_id cascades).
     await db`insert into public.platform_admins (user_id, granted_by) values (${superadmin.id}, 'e2e fixture')`;
     // 77 characters; still matches the clean-up pattern (e2e-<letters>-<run>@itest.workpilot.test).
     const longmail = await mkUser("averyveryverylongemailaddressforlayouttesting", "Lorenzo Longaddress-Featherstonehaugh");
     const workspaceSlug = `e2e-${run}`;
     const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
-    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member'), (${ws.id}, ${coowner.id}, 'owner'), (${ws.id}, ${longmail.id}, 'member')`;
+    await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member'), (${ws.id}, ${coowner.id}, 'owner'), (${ws.id}, ${longmail.id}, 'member'), (${ws.id}, ${admin.id}, 'admin'), (${ws.id}, ${manager.id}, 'manager')`;
     const [project] = await db`insert into public.projects (workspace_id, key, name) values (${ws.id}, 'E2E', 'End to end') returning id`;
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const fixture: Fixture = {
-      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail, invitee, superadmin,
+      run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail, invitee, superadmin, admin, manager,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });

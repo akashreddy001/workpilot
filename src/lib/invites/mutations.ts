@@ -7,6 +7,7 @@ import type { RlsTx } from "@/db/rls";
 import { users, workspaceInvites, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import { PermissionError, assertAllowed, canInviteMembers, type Actor } from "@/lib/auth/permissions";
+import { lockAccountMemberships } from "@/lib/workspaces";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
@@ -249,6 +250,8 @@ export async function acceptInvite(user: SessionUser, token: string, conn: typeo
     if (!workspace) throw new InviteAcceptError("invalid");
     if (workspace.suspendedAt) throw new InviteAcceptError("workspace_suspended");
 
+    // Serialize with any other join or workspace creation for this account.
+    await lockAccountMemberships(tx, user.id);
     const memberships = await tx
       .select({ workspaceId: workspaceMembers.workspaceId })
       .from(workspaceMembers)

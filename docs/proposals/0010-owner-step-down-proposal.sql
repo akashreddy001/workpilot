@@ -1,6 +1,6 @@
 -- =============================================================================
--- APPLIED TO DEVELOPMENT ONLY (2026-11-19, owner-approved). NOT applied to
--- production; that needs a separate approval.
+-- APPLIED TO DEVELOPMENT (2026-11-19) AND PRODUCTION (2026-11-20), each
+-- owner-approved.
 -- Migration 0010 (Phase 4, stage 9 follow-up):
 -- owner step-down, and one-at-a-time owner changes.
 -- The SQL to apply is drizzle/0010_owner_step_down.sql (this file explains it).

@@ -12,6 +12,7 @@ import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
 import { fieldErrors } from "@/lib/projects/schemas";
 import { createClient } from "@/lib/supabase/server";
+import { bulkInputSchema, bulkUpdateTasks, type BulkResult } from "@/lib/tasks/bulk";
 import {
   addComment,
   assignTask,
@@ -150,6 +151,48 @@ export async function deleteTaskAction(_prev: TaskActionState, fd: FormData): Pr
   }
   await sweepWorkspaceFiles(supabase, workspace.id).catch((e) => console.error("attachment sweep failed", e));
   redirect(`/projects/${projectId}`);
+}
+
+// ---------- Bulk edit (R3) ----------
+
+export type BulkActionResult = {
+  ok: boolean;
+  error?: string;
+  message?: string;
+  updated?: string[];
+  skipped?: { id: string; reason: string }[];
+};
+
+/**
+ * Change status, assignee, priority or due date of up to 100 tasks, or delete
+ * them (admins). Each task is checked like a single edit; refused ones are
+ * skipped and named in the result.
+ */
+export async function bulkUpdateTasksAction(input: unknown): Promise<BulkActionResult> {
+  const parsed = bulkInputSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Invalid request." };
+  const { ids, change } = parsed.data;
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  let result: BulkResult;
+  try {
+    result = await withRls(user, (tx) => bulkUpdateTasks(tx, actor, workspace.id, ids, change));
+  } catch (error) {
+    const f = failure(error);
+    return { ok: false, error: f?.error };
+  }
+  if (result.filePaths.length > 0) {
+    // As for a single delete: the tasks are gone, now their files; the sweep
+    // catches anything Storage misses.
+    const supabase = await createClient();
+    const { data, error } = await supabase.storage.from(BUCKET).remove(result.filePaths);
+    if (error || (data?.length ?? 0) < result.filePaths.length) console.error("removing deleted tasks' files was incomplete", error?.message);
+    await sweepWorkspaceFiles(supabase, workspace.id).catch((e) => console.error("attachment sweep failed", e));
+  }
+  if (result.updated.length > 0) refresh();
+  const n = result.updated.length;
+  const verb = change.field === "delete" ? "deleted" : "updated";
+  const message = `${n} ${n === 1 ? "task" : "tasks"} ${verb}${result.skipped.length ? `, ${result.skipped.length} skipped` : ""}.`;
+  return { ok: n > 0, message, updated: result.updated, skipped: result.skipped, error: n === 0 ? message : undefined };
 }
 
 // ---------- Comments ----------

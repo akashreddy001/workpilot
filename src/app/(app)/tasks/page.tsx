@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, CircleCheck, Download, KanbanSquare, List, SearchX } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, CircleCheck, Download, KanbanSquare, List, SearchX } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -7,17 +7,21 @@ import { ItemList, TaskRow } from "@/components/app/work-items";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canUpdateTask, isAdmin } from "@/lib/auth/permissions";
+import { canAssignTask, canDeleteTask, canUpdateTask, isAdmin, isManager } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { cn } from "@/lib/cn";
 import { todayIso } from "@/lib/dashboard/logic";
 import { BOARD_COLUMNS } from "@/lib/tasks/board";
+import { calendarWeek, monthGrid, parseMonth } from "@/lib/tasks/calendar";
 import { checklistSummaries } from "@/lib/checklists/data";
 import { labelsForTasks, listLabels } from "@/lib/labels/data";
-import { TASK_PAGE_SIZE, listBoardTasks, listTasks } from "@/lib/tasks/queries";
+import { listActiveMemberOptions } from "@/lib/projects/queries";
+import { TASK_PAGE_SIZE, listBoardTasks, listCalendarTasks, listTasks } from "@/lib/tasks/queries";
 import { taskListQuerySchema, type TaskListQuery } from "@/lib/tasks/schemas";
 
+import { BulkCheckbox, BulkEdit } from "./bulk-edit";
 import { TaskBoard, type BoardCardView } from "./task-board";
+import { TaskCalendar } from "./task-calendar";
 import { TaskFilters } from "./task-filters";
 
 export const metadata: Metadata = { title: "Tasks · WorkPilot" };
@@ -42,6 +46,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
   const flat = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as Record<string, string | undefined>;
   const query = taskListQuerySchema.parse(flat);
   const board = flat.layout === "board";
+  const calendar = flat.layout === "calendar";
   const { user, actor, workspace } = await requireActiveWorkspace();
   const today = todayIso();
   const view = VIEWS.find((v) => v.key === query.view)!;
@@ -58,19 +63,27 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
       {[
         { key: "list", label: "List", Icon: List },
         { key: "board", label: "Board", Icon: KanbanSquare },
+        { key: "calendar", label: "Calendar", Icon: CalendarDays },
       ].map(({ key, label, Icon }) => {
-        const active = (key === "board") === board;
+        const active = key === (board ? "board" : calendar ? "calendar" : "list");
         return (
           <Link
             key={key}
-            href={href(flat, { layout: key === "board" ? "board" : undefined, page: undefined, status: undefined })}
+            href={href(flat, {
+              layout: key === "list" ? undefined : key,
+              page: undefined,
+              // The board's columns are the status; the calendar keeps the list's status filter.
+              status: key === "board" ? undefined : flat.status,
+              cal: undefined, month: undefined, week: undefined,
+            })}
             aria-current={active ? "page" : undefined}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm font-medium",
               active ? "bg-surface text-fg shadow-sm ring-1 ring-line" : "text-muted hover:text-fg",
             )}
           >
-            <Icon className="size-4" aria-hidden /> {label}
+            {/* Phones: icons only (the label stays for screen readers). */}
+            <Icon className="size-4" aria-hidden /> <span className="sr-only sm:not-sr-only">{label}</span>
           </Link>
         );
       })}
@@ -83,7 +96,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
         return (
           <Link
             key={v.key}
-            href={href(board ? { layout: "board" } : {}, { view: v.key === "mine" ? undefined : v.key })}
+            href={href(board ? { layout: "board" } : calendar ? { layout: "calendar", cal: flat.cal, month: flat.month, week: flat.week, status: flat.status } : {}, { view: v.key === "mine" ? undefined : v.key })}
             aria-current={active ? "page" : undefined}
             className={cn(
               "-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
@@ -96,6 +109,46 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
       })}
     </nav>
   );
+
+  if (calendar) {
+    const mode = flat.cal === "week" ? "week" : "month";
+    const grid = mode === "month" ? monthGrid(parseMonth(flat.month, today)) : null;
+    const week = mode === "week" ? calendarWeek(flat.week, today) : null;
+    const range = grid ? { start: grid.start, end: grid.end } : { start: week!.start, end: week!.end };
+    const { rows, capped, allLabels } = await withRls(user, async (tx) => {
+      const [{ rows, capped }, allLabels] = await Promise.all([
+        listCalendarTasks(tx, workspace.id, user.id, query, range),
+        listLabels(tx, workspace.id),
+      ]);
+      return { rows, capped, allLabels };
+    });
+    const at = (changes: Record<string, string | undefined>) => href(flat, { page: undefined, ...changes });
+    const links = grid
+      ? {
+          prev: at({ cal: undefined, month: grid.prev, week: undefined }),
+          next: at({ cal: undefined, month: grid.next, week: undefined }),
+          today: at({ cal: undefined, month: undefined, week: undefined }),
+          month: at({ cal: undefined, week: undefined }),
+          week: at({ cal: "week", month: undefined, week: grid.month === today.slice(0, 7) ? undefined : `${grid.month}-01` }),
+          weekOf: (day: string) => at({ cal: "week", month: undefined, week: day }),
+        }
+      : {
+          prev: at({ cal: "week", week: week!.prev }),
+          next: at({ cal: "week", week: week!.next }),
+          today: at({ cal: "week", week: undefined }),
+          month: at({ cal: undefined, week: undefined, month: week!.start.slice(0, 7) === today.slice(0, 7) ? undefined : week!.start.slice(0, 7) }),
+          week: at({ cal: "week" }),
+          weekOf: (day: string) => at({ cal: "week", week: day }),
+        };
+    return (
+      <div className="space-y-6">
+        <PageHeader title="Tasks" description={`${rows.length} ${rows.length === 1 ? "task" : "tasks"} due this ${mode} · ${view.label.toLowerCase()}`} actions={exportButton} />
+        <div className="flex flex-wrap items-end gap-x-3 gap-y-2 border-b border-line">{viewTabs}<div className="order-first ml-auto pb-1.5 sm:order-none">{layoutToggle}</div></div>
+        <TaskFilters labels={allLabels} />
+        <TaskCalendar mode={mode} grid={grid} week={week} rows={rows} capped={capped} today={today} links={links} />
+      </div>
+    );
+  }
 
   if (board) {
     const { data, labelMap, checklists, allLabels } = await withRls(user, async (tx) => {
@@ -134,16 +187,21 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
     );
   }
 
-  const { rows, total, labelMap, checklists, allLabels } = await withRls(user, async (tx) => {
+  const { rows, total, labelMap, checklists, allLabels, members } = await withRls(user, async (tx) => {
     const { rows, total } = await listTasks(tx, workspace.id, user.id, query);
     const ids = rows.map((r) => r.id);
-    const [labelMap, checklists, allLabels] = await Promise.all([
+    const [labelMap, checklists, allLabels, members] = await Promise.all([
       labelsForTasks(tx, workspace.id, ids),
       checklistSummaries(tx, workspace.id, ids),
       listLabels(tx, workspace.id),
+      // Bulk edit's assignee choices: managers assign anyone active; employees only themselves.
+      isManager(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([{ userId: user.id, name: "Me" }]),
     ]);
-    return { rows, total, labelMap, checklists, allLabels };
+    return { rows, total, labelMap, checklists, allLabels, members };
   });
+  // A task can be selected for bulk edit if the person may change it (or, for
+  // employees, take it). The server checks every task again.
+  const selectable = (t: (typeof rows)[number]) => canUpdateTask(actor, t) || canAssignTask(actor, t, user.id);
   const pages = Math.max(1, Math.ceil(total / TASK_PAGE_SIZE));
   const filtered = Boolean(query.q || query.priority || query.label || query.status !== "open");
 
@@ -155,6 +213,12 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
 
       <TaskFilters labels={allLabels} />
 
+      <BulkEdit
+        items={rows.map((t) => ({ id: t.id, key: `${t.projectKey}-${t.number}`, selectable: selectable(t) }))}
+        members={members}
+        canAssignOthers={isManager(actor)}
+        canDelete={canDeleteTask(actor)}
+      >
       <Card className="overflow-hidden">
         {rows.length === 0 ? (
           filtered ? (
@@ -172,11 +236,13 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
                 showAssignee={query.view !== "mine"}
                 labels={labelMap.get(t.id)}
                 checklist={checklists.get(t.id)}
+                leading={<BulkCheckbox id={t.id} label={`${t.projectKey}-${t.number} ${t.title}`} selectable={selectable(t)} />}
               />
             ))}
           </ItemList>
         )}
       </Card>
+      </BulkEdit>
 
       {pages > 1 && (
         <nav aria-label="Pagination" className="flex items-center justify-between text-sm text-muted">

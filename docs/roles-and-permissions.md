@@ -36,6 +36,9 @@ stored as `member`.
 | Edit tasks | any | any | any | assigned to or reported by them |
 | Assign or reassign tasks | any | any | any | take an unassigned task for themselves |
 | Delete tasks | ✓ | ✓ | – | – |
+| Bulk edit tasks (status, assignee, priority, due date), up to 100 at once (R3) | any | any | any | same as editing one by one: their own tasks, and taking unassigned ones; others are skipped |
+| Bulk delete tasks (R3) | ✓ | ✓ | – | – |
+| Calendar of tasks by due date (R3) | ✓ | ✓ | ✓ | ✓ (the same tasks they see in the list) |
 | Comment / edit own comments | ✓ | ✓ | ✓ | ✓ |
 | Delete other people's comments | ✓ | ✓ | – | – |
 | Change a task's checklist (add, tick, rename, reorder, delete) (0011) | any | any | any | tasks assigned to or reported by them (not unassigned ones) |

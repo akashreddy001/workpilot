@@ -32,6 +32,7 @@ async function scan(page: Page, path: string): Promise<string[]> {
 const PUBLIC = ["/login", "/signup", "/forgot-password", "/resend-confirmation", "/auth/error?reason=expired", "/no-such-page", "/invite/not-a-real-token"];
 const APP = (fx: ReturnType<typeof f>) => [
   "/dashboard", "/my-week", "/tasks", "/tasks?view=all&layout=board", `/tasks/${fx.taskId}`,
+  "/tasks?view=all&layout=calendar", "/tasks?view=all&layout=calendar&cal=week",
   "/projects", `/projects/${fx.projectId}`, "/people", `/people/${fx.employee.id}`, "/people/departments",
   "/labels", "/notifications", "/account", "/reports", "/activity",
 ];

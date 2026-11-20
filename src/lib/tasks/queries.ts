@@ -8,6 +8,7 @@ import type { TaskPriority, TaskStatus } from "@/lib/dashboard/logic";
 import { escapeLike } from "@/lib/people/schemas";
 
 import { BOARD_COLUMNS, BOARD_COLUMN_LIMIT, type BoardStatus } from "./board";
+import { CALENDAR_TASK_LIMIT } from "./calendar";
 import type { TaskListQuery } from "./schemas";
 
 export const TASK_PAGE_SIZE = 25;
@@ -109,13 +110,16 @@ export type TaskListRow = {
 const OPEN = ["todo", "in_progress", "in_review"] as const;
 const PRIORITY_ORDER = sql`case ${tasks.priority} when 'urgent' then 0 when 'high' then 1 when 'medium' then 2 else 3 end`;
 
+/** A list row plus who it's assigned to and reported by (for the edit rules, e.g. bulk edit). */
+export type TaskListItem = TaskListRow & { assigneeId: string | null; reporterId: string | null };
+
 /** The /tasks list: mine, reported by me, unassigned, or all; with filters and paging. */
 export async function listTasks(
   tx: RlsTx,
   workspaceId: string,
   userId: string,
   query: TaskListQuery,
-): Promise<{ rows: TaskListRow[]; total: number }> {
+): Promise<{ rows: TaskListItem[]; total: number }> {
   const term = query.q ? `%${escapeLike(query.q)}%` : null;
   const where = and(
     eq(projects.workspaceId, workspaceId),
@@ -155,6 +159,8 @@ export async function listTasks(
         projectKey: projects.key,
         projectName: projects.name,
         assigneeName: displayName(assignee),
+        assigneeId: tasks.assigneeId,
+        reporterId: tasks.reporterId,
       })
       .from(tasks)
       .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -248,6 +254,65 @@ export async function listBoardTasks(
     counts[s] = Number(r.total);
   }
   return { columns, counts };
+}
+
+/**
+ * Tasks due between `start` and `end` (inclusive) for the calendar, with the
+ * list's view, status, priority, label and search filters. Earliest first,
+ * then priority. Runs under RLS, so it holds exactly the tasks the person can
+ * see. Capped at CALENDAR_TASK_LIMIT; `capped` says whether more exist.
+ */
+export async function listCalendarTasks(
+  tx: RlsTx,
+  workspaceId: string,
+  userId: string,
+  query: Pick<TaskListQuery, "view" | "status" | "priority" | "q" | "label">,
+  range: { start: string; end: string },
+): Promise<{ rows: TaskListItem[]; capped: boolean }> {
+  const term = query.q ? `%${escapeLike(query.q)}%` : null;
+  const rows = await tx
+    .select({
+      id: tasks.id,
+      number: tasks.number,
+      title: tasks.title,
+      status: tasks.status,
+      priority: tasks.priority,
+      dueDate: tasks.dueDate,
+      projectKey: projects.key,
+      projectName: projects.name,
+      assigneeName: displayName(assignee),
+      assigneeId: tasks.assigneeId,
+      reporterId: tasks.reporterId,
+    })
+    .from(tasks)
+    .innerJoin(projects, eq(projects.id, tasks.projectId))
+    .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
+    .where(
+      and(
+        eq(projects.workspaceId, workspaceId),
+        sql`${tasks.dueDate} between ${range.start}::date and ${range.end}::date`,
+        query.view === "mine"
+          ? eq(tasks.assigneeId, userId)
+          : query.view === "reported"
+            ? eq(tasks.reporterId, userId)
+            : query.view === "unassigned"
+              ? isNull(tasks.assigneeId)
+              : undefined,
+        query.status === "open"
+          ? inArray(tasks.status, [...OPEN])
+          : query.status === "done"
+            ? eq(tasks.status, "done")
+            : undefined,
+        query.priority ? eq(tasks.priority, query.priority) : undefined,
+        query.label
+          ? sql`exists (select 1 from public.task_labels tl where tl.task_id = ${tasks.id} and tl.label_id = ${query.label}::uuid)`
+          : undefined,
+        term ? or(ilike(tasks.title, term), ilike(sql`${projects.key} || '-' || ${tasks.number}`, term)) : undefined,
+      ),
+    )
+    .orderBy(asc(tasks.dueDate), PRIORITY_ORDER, asc(projects.key), asc(tasks.number))
+    .limit(CALENDAR_TASK_LIMIT + 1);
+  return { rows: rows.slice(0, CALENDAR_TASK_LIMIT), capped: rows.length > CALENDAR_TASK_LIMIT };
 }
 
 export type WeekData = { overdue: TaskListRow[]; byDay: Record<string, TaskListRow[]>; doneThisWeek: number };

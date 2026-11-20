@@ -143,6 +143,23 @@ export async function setTaskStatus(
   }
 }
 
+/** Change only the priority and/or due date (bulk edit). Same rule as editing the details. */
+export async function setTaskFields(
+  tx: RlsTx,
+  actor: Actor,
+  workspaceId: string,
+  taskId: string,
+  fields: { priority?: TaskDetailsInput["priority"]; dueDate?: string | null },
+) {
+  const task = await loadTask(tx, workspaceId, taskId);
+  assertAllowed(canUpdateTask(actor, task), "You can only edit tasks assigned to you or that you created.");
+  try {
+    expectOne(await tx.update(tasks).set(fields).where(eq(tasks.id, taskId)).returning({ id: tasks.id }));
+  } catch (e) {
+    translate(e);
+  }
+}
+
 /** Assign, reassign or unassign. Employees may only take an unassigned task for themselves. */
 export async function assignTask(
   tx: RlsTx,

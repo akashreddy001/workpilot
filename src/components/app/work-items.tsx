@@ -159,6 +159,7 @@ export function TaskRow({
   showAssignee = true,
   labels,
   checklist,
+  leading,
 }: {
   task: TaskSummary;
   today: string;
@@ -166,9 +167,12 @@ export function TaskRow({
   /** Optional (task list): the task's labels and checklist progress. */
   labels?: Label[];
   checklist?: { done: number; total: number };
+  /** Optional control before the row (bulk edit's checkbox); sits above the row link. */
+  leading?: ReactNode;
 }) {
   return (
     <li className="relative flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover/60">
+      {leading}
       <PriorityIcon priority={task.priority} />
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-fg">

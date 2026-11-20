@@ -413,6 +413,59 @@ test.describe("regression (Stage 12)", () => {
   });
 });
 
+test.describe("calendar and bulk edit (R3)", () => {
+  test("the calendar shows a task on its due date and opens it", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto("/tasks");
+    await page.getByRole("link", { name: "Calendar" }).click();
+    await expect(page).toHaveURL(/layout=calendar/);
+    await page.getByRole("link", { name: "Week", exact: true }).click();
+    await expect(page).toHaveURL(/cal=week/);
+    // The task is due tomorrow, which may be next week (on Sundays).
+    const chip = page.getByRole("link", { name: new RegExp(`^${f().taskKey} Prepare launch notes`) }).first();
+    if (!(await chip.count())) await page.getByRole("link", { name: "Next week" }).click();
+    await expect(chip).toBeVisible();
+    await chip.click();
+    await expect(page).toHaveURL(new RegExp(`/tasks/${f().taskId}$`));
+  });
+
+  test("on a phone the calendar is an agenda, with no sideways scrolling", async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await signIn(page, f().employee.email);
+    await page.goto("/tasks?layout=calendar&cal=week");
+    const agenda = page.locator("main").getByText("Prepare launch notes");
+    if (!(await agenda.count())) await page.getByRole("link", { name: "Next week" }).click();
+    await expect(page.locator("main").getByText("Prepare launch notes").last()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  });
+
+  test("a manager bulk-edits the priority of a selected task", async ({ page }) => {
+    await signIn(page, f().manager.email);
+    await page.goto("/tasks?view=all");
+    await page.getByRole("button", { name: "Select" }).click();
+    await page.getByRole("checkbox", { name: new RegExp(`^Select ${f().taskKey} `) }).check();
+    await expect(page.getByText("1 task selected")).toBeVisible();
+    await page.getByLabel("Change").selectOption("priority");
+    await page.getByLabel("New priority").selectOption("high");
+    await page.getByRole("button", { name: "Apply to 1" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "1 task updated." })).toBeVisible();
+    // No delete for managers (admins and owners only).
+    await expect(page.getByRole("button", { name: /Delete \d+ selected/ })).toHaveCount(0);
+    await page.goto(`/tasks/${f().taskId}`);
+    await expect(page.getByRole("main")).toContainText("High");
+  });
+
+  test("an employee can select their own tasks but gets no delete", async ({ page }) => {
+    await signIn(page, f().employee.email);
+    await page.goto("/tasks");
+    await page.getByRole("button", { name: "Select" }).click();
+    await expect(page.getByRole("checkbox", { name: new RegExp(`^Select ${f().taskKey} `) })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Delete \d+ selected/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByRole("checkbox")).toHaveCount(0);
+  });
+});
+
 test.describe("role workflows (Stage 12)", () => {
   const nav = (page: Page) => page.getByRole("navigation").first();
 

@@ -1,0 +1,188 @@
+import { randomUUID } from "node:crypto";
+
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { db } from "@/db";
+import { withRls } from "@/db/rls";
+import { activityLog, notifications, projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
+import type { SessionUser } from "@/lib/auth/dal";
+import { PermissionError, type Actor, type Role } from "@/lib/auth/permissions";
+import { UserFacingError } from "@/lib/people/mutations";
+
+import { BULK_LIMIT, bulkInputSchema, bulkUpdateTasks } from "./bulk";
+import { listCalendarTasks } from "./queries";
+
+// Bulk edit (R3) and the calendar query against the real database, as each
+// role under RLS. Fixtures are marked with a random tag and removed afterwards.
+
+const tag = randomUUID().slice(0, 8);
+const U = { owner: randomUUID(), manager: randomUUID(), emp: randomUUID(), emp2: randomUUID(), outsider: randomUUID() };
+const ROLE: Record<keyof typeof U, Role> = { owner: "owner", manager: "manager", emp: "member", emp2: "member", outsider: "owner" };
+let wsA = "";
+let wsB = "";
+const T: Record<string, string> = {};
+
+const asUser = (id: string): SessionUser => ({ id, email: `${id}@itest.workpilot.test`, claims: { sub: id, role: "authenticated", aud: "authenticated" } });
+const actor = (k: keyof typeof U): Actor => ({ userId: U[k], role: ROLE[k] });
+const as = <R>(k: keyof typeof U, fn: Parameters<typeof withRls<R>>[1]) => withRls(asUser(U[k]), fn);
+const task = (id: string) => db.select().from(tasks).where(eq(tasks.id, id)).then((r) => r[0]);
+
+beforeAll(async () => {
+  for (const [name, id] of Object.entries(U)) {
+    await db.execute(sql`
+      insert into auth.users (instance_id, id, aud, role, email, raw_user_meta_data, created_at, updated_at)
+      values ('00000000-0000-0000-0000-000000000000', ${id}, 'authenticated', 'authenticated',
+              ${`${id}@itest.workpilot.test`}, ${JSON.stringify({ name: `Itest ${name}` })}::jsonb, now(), now())`);
+  }
+  const [a] = await db.insert(workspaces).values({ name: "Bulk A", slug: `bulk-a-${tag}` }).returning();
+  const [b] = await db.insert(workspaces).values({ name: "Bulk B", slug: `bulk-b-${tag}` }).returning();
+  wsA = a.id;
+  wsB = b.id;
+  await db.insert(workspaceMembers).values([
+    { workspaceId: wsA, userId: U.owner, role: "owner" },
+    { workspaceId: wsA, userId: U.manager, role: "manager" },
+    { workspaceId: wsA, userId: U.emp, role: "member" },
+    { workspaceId: wsA, userId: U.emp2, role: "member" },
+    { workspaceId: wsB, userId: U.outsider, role: "owner" },
+  ]);
+  const [web] = await db.insert(projects).values({ workspaceId: wsA, key: "WEB", name: "Website" }).returning();
+  const [ops] = await db.insert(projects).values({ workspaceId: wsA, key: "OPS", name: "Ops" }).returning();
+  const [sec] = await db.insert(projects).values({ workspaceId: wsB, key: "SEC", name: "Secret B" }).returning();
+  const rows = await db
+    .insert(tasks)
+    .values([
+      { projectId: web.id, title: "Emp's", assigneeId: U.emp, reporterId: U.manager, dueDate: "2026-11-20" },
+      { projectId: web.id, title: "Emp2's", assigneeId: U.emp2, reporterId: U.manager, dueDate: "2026-11-21" },
+      { projectId: ops.id, title: "Unassigned", reporterId: U.manager, dueDate: "2026-11-25" },
+      { projectId: ops.id, title: "Manager's", assigneeId: U.manager, reporterId: U.manager, dueDate: "2026-12-02" },
+      { projectId: web.id, title: "No date", assigneeId: U.emp, reporterId: U.emp },
+      { projectId: sec.id, title: "B's", assigneeId: U.outsider, reporterId: U.outsider, dueDate: "2026-11-20" },
+    ])
+    .returning({ id: tasks.id, title: tasks.title });
+  for (const r of rows) T[r.title] = r.id;
+});
+
+afterAll(async () => {
+  await db.delete(workspaces).where(inArray(workspaces.id, [wsA, wsB].filter(Boolean)));
+  await db.execute(sql`delete from auth.users where id in ${sql.raw(`('${Object.values(U).join("','")}')`)}`);
+});
+
+describe("bulk edit (as each role, under RLS)", () => {
+  it("a manager changes the status of tasks across projects; each change is in the history under their name", async () => {
+    const ids = [T["Emp's"], T["Emp2's"], T["Manager's"]];
+    const r = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, ids, { field: "status", value: "in_progress" }));
+    expect(r.updated.sort()).toEqual([...ids].sort());
+    expect(r.skipped).toEqual([]);
+    for (const id of ids) expect((await task(id)).status).toBe("in_progress");
+    const logged = await db
+      .select()
+      .from(activityLog)
+      .where(and(inArray(activityLog.taskId, ids), eq(activityLog.action, "task_status_changed")));
+    expect(logged).toHaveLength(3);
+    expect(logged.every((l) => l.actorId === U.manager)).toBe(true);
+  });
+
+  it("done sets the completion time and reopening clears it, as for a single edit", async () => {
+    const id = T["Manager's"];
+    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [id], { field: "status", value: "done" }));
+    expect((await task(id)).completedAt).not.toBeNull();
+    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [id], { field: "status", value: "todo" }));
+    expect((await task(id)).completedAt).toBeNull();
+  });
+
+  it("an employee's selection is partly refused: their own task changes, a colleague's is skipped with the reason", async () => {
+    const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Emp's"], T["Emp2's"]], { field: "priority", value: "urgent" }));
+    expect(r.updated).toEqual([T["Emp's"]]);
+    expect(r.skipped).toEqual([{ id: T["Emp2's"], reason: expect.stringMatching(/only edit tasks assigned to you/) }]);
+    expect((await task(T["Emp's"])).priority).toBe("urgent");
+    expect((await task(T["Emp2's"])).priority).toBe("medium");
+  });
+
+  it("an employee can take unassigned tasks for themselves, but not reassign a colleague's", async () => {
+    const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Unassigned"], T["Emp2's"]], { field: "assignee", value: U.emp }));
+    expect(r.updated).toEqual([T["Unassigned"]]);
+    expect(r.skipped.map((s) => s.id)).toEqual([T["Emp2's"]]);
+    expect((await task(T["Unassigned"])).assigneeId).toBe(U.emp);
+    expect((await task(T["Emp2's"])).assigneeId).toBe(U.emp2);
+  });
+
+  it("reassigning notifies the new assignee, as a single edit does", async () => {
+    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp2's"]], { field: "assignee", value: U.emp }));
+    const n = await db
+      .select()
+      .from(notifications)
+      .where(and(eq(notifications.recipientId, U.emp), eq(notifications.taskId, T["Emp2's"]), eq(notifications.type, "task_assigned")));
+    expect(n).toHaveLength(1);
+  });
+
+  it("another workspace's task is skipped and stays unchanged", async () => {
+    const r = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp's"], T["B's"]], { field: "dueDate", value: "2026-12-24" }));
+    expect(r.updated).toEqual([T["Emp's"]]);
+    expect(r.skipped).toEqual([{ id: T["B's"], reason: "That task doesn't exist or you can't see it." }]);
+    expect((await task(T["Emp's"])).dueDate).toBe("2026-12-24");
+    expect((await task(T["B's"])).dueDate).toBe("2026-11-20");
+  });
+
+  it("a database refusal skips only that task (assignee outside the workspace)", async () => {
+    const r = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Manager's"]], { field: "assignee", value: U.outsider }));
+    expect(r.updated).toEqual([]);
+    expect(r.skipped[0].reason).toMatch(/active member of this workspace/);
+    expect((await task(T["Manager's"])).assigneeId).toBe(U.manager);
+  });
+
+  it("due dates can be removed", async () => {
+    await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp's"]], { field: "dueDate", value: null }));
+    expect((await task(T["Emp's"])).dueDate).toBeNull();
+  });
+
+  it("only admins and owners can bulk-delete; nothing is touched when a manager tries", async () => {
+    await expect(
+      as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Manager's"]], { field: "delete" })),
+    ).rejects.toBeInstanceOf(PermissionError);
+    expect(await task(T["Manager's"])).toBeDefined();
+    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Manager's"]], { field: "delete" }));
+    expect(r.updated).toEqual([T["Manager's"]]);
+    expect(await task(T["Manager's"])).toBeUndefined();
+  });
+
+  it("refuses more than the limit", async () => {
+    const ids = Array.from({ length: BULK_LIMIT + 1 }, () => randomUUID());
+    await expect(as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, ids, { field: "priority", value: "low" }))).rejects.toBeInstanceOf(UserFacingError);
+  });
+
+  it("input validation: limit, duplicates, bad dates and unknown fields are refused", () => {
+    const id = randomUUID();
+    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "status", value: "done" } }).success).toBe(true);
+    expect(bulkInputSchema.safeParse({ ids: [], change: { field: "status", value: "done" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: [id, id], change: { field: "status", value: "done" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: Array.from({ length: BULK_LIMIT + 1 }, () => randomUUID()), change: { field: "delete" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "dueDate", value: "2026-02-30" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "dueDate", value: null } }).success).toBe(true);
+    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "title", value: "x" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: ["not-a-uuid"], change: { field: "delete" } }).success).toBe(false);
+  });
+});
+
+describe("calendar query (under RLS)", () => {
+  const all = { view: "all", status: "all", priority: undefined, q: "", label: undefined } as const;
+
+  it("holds only the person's workspace's tasks in the range, earliest first", async () => {
+    const { rows, capped } = await as("manager", (tx) => listCalendarTasks(tx, wsA, U.manager, all, { start: "2026-11-16", end: "2026-11-30" }));
+    expect(capped).toBe(false);
+    expect(rows.map((r) => r.title)).toEqual(["Emp2's", "Unassigned"]);
+    expect(rows.some((r) => r.title === "B's")).toBe(false);
+  });
+
+  it("another workspace's member sees nothing of workspace A", async () => {
+    const { rows } = await as("outsider", (tx) => listCalendarTasks(tx, wsA, U.outsider, all, { start: "2026-01-01", end: "2027-12-31" }));
+    expect(rows).toEqual([]);
+  });
+
+  it("applies the view filter", async () => {
+    const { rows } = await as("emp", (tx) =>
+      listCalendarTasks(tx, wsA, U.emp, { ...all, view: "mine" }, { start: "2026-11-01", end: "2026-12-31" }));
+    expect(rows.every((r) => r.assigneeId === U.emp)).toBe(true);
+    expect(rows.map((r) => r.title).sort()).toEqual(["Emp2's", "Unassigned"]);
+  });
+});

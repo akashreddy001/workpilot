@@ -41,9 +41,13 @@ assigned to them. Who can *see* what is unchanged until phase 3. Plan:
 | Edit a task's definition (title, description, priority, due date) | ✓ | ✓ | – | – |
 | Assign or reassign tasks (no "take it yourself") | ✓ | ✓ | – | – |
 | Delete tasks | ✓ | ✓ | – | – |
-| Move a task along the work steps (To do → In progress → In review, and back one step) | any | any | tasks assigned to them | tasks assigned to them |
-| Complete a task (→ Done), cancel or reopen | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | – | – |
-| Bulk edit tasks (status, assignee, priority, due date), up to 100 at once | ✓ | ✓ | – | – |
+| Move a task along the work steps (To do → In progress → submit for review, and back one step) | any | any | tasks assigned to them | tasks assigned to them |
+| **Approve** submitted work (In review → Done), with an optional note | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | – | – |
+| **Request changes** (In review → In progress), feedback required | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | – | – |
+| **Reopen** a completed task (Done → In progress), with an optional reason | ✓ | ✓ | – | – |
+| Cancel a task, or restore a cancelled one | ✓ | ✓ | – | – |
+| See a task's review history and feedback | ✓ | ✓ | ✓ | ✓ |
+| Bulk edit tasks (status except Done, assignee, priority, due date), up to 100 at once. **No bulk approval** | ✓ | ✓ | – | – |
 | Bulk delete tasks | ✓ | ✓ | – | – |
 | Calendar of tasks by due date | ✓ | ✓ | ✓ | ✓ (the same tasks they see in the list) |
 | Comment / edit own comments | ✓ | ✓ | ✓ | ✓ |
@@ -59,9 +63,17 @@ assigned to them. Who can *see* what is unchanged until phase 3. Plan:
 | Reports (`/reports`) | ✓ | ✓ | ✓ | – |
 | CSV downloads (tasks, people, workload report) | ✓ | ✓ | – | – |
 
-**Nobody approves their own work:** a task assigned to an owner or admin is
-completed by another owner or admin (database trigger
-`private.enforce_task_work_rules`).
+**Review workflow (migrations 0015, 0016):** a task is completed only by an
+approval, one task at a time. Setting Done directly, leaving Done directly and
+sending submitted work back without feedback are refused everywhere: the task
+page, the board, bulk edit and the database (`private.enforce_task_work_rules`,
+`public.task_reviews` and its triggers). **Nobody approves their own work:** a
+task assigned to an owner or admin is reviewed by another owner or admin.
+Every submission, approval, request for changes and reopening is in the task's
+history and notifies the people concerned (submissions: the task's reporter if
+they're an owner or admin, otherwise every owner and admin; decisions: the
+assignee). Reviews can't be edited or deleted; they're removed only with their
+task or workspace.
 
 Always true:
 

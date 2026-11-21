@@ -1,9 +1,9 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { projects, taskComments, tasks } from "@/db/schema";
+import { projects, taskComments, tasks, type TaskReviewDecision } from "@/db/schema";
 import {
   PermissionError,
   assertAllowed,
@@ -13,7 +13,11 @@ import {
   canCreateTask,
   canDeleteComment,
   canDeleteTask,
+  canReopenTask,
+  canReviewTask,
   canUpdateComment,
+  REVIEW_FEEDBACK_MIN,
+  REVIEW_NOTE_MAX,
   canUpdateTask,
   type Actor,
 } from "@/lib/auth/permissions";
@@ -67,12 +71,21 @@ function expectOne(rows: unknown[]) {
 const DEFINITION_MESSAGE = "Only owners and admins can change a task's details. You can update its progress.";
 
 /** Why a status change was refused, in the person's terms. */
-function statusMessage(actor: Actor, task: { assigneeId: string | null }, to: Status): string {
+function statusMessage(actor: Actor, task: { assigneeId: string | null; status: Status }, to: Status): string {
+  const admin = actor.role === "owner" || actor.role === "admin";
   if (to === "done" && task.assigneeId === actor.userId) {
     return "You can't approve your own task. Submit it for review; another owner or admin completes it.";
   }
+  if (to === "done") {
+    return admin
+      ? "Tasks are completed by approving them. Open the task and use Approve while it's In review."
+      : "Submit the task for review; an owner or admin approves it.";
+  }
+  if (task.status === "done") {
+    return admin ? "Use Reopen on the task to reopen a completed task." : "Only owners and admins can reopen a completed task.";
+  }
+  if (admin && task.status === "in_review") return "To send submitted work back, use Request changes on the task and add feedback.";
   if (task.assigneeId !== actor.userId) return "Only the person assigned to this task, or an owner or admin, can change its status.";
-  if (to === "done") return "Submit the task for review; an owner or admin marks it done.";
   return "Only owners and admins can make that status change.";
 }
 
@@ -146,6 +159,73 @@ export async function setTaskStatus(
     );
   } catch (e) {
     translate(e);
+  }
+}
+
+/** Review database errors (0015's prepare_task_review) -> messages. */
+function translateReview(error: unknown): never {
+  if (error instanceof PermissionError || error instanceof UserFacingError) throw error;
+  const e = error as { code?: string; message?: string; cause?: { code?: string; message?: string } };
+  const code = e?.code ?? e?.cause?.code;
+  const message = e?.cause?.message ?? e?.message ?? "";
+  if (code === "23514") {
+    if (/feedback/i.test(message)) throw new FieldError("note", "Add feedback explaining what needs to change.");
+    if (/Assign the task/.test(message)) throw new UserFacingError("Assign the task before reviewing it.");
+    if (/completed task/.test(message)) throw new UserFacingError("Only a completed task can be reopened.");
+    if (/in review/.test(message)) throw new UserFacingError("This task is no longer waiting for review. Refresh to see its current status.");
+    throw new FieldError("note", "Feedback must be 2,000 characters or fewer.");
+  }
+  if (code === "42501") {
+    if (/assigned to you/.test(message)) throw new PermissionError("You can't review a task assigned to you. Another owner or admin must review it.");
+    throw new PermissionError("Only owners and admins can review tasks.");
+  }
+  throw error;
+}
+
+/**
+ * Record a review decision. Approve (In review -> Done), request changes
+ * (In review -> In progress, feedback required) or reopen (Done -> In
+ * progress). The database checks the same rules again, locks the task,
+ * records who and when, moves the task, writes history and notifies the
+ * assignee. One task at a time: there is no bulk approval.
+ */
+export async function reviewTask(
+  tx: RlsTx,
+  actor: Actor,
+  workspaceId: string,
+  taskId: string,
+  decision: TaskReviewDecision,
+  note: string | null,
+): Promise<{ id: string }> {
+  const task = await loadTask(tx, workspaceId, taskId);
+  const text = note?.trim() ? note.trim() : null;
+  if (decision === "reopened") {
+    assertAllowed(
+      canReopenTask(actor, task),
+      actor.role === "owner" || actor.role === "admin" ? "Only a completed task can be reopened." : "Only owners and admins can reopen a completed task.",
+    );
+  } else {
+    if (task.assigneeId !== null && task.assigneeId === actor.userId && (actor.role === "owner" || actor.role === "admin")) {
+      throw new PermissionError("You can't review a task assigned to you. Another owner or admin must review it.");
+    }
+    if (actor.role !== "owner" && actor.role !== "admin") throw new PermissionError("Only owners and admins can approve or send back tasks.");
+    if (task.status !== "in_review") throw new UserFacingError("This task is no longer waiting for review. Refresh to see its current status.");
+    if (!task.assigneeId) throw new UserFacingError("Assign the task before reviewing it.");
+    assertAllowed(canReviewTask(actor, task), "Only owners and admins can approve or send back tasks.");
+  }
+  if (decision === "rejected" && (!text || text.length < REVIEW_FEEDBACK_MIN)) {
+    throw new FieldError("note", "Add feedback explaining what needs to change.");
+  }
+  if (text && text.length > REVIEW_NOTE_MAX) throw new FieldError("note", "Feedback must be 2,000 characters or fewer.");
+  try {
+    // Only task, decision and note are granted (the database fills in the rest),
+    // so list exactly those columns rather than letting the ORM send defaults.
+    const rows = await tx.execute<{ id: string }>(
+      sql`insert into public.task_reviews (task_id, decision, note) values (${taskId}, ${decision}, ${text}) returning id`,
+    );
+    return { id: rows[0].id };
+  } catch (e) {
+    translateReview(e);
   }
 }
 

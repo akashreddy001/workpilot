@@ -1,0 +1,36 @@
+-- =============================================================================
+-- APPLIED TO DEVELOPMENT (2026-11-21, owner-approved). NOT applied to
+-- production (separate approval). Migration 0016 (permission model v2, phase 2 fix):
+-- review records no longer block legitimate cascades.
+-- SQL: drizzle/0016_review_cascades.sql. Rollback:
+-- docs/proposals/0016-review-cascades-rollback.sql.
+--
+-- PROBLEM (found by the integration tests' cleanup): 0015's append-only rule
+-- on task_reviews allowed a delete only once the review's task was gone, so
+--   - an owner deleting a workspace that had reviewed tasks was refused
+--     (reviews are deleted through workspace_id while the tasks still exist);
+--   - deleting a person who reviewed or was reviewed was refused
+--     (reviewer_id/assignee_id are ON DELETE SET NULL, i.e. an update).
+--
+-- CHANGE: replaces one function, private.task_reviews_are_append_only():
+--   delete allowed only when the task OR the workspace is already gone;
+--   update allowed only when it changes nothing except clearing reviewer_id/
+--   assignee_id of a person who no longer exists. Everything else refused
+--   for every caller, the server included. Authenticated users still have no
+--   UPDATE or DELETE grant on task_reviews at all.
+-- No table, column, policy, grant, index or data changes.
+--
+-- RISKS: low. The new allowances depend on the parent row already being
+--   deleted, which only an authorised delete (or a cascade) can do. Feedback,
+--   decisions and times can't be edited; an existing reviewer can't be
+--   removed.
+--
+-- TESTS (development, rolled back; nothing applied)
+--   test-rls --dry-run 0016  -> 344/344 (5 new 0016 cases)
+--   test-rls on dev today    -> 344/344 (the 0016 cases confirm the refusals)
+--   catalog comparison       -> 0016 changes only
+--                               private.task_reviews_are_append_only();
+--                               after the rollback, identical (functions,
+--                               triggers, policies, grants, columns,
+--                               constraints, indexes, RLS flags).
+-- =============================================================================

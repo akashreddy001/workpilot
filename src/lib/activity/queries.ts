@@ -3,7 +3,7 @@ import "server-only";
 import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { activityLog } from "@/db/schema";
+import { activityLog, taskReviews } from "@/db/schema";
 import { namesFor } from "@/lib/notifications/queries";
 
 import { decodeCursor, describeActivity, encodeCursor, referencedUserIds, type ActivityAction, type ActivityContext } from "./format";
@@ -47,6 +47,13 @@ export async function listActivity(
   const filters: (SQL | undefined)[] = [eq(activityLog.workspaceId, workspaceId)];
   if (scope.kind === "task") filters.push(eq(activityLog.taskId, scope.taskId));
   if (scope.kind === "project") filters.push(eq(activityLog.projectId, scope.projectId));
+  // A review moves the task itself, which also logs a status change in the same
+  // transaction; the review entry already says it, so hide that duplicate.
+  filters.push(sql`not (${activityLog.action} = 'task_status_changed' and exists (
+    select 1 from public.activity_log r
+    where r.task_id = ${activityLog.taskId} and r.created_at = ${activityLog.createdAt}
+      and r.actor_id is not distinct from ${activityLog.actorId}
+      and r.action::text in ('task_approved', 'task_rejected', 'task_reopened')))`);
   if (cursor) filters.push(sql`(${activityLog.createdAt}, ${activityLog.id}) < (${cursor.at}::timestamptz, ${cursor.id})`);
 
   const rows = await tx
@@ -60,8 +67,10 @@ export async function listActivity(
       projectId: activityLog.projectId,
       createdAt: activityLog.createdAt,
       createdAtText: sql<string>`${activityLog.createdAt}::text`,
+      reviewNote: taskReviews.note,
     })
     .from(activityLog)
+    .leftJoin(taskReviews, sql`${taskReviews.id} = case when jsonb_typeof(${activityLog.details} -> 'review') = 'string' and (${activityLog.details} ->> 'review') ~ '^[0-9a-f-]{36}$' then (${activityLog.details} ->> 'review')::uuid end`)
     .where(and(...filters))
     .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(limit + 1);
@@ -74,7 +83,7 @@ export async function listActivity(
   }
   const names = await namesFor(tx, [...ids]);
   const context: ActivityContext = scope.kind;
-  const items = page.map((r) => ({
+  const items = page.map((r) => (r.reviewNote ? { ...r, details: { ...(r.details as Record<string, unknown>), note: r.reviewNote } } : r)).map((r) => ({
     id: r.id,
     action: r.action,
     actorId: r.actorId,

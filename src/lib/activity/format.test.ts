@@ -9,10 +9,23 @@ const e = (action: ActivityInput["action"], details: Record<string, unknown> = {
 
 describe("describeActivity", () => {
   it("omits the task name on its own timeline, names it elsewhere", () => {
-    const s = e("task_status_changed", { from: "todo", to: "in_review" });
-    expect(describeActivity(s, names, "task")).toBe("changed the status from To do to In review");
-    expect(describeActivity(s, names, "project")).toBe("changed the status of WEB-3 Homepage from To do to In review");
+    const s = e("task_status_changed", { from: "todo", to: "in_progress" });
+    expect(describeActivity(s, names, "task")).toBe("changed the status from To do to In progress");
+    expect(describeActivity(s, names, "project")).toBe("changed the status of WEB-3 Homepage from To do to In progress");
     expect(describeActivity(e("comment_added"), names, "workspace")).toBe("commented on WEB-3 Homepage");
+  });
+
+  it("describes submissions and review decisions, with the feedback (0015)", () => {
+    expect(describeActivity(e("task_status_changed", { from: "in_progress", to: "in_review" }), names, "task")).toBe("submitted this task for review");
+    expect(describeActivity(e("task_status_changed", { from: "in_progress", to: "in_review" }), names, "workspace")).toBe(
+      "submitted WEB-3 Homepage for review",
+    );
+    expect(describeActivity(e("task_approved", { review: "r1" }), names, "task")).toBe("approved this task");
+    expect(describeActivity(e("task_approved", { review: "r1", note: "Nice" }), names, "project")).toBe("approved WEB-3 Homepage: “Nice”");
+    expect(describeActivity(e("task_rejected", { review: "r1", note: "Add  the\nlogo" }), names, "task")).toBe("requested changes: “Add the logo”");
+    expect(describeActivity(e("task_rejected", { review: "r1", note: "Fix it" }), names, "workspace")).toBe("requested changes on WEB-3 Homepage: “Fix it”");
+    expect(describeActivity(e("task_reopened", { review: "r1" }), names, "task")).toBe("reopened this task");
+    expect(describeActivity(e("task_rejected", { note: "x".repeat(200) }), names, "task")).toHaveLength("requested changes: “”".length + 140);
   });
 
   it("names people, and handles former members and unassigning", () => {

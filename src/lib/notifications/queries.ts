@@ -4,7 +4,7 @@ import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import type { RlsTx } from "@/db/rls";
-import { notifications, projects, taskComments, tasks, users } from "@/db/schema";
+import { notifications, projects, taskComments, taskReviews, tasks, users } from "@/db/schema";
 
 import { extractMentionIds, previewText } from "./mentions";
 
@@ -21,11 +21,17 @@ export type NotificationItem = {
   taskKey: string;
   taskTitle: string;
   dueDate: string | null;
-  /** Comment preview with mentions as "@Name" (comment and mention types). */
+  /** Comment preview with mentions as "@Name" (comment and mention types), or the review note (review types). */
   preview: string | null;
 };
 
 export const PAGE_SIZE = 30;
+
+function reviewPreview(note: string | null): string | null {
+  const s = note?.replace(/\s+/g, " ").trim();
+  if (!s) return null;
+  return s.length > 160 ? `${s.slice(0, 159)}…` : s;
+}
 
 /** Names for user ids the caller can see (users_select RLS), for rendering mentions. */
 export async function namesFor(tx: RlsTx, ids: string[]): Promise<Map<string, string>> {
@@ -62,12 +68,14 @@ export async function listNotifications(
       projectKey: projects.key,
       dueDate: notifications.dueDate,
       commentBody: taskComments.body,
+      reviewNote: taskReviews.note,
     })
     .from(notifications)
     .innerJoin(tasks, eq(tasks.id, notifications.taskId))
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .leftJoin(users, eq(users.id, notifications.actorId))
     .leftJoin(taskComments, eq(taskComments.id, notifications.commentId))
+    .leftJoin(taskReviews, eq(taskReviews.id, notifications.reviewId))
     .where(
       and(
         eq(notifications.recipientId, userId),
@@ -91,7 +99,7 @@ export async function listNotifications(
     taskKey: `${r.projectKey}-${r.taskNumber}`,
     taskTitle: r.taskTitle,
     dueDate: r.dueDate,
-    preview: r.commentBody ? previewText(r.commentBody, names) : null,
+    preview: r.commentBody ? previewText(r.commentBody, names) : reviewPreview(r.reviewNote),
   }));
 }
 

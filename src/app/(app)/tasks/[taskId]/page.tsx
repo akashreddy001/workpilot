@@ -15,6 +15,8 @@ import {
   canEditChecklist,
   canManageLabels,
   canDeleteTask,
+  canReopenTask,
+  canReviewTask,
   canTickChecklist,
   canUpdateComment,
   canUpdateTask,
@@ -33,17 +35,21 @@ import { extractMentionIds } from "@/lib/notifications/mentions";
 import { namesFor } from "@/lib/notifications/queries";
 import { listActiveMemberOptions } from "@/lib/projects/queries";
 import { getTask, listComments } from "@/lib/tasks/queries";
+import { listTaskReviews } from "@/lib/tasks/reviews";
 import { nextStatus } from "@/lib/tasks/schemas";
 
 import { Attachments, type AttachmentItem } from "./attachments";
 import { Checklist, type ChecklistItemView } from "./checklist";
 import { Comments, type CommentView } from "./comments";
+import { ReviewPanel, type ReviewEntry } from "./review";
 import { AssigneeControl, DeleteTask, DetailsEditor, StatusControl } from "./task-controls";
 import { TaskLabels } from "./task-labels";
 
 export const metadata: Metadata = { title: "Task · WorkPilot" };
 
 const fmtDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const fmtDateTime = (d: Date) =>
+  `${d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "UTC" })} UTC`;
 
 function Row({ icon: Icon, label, children }: { icon: typeof UserRound; label: string; children: ReactNode }) {
   return (
@@ -75,28 +81,40 @@ const STEP_LABEL: Record<string, string> = {
 /**
  * What the Progress card offers. Owners and admins: the usual next step as a
  * button (if allowed) and a picker of every allowed status. The assignee: one
- * button per work step. A note explains anything that isn't offered.
+ * button per work step. A note explains anything that isn't offered. Done is
+ * never offered here: completing, sending back and reopening happen in the
+ * Review card (migration 0015).
  */
 function statusChoices(status: TaskStatusValue, allowed: TaskStatusValue[], admin: boolean, assignee: boolean) {
   if (admin) {
     const next = nextStatus(status);
-    const steps = next && allowed.includes(next.to) ? [{ to: next.to, label: next.label === "Mark done" ? "Approve and mark done" : next.label }] : [];
+    const steps: { to: TaskStatusValue; label: string }[] =
+      next && allowed.includes(next.to)
+        ? [{ to: next.to, label: status === "cancelled" ? "Restore to To do" : assignee ? (STEP_LABEL[`${status}>${next.to}`] ?? next.label) : next.label }]
+        : [];
+    if (assignee && status === "in_review") steps.push({ to: "in_progress", label: STEP_LABEL["in_review>in_progress"] });
     const note =
-      status === "in_review" && !allowed.includes("done")
-        ? "You can't approve your own task. Another owner or admin completes it."
-        : !allowed.includes("done") && status !== "done"
-          ? "Tasks assigned to you are completed by another owner or admin."
-          : undefined;
-    return { steps, options: [status, ...allowed] as TaskStatusValue[], note };
+      status === "in_review"
+        ? assignee
+          ? "Submitted. Another owner or admin reviews tasks assigned to you."
+          : "Approve it or request changes in the Review card."
+        : status === "done"
+          ? "Completed. Use Reopen in the Review card to reopen it."
+          : assignee
+            ? "When it's finished, submit it for review. Another owner or admin approves it."
+            : "Tasks are completed by approving them once they're submitted for review.";
+    return { steps, options: allowed.length > 0 ? ([status, ...allowed] as TaskStatusValue[]) : null, note };
   }
   if (assignee) {
     const steps = allowed.map((to) => ({ to, label: STEP_LABEL[`${status}>${to}`] ?? to }));
     const note =
       status === "in_review"
-        ? "Submitted. An owner or admin will review it and mark it done."
-        : status === "done" || status === "cancelled"
-          ? "Only an owner or admin can reopen this task."
-          : "When the work is finished, submit it for review. An owner or admin marks it done.";
+        ? "Submitted. An owner or admin will approve it or send it back with feedback."
+        : status === "done"
+          ? "Approved and completed. Only an owner or admin can reopen it."
+          : status === "cancelled"
+            ? "Cancelled. Only an owner or admin can restore it."
+            : "When the work is finished, submit it for review. An owner or admin approves it.";
     return { steps, options: null, note };
   }
   return { steps: [], options: null, note: "Only the person assigned to this task, or an owner or admin, can update its progress." };
@@ -112,7 +130,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     const task = await getTask(tx, workspace.id, taskId);
     if (!task) return null;
     // Active members feed both the assignee picker (managers+) and @mentions (everyone).
-    const [comments, activeMembers, attachments, activity, checklist, taskLabels, allLabels] = await Promise.all([
+    const [comments, activeMembers, attachments, activity, checklist, taskLabels, allLabels, reviews] = await Promise.all([
       listComments(tx, workspace.id, taskId),
       listActiveMemberOptions(tx, workspace.id),
       listAttachments(tx, workspace.id, taskId),
@@ -120,13 +138,14 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
       listChecklist(tx, workspace.id, taskId),
       labelsForTasks(tx, workspace.id, [taskId]),
       listLabels(tx, workspace.id),
+      listTaskReviews(tx, workspace.id, taskId),
     ]);
     // Names for everyone mentioned, including people who have since left.
     const mentionNames = await namesFor(tx, [...new Set(comments.flatMap((c) => extractMentionIds(c.body)))]);
-    return { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels: taskLabels.get(taskId) ?? [], allLabels };
+    return { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels: taskLabels.get(taskId) ?? [], allLabels, reviews };
   });
   if (!data) notFound();
-  const { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels, allLabels } = data;
+  const { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels, allLabels, reviews } = data;
   const checklistItems: ChecklistItemView[] = checklist.map((c) => ({
     id: c.id,
     body: c.body,
@@ -157,6 +176,26 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
   const isAssignee = task.assigneeId === user.id;
   const allowed = allowedStatuses(actor, ref, task.status);
   const progress = statusChoices(task.status, allowed, isAdmin(actor), isAssignee);
+  const mayReview = canReviewTask(actor, { ...ref, status: task.status });
+  const mayReopen = canReopenTask(actor, { status: task.status });
+  const reviewEntries: ReviewEntry[] = reviews.map((r) => ({
+    id: r.id,
+    decision: r.decision,
+    note: r.note,
+    reviewerName: r.reviewerName,
+    when: fmtDateTime(r.createdAt),
+  }));
+  const reviewNote =
+    task.status === "in_review" && !mayReview
+      ? isAdmin(actor) && isAssignee
+        ? "You can't review a task assigned to you. Another owner or admin must review it."
+        : task.assigneeId
+          ? "Waiting for an owner or admin to review it."
+          : "Assign the task before it can be reviewed."
+      : task.status === "done" && reviews.length === 0
+        ? "Completed before reviews were introduced."
+        : undefined;
+  const showReview = mayReview || mayReopen || reviews.length > 0 || task.status === "in_review";
   const key = `${task.projectKey}-${task.number}`;
   // A current assignee who's no longer active still shows in the picker.
   const memberOptions =
@@ -231,6 +270,22 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
               )}
             </div>
           </Card>
+
+          {showReview && (
+            <Card>
+              <CardHeader title="Review" />
+              <div className="p-5">
+                <ReviewPanel
+                  taskId={task.id}
+                  status={task.status}
+                  canReview={mayReview}
+                  canReopen={mayReopen}
+                  reviews={reviewEntries}
+                  note={reviewNote}
+                />
+              </div>
+            </Card>
+          )}
 
           <Card>
             <CardHeader title="Labels" />

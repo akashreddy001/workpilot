@@ -8,7 +8,7 @@ import { withRls } from "@/db/rls";
 import { notifications, projects, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import type { Actor } from "@/lib/auth/permissions";
-import { addComment, assignTask, createTask, setTaskStatus } from "@/lib/tasks/mutations";
+import { addComment, assignTask, createTask, reviewTask, setTaskStatus } from "@/lib/tasks/mutations";
 
 import { mentionToken } from "./mentions";
 import { countUnread, listNotificationTarget, listNotifications, markRead, syncDueSoon } from "./queries";
@@ -124,7 +124,9 @@ describe("due-soon reminders", () => {
     const tomorrow = await newTask("Due tomorrow", U.emp, iso(1));
     const later = await newTask("Due next week", U.emp, iso(7));
     const done = await newTask("Done already", U.emp, iso(1));
-    await asMgr((tx) => setTaskStatus(tx, actor(U.mgr, "owner"), ws, done.id, "done"));
+    // Completed the only way there is: submitted, then approved (0015).
+    await asMgr((tx) => setTaskStatus(tx, actor(U.mgr, "owner"), ws, done.id, "in_review"));
+    await asMgr((tx) => reviewTask(tx, actor(U.mgr, "owner"), ws, done.id, "approved", null));
     await newTask("Someone else's", U.emp2, iso(1));
 
     expect(await syncDueSoon(U.emp, ws)).toBe(1);

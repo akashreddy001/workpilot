@@ -12,7 +12,7 @@ import { todayIso } from "@/lib/dashboard/logic";
 import { exportMembers } from "@/lib/people/queries";
 
 import { weekOf } from "./board";
-import { setTaskStatus } from "./mutations";
+import { reviewTask, setTaskStatus } from "./mutations";
 import { exportTasks, listBoardTasks, listWeekTasks } from "./queries";
 
 // Board, My week and CSV export queries, under RLS, with a second workspace
@@ -102,13 +102,15 @@ describe("board", () => {
     const [{ id }] = await db.select({ id: tasks.id }).from(tasks).where(eq(tasks.title, "C review"));
     const emp: Actor = { userId: ids.emp, role: "member" };
     await expect(as("emp", (tx) => setTaskStatus(tx, emp, ws, id, "in_progress"))).rejects.toThrow();
-    // The assignee can't move their own task to Done (0013): submitting is theirs, approving isn't.
+    // The assignee can't move their own task to Done: submitting is theirs, approving isn't.
     const emp2: Actor = { userId: ids.emp2, role: "member" };
     await expect(as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "done"))).rejects.toThrow(/approve your own task/);
     await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_progress"));
     await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_review"));
     const owner: Actor = { userId: ids.owner, role: "owner" };
-    await as("owner", (tx) => setTaskStatus(tx, owner, ws, id, "done"));
+    // Nobody drops it on Done, not even the owner: it's completed by approving it (0015).
+    await expect(as("owner", (tx) => setTaskStatus(tx, owner, ws, id, "done"))).rejects.toThrow(/approving/);
+    await as("owner", (tx) => reviewTask(tx, owner, ws, id, "approved", null));
     const [row] = await db.select({ status: tasks.status, completedAt: tasks.completedAt }).from(tasks).where(eq(tasks.id, id));
     expect(row.status).toBe("done");
     expect(row.completedAt).not.toBeNull();

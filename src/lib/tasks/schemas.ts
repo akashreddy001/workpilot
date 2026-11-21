@@ -85,7 +85,7 @@ export function completedAtFor(
 }
 
 export const taskListQuerySchema = z.object({
-  view: z.enum(["mine", "reported", "unassigned", "all"]).catch("mine"),
+  view: z.enum(["mine", "reported", "unassigned", "review", "all"]).catch("mine"),
   status: z.enum(["open", "done", "all"]).catch("open"),
   priority: z.enum(TASK_PRIORITIES).optional().catch(undefined),
   q: z.string().trim().max(100).catch(""),

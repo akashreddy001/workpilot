@@ -89,6 +89,78 @@ test.describe("working on a task", () => {
     await ownerCtx.close();
   });
 
+  test("review: submitted, sent back with feedback, resubmitted, approved by another person (0015)", async ({ page, browser }) => {
+    const url = `/tasks/${f().reviewTaskId}`;
+    const title = `${f().reviewTaskKey} Collect sign-offs`;
+    const review = (p: Page) => p.getByRole("complementary", { name: "Task details" });
+    // Employee: start and submit.
+    await signIn(page, f().employee.email);
+    await page.goto(url);
+    await page.getByRole("button", { name: "Start work" }).click();
+    await page.getByRole("button", { name: "Submit for review" }).click();
+    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("submitted this task for review");
+    await expect(review(page)).toContainText("An owner or admin will approve it or send it back with feedback.");
+    await expect(review(page).getByRole("button", { name: "Approve" })).toHaveCount(0);
+
+    // Manager: can see it, can't approve it.
+    const mgrCtx = await browser.newContext();
+    const mgr = await mgrCtx.newPage();
+    await signIn(mgr, f().manager.email);
+    await mgr.goto(url);
+    await expect(review(mgr)).toContainText("Waiting for an owner or admin to review it.");
+    await expect(review(mgr).getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
+    await mgrCtx.close();
+
+    // Admin: it's in their queue; sending it back needs feedback.
+    const admCtx = await browser.newContext();
+    const adm = await admCtx.newPage();
+    await signIn(adm, f().admin.email);
+    await expect(adm.getByRole("main")).toContainText("Awaiting your review");
+    await expect(adm.getByRole("main").getByRole("link", { name: "Collect sign-offs" })).toBeVisible();
+    await adm.goto(url);
+    await review(adm).getByRole("button", { name: "Request changes" }).click();
+    const feedback = review(adm).getByLabel("Feedback (required)");
+    await expect(feedback).toHaveAttribute("required", "");
+    await feedback.fill("Please attach the signed sign-off sheet");
+    await review(adm).getByRole("button", { name: "Send back" }).click();
+    await expect(review(adm).getByRole("status")).toHaveText("Sent back with your feedback.");
+    await expect(review(adm)).toContainText("Changes requested");
+    // The admin's own submitted task: no review buttons for them.
+    await adm.goto(`/tasks/${f().adminTaskId}`);
+    await expect(review(adm)).toContainText("You can't review a task assigned to you.");
+    await expect(review(adm).getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
+    await admCtx.close();
+
+    // Employee: sees the feedback (notification, dashboard, task) and resubmits.
+    await page.goto("/notifications?filter=unread");
+    await expect(page.getByRole("main")).toContainText(`Ada Admin requested changes on ${title}`);
+    await expect(page.getByRole("main")).toContainText("Please attach the signed sign-off sheet");
+    await page.goto("/dashboard");
+    await expect(page.getByRole("main")).toContainText("Changes requested");
+    await page.goto(url);
+    await expect(review(page).getByRole("note")).toContainText("Please attach the signed sign-off sheet");
+    await page.getByRole("button", { name: "Submit for review" }).click();
+    await expect(page.getByText("Submitted. An owner or admin will approve it")).toBeVisible();
+
+    // Owner: approves.
+    const ownCtx = await browser.newContext();
+    const own = await ownCtx.newPage();
+    await signIn(own, f().owner.email);
+    await own.goto(url);
+    await review(own).getByRole("button", { name: "Approve" }).click();
+    await review(own).getByRole("button", { name: "Approve task" }).click();
+    await expect(review(own).getByRole("status")).toHaveText("Approved. The task is done.");
+    await expect(review(own)).toContainText("Completed. Use Reopen in the Review card to reopen it.");
+    await ownCtx.close();
+
+    // Employee: told it was approved; history shows both decisions.
+    await page.goto("/notifications?filter=unread");
+    await expect(page.getByRole("main")).toContainText(`Olive Owner approved ${title}`);
+    await page.goto(url);
+    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("approved this task");
+    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("requested changes: “Please attach the signed sign-off sheet”");
+  });
+
   test("attach a file (browser to Storage, allowed by the CSP) and download it", async ({ page }) => {
     await signIn(page, f().employee.email);
     await page.goto(`/tasks/${f().taskId}`);
@@ -247,7 +319,8 @@ test.describe("reports (Stage 10)", () => {
     expect(download.suggestedFilename()).toMatch(/^workpilot-workload-e2e-[0-9a-f]{8}-\d{4}-\d{2}-\d{2}\.csv$/);
     const body = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString("utf8"));
     expect(body.startsWith("﻿Name,Role,Department,Open,Overdue,Due in the next 7 days,Completed in period\r\n")).toBe(true);
-    expect(body).toContain("Ezra Employee,Employee,,1,0,1,0");
+    // Ezra: the launch-notes task open; the review test's task approved (completed this period).
+    expect(body).toContain("Ezra Employee,Employee,,1,0,1,1");
   });
 
   test("employees don't get reports or the CSV", async ({ page }) => {

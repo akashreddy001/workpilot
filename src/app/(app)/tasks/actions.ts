@@ -20,6 +20,7 @@ import {
   deleteComment,
   deleteTask,
   editComment,
+  reviewTask,
   setTaskStatus,
   updateTaskDetails,
 } from "@/lib/tasks/mutations";
@@ -100,6 +101,23 @@ export async function setTaskStatusAction(_prev: TaskActionState, fd: FormData):
   if (!UUID_RE.test(taskId) || !status.success) return { error: "Invalid request." };
   return run("Status updated.", ({ user, actor, workspace }) =>
     withRls(user, (tx) => setTaskStatus(tx, actor, workspace.id, taskId, status.data)));
+}
+
+const REVIEW_MESSAGE = { approved: "Approved. The task is done.", rejected: "Sent back with your feedback.", reopened: "Reopened. The task is back in progress." } as const;
+
+/**
+ * Approve, request changes (feedback required) or reopen one task. There is
+ * deliberately no bulk version: every task is reviewed on its own.
+ */
+export async function reviewTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
+  const taskId = str(fd, "taskId");
+  const decision = str(fd, "decision");
+  const note = str(fd, "note");
+  if (!UUID_RE.test(taskId) || (decision !== "approved" && decision !== "rejected" && decision !== "reopened")) {
+    return { error: "Invalid request." };
+  }
+  return run(REVIEW_MESSAGE[decision], ({ user, actor, workspace }) =>
+    withRls(user, (tx) => reviewTask(tx, actor, workspace.id, taskId, decision, note || null)), { note, decision });
 }
 
 /** Board move (buttons or drag and drop): same rules as the status control. */

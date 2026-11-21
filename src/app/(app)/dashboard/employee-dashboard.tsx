@@ -17,7 +17,9 @@ import {
   listOpenTasks,
 } from "@/lib/dashboard/queries";
 
-import { DashboardHeader, Panel, StatGrid } from "./sections";
+import { listChangesRequested } from "@/lib/tasks/reviews";
+
+import { ChangesRequestedPanel, DashboardHeader, Panel, StatGrid } from "./sections";
 
 /** Employees: their own work first, plus the workspace's unassigned tasks (assigned by owners and admins). */
 export async function EmployeeDashboard({
@@ -34,16 +36,17 @@ export async function EmployeeDashboard({
   today: string;
 }) {
   const data = await withRls(user, async (tx) => {
-    const [counts, mine, dueSoon, grabs, comments] = await Promise.all([
+    const [counts, mine, dueSoon, grabs, comments, sentBack] = await Promise.all([
       countMyTasks(tx, workspace.id, user.id, today),
       listOpenTasks(tx, workspace.id, today, { kind: "assignedTo", userId: user.id }, 8),
       listOpenTasks(tx, workspace.id, today, { kind: "dueWithin", userId: user.id, days: 7 }, 5),
       listOpenTasks(tx, workspace.id, today, { kind: "unassigned" }, 5),
       getRecentCommentsForUser(tx, workspace.id, user.id, 5),
+      listChangesRequested(tx, workspace.id, user.id, 5),
     ]);
-    return { counts, mine, dueSoon, grabs, comments };
+    return { counts, mine, dueSoon, grabs, comments, sentBack };
   });
-  const { counts, mine, dueSoon, grabs, comments } = data;
+  const { counts, mine, dueSoon, grabs, comments, sentBack } = data;
 
   return (
     <div className="space-y-8">
@@ -69,6 +72,7 @@ export async function EmployeeDashboard({
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
+          <ChangesRequestedPanel items={sentBack} />
           <Panel
             title="My tasks"
             description="Open tasks assigned to you, soonest deadline first."

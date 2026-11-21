@@ -1,4 +1,4 @@
-import { AtSign, CalendarClock, MessageSquare, UserPlus, type LucideIcon } from "lucide-react";
+import { AtSign, CalendarClock, CircleCheck, ClipboardCheck, MessageSquare, RotateCcw, Undo2, UserPlus, type LucideIcon } from "lucide-react";
 
 import { timeAgo, todayIso } from "@/lib/dashboard/logic";
 import { cn } from "@/lib/cn";
@@ -10,6 +10,10 @@ const ICON: Record<NotificationItem["type"], LucideIcon> = {
   task_comment: MessageSquare,
   mention: AtSign,
   task_due_soon: CalendarClock,
+  task_submitted: ClipboardCheck,
+  task_approved: CircleCheck,
+  task_rejected: Undo2,
+  task_reopened: RotateCcw,
 };
 
 /** One notification row, linking through /notifications/[id]/open (marks it read, then opens the task). */

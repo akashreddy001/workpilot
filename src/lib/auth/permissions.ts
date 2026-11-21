@@ -187,17 +187,42 @@ export const WORK_STEPS: Readonly<Record<TaskStatusValue, readonly TaskStatusVal
 };
 
 /**
- * Change a task's status. Owners and admins: any change, except completing
- * a task assigned to themselves (nobody approves their own work). The
- * assignee: only the work steps. Everyone else: nothing. The database
- * trigger enforces the same rule.
+ * Change a task's status directly (the status control, the board, bulk edit).
+ * Review workflow (migration 0015): nobody sets Done directly, nobody moves a
+ * task out of Done directly, and submitted work is sent back only with
+ * feedback; those happen through a review (canReviewTask, canReopenTask).
+ * Owners and admins: every other change (start, submit, cancel, restore),
+ * plus withdrawing their own submission. The assignee: the work steps.
+ * Everyone else: nothing. The database trigger enforces the same rule.
  */
 export function canChangeTaskStatus(actor: Actor, task: TaskRef, from: TaskStatusValue, to: TaskStatusValue): boolean {
   if (from === to) return true;
-  if (isAdmin(actor)) return !(to === "done" && task.assigneeId === actor.userId);
-  if (task.assigneeId === null || task.assigneeId !== actor.userId) return false;
-  return WORK_STEPS[from].includes(to);
+  if (to === "done" || from === "done") return false;
+  const assignee = task.assigneeId !== null && task.assigneeId === actor.userId;
+  if (isAdmin(actor)) {
+    if (from === "in_review" && (to === "in_progress" || to === "todo")) return assignee;
+    return true;
+  }
+  return assignee && WORK_STEPS[from].includes(to);
 }
+
+/**
+ * Approve or send back submitted work: owners and admins, never on a task
+ * assigned to themselves, only while it's In review and assigned
+ * (private.prepare_task_review). Bulk approval is deliberately not offered.
+ */
+export function canReviewTask(actor: Actor, task: TaskRef & { status: TaskStatusValue }): boolean {
+  return isAdmin(actor) && task.status === "in_review" && task.assigneeId !== null && task.assigneeId !== actor.userId;
+}
+
+/** Reopen a completed task (back to In progress): owners and admins. */
+export function canReopenTask(actor: Actor, task: { status: TaskStatusValue }): boolean {
+  return isAdmin(actor) && task.status === "done";
+}
+
+/** Shortest and longest feedback when sending work back (task_reviews constraints). */
+export const REVIEW_FEEDBACK_MIN = 3;
+export const REVIEW_NOTE_MAX = 2000;
 
 /** The statuses this person may move a task to from `from` (for the UI). */
 export function allowedStatuses(actor: Actor, task: TaskRef, from: TaskStatusValue): TaskStatusValue[] {

@@ -11,7 +11,9 @@ import {
   listOpenTasks,
 } from "@/lib/dashboard/queries";
 
-import { DashboardHeader, Panel, StatGrid } from "./sections";
+import { listChangesRequested } from "@/lib/tasks/reviews";
+
+import { ChangesRequestedPanel, DashboardHeader, Panel, StatGrid } from "./sections";
 
 /** Managers: their projects, the team's queue and this week's deadlines. */
 export async function ManagerDashboard({
@@ -28,16 +30,17 @@ export async function ManagerDashboard({
   today: string;
 }) {
   const data = await withRls(user, async (tx) => {
-    const [overview, myProjects, unassigned, dueSoon, counts] = await Promise.all([
+    const [overview, myProjects, unassigned, dueSoon, counts, sentBack] = await Promise.all([
       getWorkspaceOverview(tx, workspace.id, today),
       getProjectHealth(tx, workspace.id, today, { ownerId: user.id, limit: 50 }),
       listOpenTasks(tx, workspace.id, today, { kind: "unassigned" }, 6),
       listOpenTasks(tx, workspace.id, today, { kind: "dueWithin", days: 7 }, 6),
       countMyTasks(tx, workspace.id, user.id, today),
+      listChangesRequested(tx, workspace.id, user.id, 5),
     ]);
-    return { overview, myProjects, unassigned, dueSoon, counts };
+    return { overview, myProjects, unassigned, dueSoon, counts, sentBack };
   });
-  const { overview, myProjects, unassigned, dueSoon, counts } = data;
+  const { overview, myProjects, unassigned, dueSoon, counts, sentBack } = data;
 
   return (
     <div className="space-y-8">
@@ -63,6 +66,7 @@ export async function ManagerDashboard({
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
+          <ChangesRequestedPanel items={sentBack} />
           <Panel
             title="My projects"
             description="Projects where you're the owner."

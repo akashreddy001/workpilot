@@ -12,7 +12,8 @@ import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/dashboard/logic";
 
 import { bulkUpdateTasksAction, type BulkActionResult } from "./actions";
 
-const STATUSES = ["todo", "in_progress", "in_review", "done", "cancelled"] as const;
+// No Done: tasks are completed one at a time by approving them (no bulk approval).
+const STATUSES = ["todo", "in_progress", "in_review", "cancelled"] as const;
 const PRIORITIES = ["urgent", "high", "medium", "low"] as const;
 type Field = "status" | "assignee" | "priority" | "dueDate";
 const FIELD_LABEL: Record<Field, string> = { status: "Status", assignee: "Assignee", priority: "Priority", dueDate: "Due date" };

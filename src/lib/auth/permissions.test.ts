@@ -9,6 +9,8 @@ import {
   canAssignTask,
   canChangeTaskStatus,
   canChangeMemberRole,
+  canReopenTask,
+  canReviewTask,
   canCreateComment,
   canCreateProject,
   canCreateTask,
@@ -234,15 +236,44 @@ describe("tasks", () => {
     expect(WORK_STEPS.done).toEqual([]);
   });
 
-  it("owners and admins complete others' tasks, never their own", () => {
-    expect(canChangeTaskStatus(admin, mine, "in_review", "done")).toBe(true);
-    expect(canChangeTaskStatus(admin, unassigned, "todo", "done")).toBe(true);
-    expect(canChangeTaskStatus(admin, { assigneeId: admin.userId, reporterId: null }, "in_review", "done")).toBe(false);
-    expect(canChangeTaskStatus(owner, { assigneeId: owner.userId, reporterId: null }, "in_review", "done")).toBe(false);
-    expect(canChangeTaskStatus(owner, { assigneeId: admin.userId, reporterId: null }, "in_review", "done")).toBe(true);
-    expect(canChangeTaskStatus(admin, someoneElses, "done", "todo")).toBe(true);
-    expect(canChangeTaskStatus(admin, someoneElses, "todo", "cancelled")).toBe(true);
+  it("nobody sets Done or leaves Done directly: that's a review (0015)", () => {
+    expect(canChangeTaskStatus(admin, mine, "in_review", "done")).toBe(false);
+    expect(canChangeTaskStatus(owner, mine, "in_review", "done")).toBe(false);
+    expect(canChangeTaskStatus(admin, unassigned, "todo", "done")).toBe(false);
+    expect(canChangeTaskStatus(employee, mine, "in_review", "done")).toBe(false);
+    expect(canChangeTaskStatus(admin, someoneElses, "done", "todo")).toBe(false);
+    expect(canChangeTaskStatus(admin, someoneElses, "done", "cancelled")).toBe(false);
+    expect(allowedStatuses(admin, someoneElses, "done")).toEqual([]);
+  });
+
+  it("owners and admins send submitted work back only with feedback, but can cancel it", () => {
+    expect(canChangeTaskStatus(admin, mine, "in_review", "in_progress")).toBe(false);
+    expect(canChangeTaskStatus(admin, mine, "in_review", "todo")).toBe(false);
+    expect(allowedStatuses(admin, mine, "in_review")).toEqual(["cancelled"]);
+    // Their own submission they may withdraw, like any assignee.
     expect(allowedStatuses(admin, { assigneeId: admin.userId, reporterId: null }, "in_review")).toEqual(["todo", "in_progress", "cancelled"]);
+    // Everything else stays: start, submit someone's work (D1), cancel, restore.
+    expect(canChangeTaskStatus(admin, mine, "in_progress", "in_review")).toBe(true);
+    expect(canChangeTaskStatus(admin, someoneElses, "todo", "cancelled")).toBe(true);
+    expect(canChangeTaskStatus(admin, someoneElses, "cancelled", "todo")).toBe(true);
+  });
+
+  it("reviews: owners and admins, never their own task, only In review and assigned", () => {
+    const manager: Actor = { userId: "mgr-1", role: "manager" };
+    const submitted = (assigneeId: string | null) => ({ assigneeId, reporterId: null, status: "in_review" as const });
+    expect(canReviewTask(admin, submitted(employee.userId))).toBe(true);
+    expect(canReviewTask(owner, submitted(admin.userId))).toBe(true);
+    expect(canReviewTask(admin, submitted(admin.userId))).toBe(false);
+    expect(canReviewTask(owner, submitted(owner.userId))).toBe(false);
+    expect(canReviewTask(manager, submitted(employee.userId))).toBe(false);
+    expect(canReviewTask(employee, submitted(employee.userId))).toBe(false);
+    expect(canReviewTask(admin, submitted(null))).toBe(false);
+    expect(canReviewTask(admin, { ...submitted(employee.userId), status: "in_progress" })).toBe(false);
+    expect(canReopenTask(admin, { status: "done" })).toBe(true);
+    expect(canReopenTask(owner, { status: "done" })).toBe(true);
+    expect(canReopenTask(admin, { status: "in_review" })).toBe(false);
+    expect(canReopenTask(manager, { status: "done" })).toBe(false);
+    expect(canReopenTask(employee, { status: "done" })).toBe(false);
   });
 
   it("admins and owners update any task", () => {

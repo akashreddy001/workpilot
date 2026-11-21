@@ -73,6 +73,10 @@ export const activityAction = pgEnum("activity_action", [
   "project_owner_changed",
   "project_due_date_changed",
   "project_renamed",
+  // 0014 (review workflow)
+  "task_approved",
+  "task_rejected",
+  "task_reopened",
 ]);
 
 export const notificationType = pgEnum("notification_type", [
@@ -80,6 +84,11 @@ export const notificationType = pgEnum("notification_type", [
   "task_comment",
   "mention",
   "task_due_soon",
+  // 0014 (review workflow)
+  "task_submitted",
+  "task_approved",
+  "task_rejected",
+  "task_reopened",
 ]);
 
 // ---------- Shared columns ----------
@@ -297,6 +306,42 @@ export const taskComments = pgTable(
 // their own rows and set read_at, nothing else. Stores ids, not copies of task
 // or comment text: the app joins tasks under the recipient's own RLS.
 
+// One row per review decision on a task (migration 0015). Append-only; the
+// database fills in workspace, reviewer, assignee and time, and moves the task
+// (approved -> done, rejected/reopened -> in_progress).
+export const TASK_REVIEW_DECISIONS = ["approved", "rejected", "reopened"] as const;
+export type TaskReviewDecision = (typeof TASK_REVIEW_DECISIONS)[number];
+
+export const taskReviews = pgTable(
+  "task_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    taskId: uuid("task_id")
+      .notNull()
+      .references(() => tasks.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    decision: text("decision").$type<TaskReviewDecision>().notNull(),
+    note: text("note"),
+    reviewerId: uuid("reviewer_id").references(() => users.id, { onDelete: "set null" }),
+    assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("task_reviews_task_idx").on(t.taskId, t.createdAt.desc()),
+    index("task_reviews_workspace_idx").on(t.workspaceId),
+    index("task_reviews_reviewer_idx").on(t.reviewerId),
+    index("task_reviews_assignee_idx").on(t.assigneeId),
+    check("task_reviews_decision", sql`${t.decision} IN ('approved', 'rejected', 'reopened')`),
+    check("task_reviews_note_length", sql`${t.note} IS NULL OR char_length(${t.note}) BETWEEN 1 AND 2000`),
+    check(
+      "task_reviews_rejection_feedback",
+      sql`${t.decision} <> 'rejected' OR char_length(btrim(coalesce(${t.note}, ''))) >= 3`,
+    ),
+  ],
+).enableRLS();
+
 export const notifications = pgTable(
   "notifications",
   {
@@ -313,6 +358,8 @@ export const notifications = pgTable(
       .notNull()
       .references(() => tasks.id, { onDelete: "cascade" }),
     commentId: uuid("comment_id").references(() => taskComments.id, { onDelete: "cascade" }),
+    // Only for task_approved/task_rejected/task_reopened (migration 0015).
+    reviewId: uuid("review_id").references(() => taskReviews.id, { onDelete: "cascade" }),
     // Only for task_due_soon: the due date the reminder is about (dedupe key).
     dueDate: date("due_date"),
     readAt: timestamp("read_at", { withTimezone: true }),
@@ -334,6 +381,11 @@ export const notifications = pgTable(
       sql`(${t.type} IN ('task_comment', 'mention')) = (${t.commentId} IS NOT NULL)`,
     ),
     check("notifications_due_date_type", sql`(${t.type} = 'task_due_soon') = (${t.dueDate} IS NOT NULL)`),
+    index("notifications_review_idx").on(t.reviewId).where(sql`${t.reviewId} IS NOT NULL`),
+    check(
+      "notifications_review_types",
+      sql`(${t.type}::text IN ('task_approved', 'task_rejected', 'task_reopened')) = (${t.reviewId} IS NOT NULL)`,
+    ),
   ],
 ).enableRLS();
 
@@ -629,3 +681,4 @@ export type NewTaskComment = typeof taskComments.$inferInsert;
 export type Notification = typeof notifications.$inferSelect;
 export type TaskAttachment = typeof taskAttachments.$inferSelect;
 export type ActivityEntry = typeof activityLog.$inferSelect;
+export type TaskReview = typeof taskReviews.$inferSelect;

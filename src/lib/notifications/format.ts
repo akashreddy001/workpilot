@@ -27,5 +27,13 @@ export function describeNotification(n: Input, today: string): NotificationText 
         headline: `${task} is due ${n.dueDate && n.dueDate <= today ? "today" : "tomorrow"}`,
         detail: null,
       };
+    case "task_submitted":
+      return { headline: `${who} submitted ${task} for review`, detail: null };
+    case "task_approved":
+      return { headline: `${who} approved ${task}`, detail: n.preview };
+    case "task_rejected":
+      return { headline: `${who} requested changes on ${task}`, detail: n.preview };
+    case "task_reopened":
+      return { headline: `${who} reopened ${task}`, detail: n.preview };
   }
 }

@@ -39,8 +39,9 @@ type Move = { id: string; to: BoardStatus };
  * another column. Moves show immediately (optimistic) and are saved through
  * the same server action and permission checks as the task page; a refused
  * move snaps back with the reason. Which columns a card may go to follows the
- * same rule as the server (permission model v2): owners and admins anywhere,
- * except Done for their own tasks; the assignee only along the work steps.
+ * same rule as the server (permission model v2): nobody drops a card on Done
+ * or moves it out of Done (that is Approve and Reopen on the task page);
+ * owners and admins otherwise anywhere, the assignee only along the work steps.
  */
 export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardView[]; counts: Record<BoardStatus, number>; today: string; actor: Actor }) {
   const mayMove = (c: BoardCardView, to: BoardStatus) =>
@@ -57,7 +58,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
   const move = (card: BoardCardView, to: BoardStatus) => {
     if (card.status === to || !card.canMove) return;
     if (!mayMove(card, to)) {
-      setError(`${card.key}: ${to === "done" ? "submit it for review; another owner or admin marks it done." : `you can't move it to ${STATUS_LABEL[to]}.`}`);
+      setError(`${card.key}: ${to === "done" ? (actor.role === "owner" || actor.role === "admin" ? "tasks are completed by approving them. Open the task to review it." : "submit it for review; an owner or admin approves it.") : card.status === "done" ? "open the task and use Reopen to reopen it." : `you can't move it to ${STATUS_LABEL[to]}.`}`);
       return;
     }
     setError(null);
@@ -85,7 +86,9 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {error && <ActionMessage state={{ error }} />}
       {/* Columns scroll sideways on narrow screens instead of squashing. */}
-      <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+      {/* relative: the cards' screen-reader-only labels (absolutely positioned)
+          stay inside this scroll area instead of widening the page on phones. */}
+      <div className="relative -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
         <div className="grid min-w-[56rem] grid-cols-4 gap-4">
           {BOARD_COLUMNS.map((col) => {
             const colCards = shown.filter((c) => c.status === col);

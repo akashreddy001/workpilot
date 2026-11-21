@@ -84,12 +84,12 @@ describe("bulk edit (as each role, under RLS)", () => {
     expect(logged.every((l) => l.actorId === U.owner)).toBe(true);
   });
 
-  it("done sets the completion time and reopening clears it, as for a single edit", async () => {
+  it("cancelling and restoring in bulk work as for a single edit", async () => {
     const id = T["Manager's"];
-    await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [id], { field: "status", value: "done" }));
-    expect((await task(id)).completedAt).not.toBeNull();
+    await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [id], { field: "status", value: "cancelled" }));
+    expect(await task(id)).toMatchObject({ status: "cancelled", completedAt: null });
     await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [id], { field: "status", value: "todo" }));
-    expect((await task(id)).completedAt).toBeNull();
+    expect(await task(id)).toMatchObject({ status: "todo", completedAt: null });
   });
 
   it("managers and employees can't change definitions in bulk: every task is skipped with the reason (0013)", async () => {
@@ -139,11 +139,17 @@ describe("bulk edit (as each role, under RLS)", () => {
     expect((await task(T["Emp's"])).dueDate).toBeNull();
   });
 
-  it("nobody completes their own task in bulk either: it's skipped, the rest go through (0013)", async () => {
-    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Owner's"], T["Emp's"]], { field: "status", value: "done" }));
-    expect(r.updated).toEqual([T["Emp's"]]);
-    expect(r.skipped).toEqual([{ id: T["Owner's"], reason: expect.stringMatching(/approve your own task/) }]);
+  it("there is no bulk approval: Done is refused for every task, even past the input check (0015, D7)", async () => {
+    // A forged request that skips the input schema: the server refuses each task.
+    const done = { field: "status", value: "done" } as unknown as Parameters<typeof bulkUpdateTasks>[4];
+    const r = await as("owner", (tx) => bulkUpdateTasks(tx, actor("owner"), wsA, [T["Owner's"], T["Emp's"]], done));
+    expect(r.updated).toEqual([]);
+    expect(r.skipped).toEqual([
+      { id: T["Owner's"], reason: expect.stringMatching(/approve your own task/) },
+      { id: T["Emp's"], reason: expect.stringMatching(/completed by approving them/) },
+    ]);
     expect((await task(T["Owner's"])).status).toBe("todo");
+    expect((await task(T["Emp's"])).status).not.toBe("done");
   });
 
   it("only admins and owners can bulk-delete; nothing is touched when a manager tries", async () => {
@@ -163,9 +169,10 @@ describe("bulk edit (as each role, under RLS)", () => {
 
   it("input validation: limit, duplicates, bad dates and unknown fields are refused", () => {
     const id = randomUUID();
-    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "status", value: "done" } }).success).toBe(true);
-    expect(bulkInputSchema.safeParse({ ids: [], change: { field: "status", value: "done" } }).success).toBe(false);
-    expect(bulkInputSchema.safeParse({ ids: [id, id], change: { field: "status", value: "done" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "status", value: "in_review" } }).success).toBe(true);
+    expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "status", value: "done" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: [], change: { field: "status", value: "in_review" } }).success).toBe(false);
+    expect(bulkInputSchema.safeParse({ ids: [id, id], change: { field: "status", value: "in_review" } }).success).toBe(false);
     expect(bulkInputSchema.safeParse({ ids: Array.from({ length: BULK_LIMIT + 1 }, () => randomUUID()), change: { field: "delete" } }).success).toBe(false);
     expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "dueDate", value: "2026-02-30" } }).success).toBe(false);
     expect(bulkInputSchema.safeParse({ ids: [id], change: { field: "dueDate", value: null } }).success).toBe(true);

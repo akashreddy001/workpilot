@@ -18,10 +18,13 @@ import {
   deleteComment,
   deleteTask,
   editComment,
+  reviewTask,
   setTaskStatus,
   updateTaskDetails,
 } from "./mutations";
 import { getTask, listComments, listTasks } from "./queries";
+import { listTaskReviews } from "./reviews";
+import { listNotifications } from "@/lib/notifications/queries";
 import { taskCreateSchema, taskListQuerySchema } from "./schemas";
 
 const tag = randomUUID().slice(0, 8);
@@ -105,18 +108,56 @@ describe("updating tasks", () => {
     ({ id: adminOwn } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Admin's own", assigneeId: U.admin }))));
   });
 
-  it("the assignee moves along the work steps; only an owner or admin completes it (0013)", async () => {
+  it("the assignee submits; only an owner or admin approves or sends it back, with feedback (0015)", async () => {
     await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_progress"));
     await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_review"));
     expect((await row(mine)).status).toBe("in_review");
+    // Submitting notifies the reporter (an admin).
+    const adminInbox = await as("admin", (tx) => listNotifications(tx, U.admin, wsA));
+    expect(adminInbox.find((n) => n.taskId === mine && n.type === "task_submitted")).toMatchObject({ actorId: U.emp });
+
+    // Nobody completes it by setting the status, and only owners and admins review.
     await expect(as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "done"))).rejects.toThrow(/approve your own task/);
-    await as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "done"));
+    await expect(as("emp", (tx) => reviewTask(tx, actor("emp"), wsA, mine, "approved", null))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("manager", (tx) => reviewTask(tx, actor("manager"), wsA, mine, "approved", null))).rejects.toBeInstanceOf(PermissionError);
+    // A forged role gets past the app check; the database still refuses.
+    await expect(as("emp", (tx) => reviewTask(tx, { userId: U.emp, role: "admin" }, wsA, mine, "approved", null))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "done"))).rejects.toThrow(/approving/);
+    await expect(as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "in_progress"))).rejects.toThrow(/Request changes/);
+    expect((await row(mine)).status).toBe("in_review");
+
+    // Sending it back needs feedback; then it's back In progress.
+    await expect(as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, mine, "rejected", null))).rejects.toMatchObject({ field: "note" });
+    await expect(as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, mine, "rejected", "  "))).rejects.toMatchObject({ field: "note" });
+    await as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, mine, "rejected", "Please attach the summary"));
+    expect(await row(mine)).toMatchObject({ status: "in_progress", completedAt: null });
+    const empInbox = await as("emp", (tx) => listNotifications(tx, U.emp, wsA));
+    expect(empInbox.find((n) => n.taskId === mine && n.type === "task_rejected")).toMatchObject({ actorId: U.admin, preview: "Please attach the summary" });
+
+    // Resubmitted and approved: Done, with the completion time.
+    await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_review"));
+    await as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, mine, "approved", "Thanks"));
     const done = await row(mine);
     expect(done).toMatchObject({ title: "Eve's", status: "done" });
     expect(done.completedAt).toBeInstanceOf(Date);
     expect(done.updatedAt.getTime()).toBeGreaterThan(done.createdAt.getTime());
-    await as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "todo"));
-    expect((await row(mine)).completedAt).toBeNull();
+    // A second approval (e.g. another reviewer a moment later) is refused.
+    await expect(as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, mine, "approved", null))).rejects.toThrow(/no longer waiting/);
+
+    // Reopening goes through a review too.
+    await expect(as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "todo"))).rejects.toThrow(/Reopen/);
+    await expect(as("emp", (tx) => reviewTask(tx, actor("emp"), wsA, mine, "reopened", null))).rejects.toBeInstanceOf(PermissionError);
+    await as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, mine, "reopened", null));
+    expect(await row(mine)).toMatchObject({ status: "in_progress", completedAt: null });
+
+    // The assignee sees every decision and its feedback, newest first.
+    const history = await as("emp", (tx) => listTaskReviews(tx, wsA, mine));
+    expect(history.map((r) => [r.decision, r.note, r.reviewerId])).toEqual([
+      ["reopened", null, U.admin],
+      ["approved", "Thanks", U.admin],
+      ["rejected", "Please attach the summary", U.admin],
+    ]);
+    await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "todo"));
   });
 
   it("the assignee can't change the task's details (app rule, and the database for a forged role) (0013)", async () => {
@@ -147,6 +188,9 @@ describe("updating tasks", () => {
     await as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, adminOwn, "in_review"));
     const sneaky: Actor = { userId: U.admin, role: "owner" };
     await expect(as("admin", (tx) => setTaskStatus(tx, { ...sneaky, userId: U.admin }, wsA, adminOwn, "done"))).rejects.toThrow();
+    // Nor through a review: nobody reviews their own task.
+    await expect(as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, adminOwn, "approved", null))).rejects.toThrow(/assigned to you/);
+    await expect(as("admin", (tx) => reviewTask(tx, actor("admin"), wsA, adminOwn, "rejected", "Not good enough"))).rejects.toThrow(/assigned to you/);
     expect((await row(adminOwn)).status).toBe("in_review");
   });
 });

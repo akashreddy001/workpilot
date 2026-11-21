@@ -464,6 +464,8 @@ async function seed({ superadmin }) {
   //    history shows a single forward move.
   const T = {};
   const BACK = { done: "in_review", in_review: "in_progress", in_progress: "todo" };
+  // Never created Done or Cancelled (0015): approved / cancelled in step 7b.
+  const CREATE_AS = { D: "in_review", C: "todo" };
   const startStatus = new Map(TODAY.filter(([, , , c]) => c.status).map(([p, t, , c]) => [`${p}/${t}`, BACK[c.status]]));
   for (const [pkey, list] of Object.entries(TASKS)) {
     const byReporter = new Map();
@@ -477,7 +479,7 @@ async function seed({ superadmin }) {
         for (const [title, assignee, st, priority, due, labels] of group) {
           const [row] = await tx`
             insert into public.tasks (project_id, title, description, status, priority, assignee_id, reporter_id, due_date)
-            values (${P[pkey].id}, ${title}, ${DESCRIPTIONS[`${pkey}/${title}`] ?? null},${startStatus.get(`${pkey}/${title}`) ?? S[st]}::public.task_status, ${priority}::public.task_priority,
+            values (${P[pkey].id}, ${title}, ${DESCRIPTIONS[`${pkey}/${title}`] ?? null},${startStatus.get(`${pkey}/${title}`) ?? CREATE_AS[st] ?? S[st]}::public.task_status, ${priority}::public.task_priority,
                     ${assignee ? U[assignee] : null}, ${U[reporter]}, ${due === null ? null : day(due)})
             returning id`;
           T[`${pkey}/${title}`] = row.id;
@@ -531,14 +533,31 @@ async function seed({ superadmin }) {
     if (!fin.ok) throw new Error(`Couldn't finish the upload of ${fileName}`);
   }
 
+  // 7b. Finished work goes through review (0015): an admin approves it, never
+  //     their own task (the owner approves the admin's). Cancelled tasks are
+  //     cancelled by the admin.
+  const movesToday = new Set(TODAY.filter(([, , , c]) => c.status).map(([p, t]) => `${p}/${t}`));
+  for (const [pkey, list] of Object.entries(TASKS)) {
+    for (const [title, assignee, st] of list) {
+      if (movesToday.has(`${pkey}/${title}`)) continue;
+      if (st === "D") {
+        const reviewer = assignee === "daniel" ? "priya" : "daniel";
+        await as(U[reviewer], (tx) => tx`insert into public.task_reviews (task_id, decision) values (${task(pkey, title)}, 'approved')`);
+      } else if (st === "C") {
+        await as(U.daniel, (tx) => tx`update public.tasks set status = 'cancelled' where id = ${task(pkey, title)}`);
+      }
+    }
+  }
+
   // 8. Today's updates, as the person.
   for (const [pkey, title, who, change] of TODAY) {
     const id = task(pkey, title);
     await as(U[who], async (tx) => {
-      if (change.status) {
-        // The app sets completed_at the same way when a task is finished.
-        await tx`update public.tasks set status = ${change.status}::public.task_status,
-          completed_at = case when ${change.status}::text = 'done' then now() end where id = ${id}`;
+      if (change.status === "done") {
+        // Completed the only way the app allows: an approval (0015).
+        await tx`insert into public.task_reviews (task_id, decision, note) values (${id}, 'approved', ${change.note ?? null})`;
+      } else if (change.status) {
+        await tx`update public.tasks set status = ${change.status}::public.task_status, completed_at = null where id = ${id}`;
       }
       if (change.priority) await tx`update public.tasks set priority = ${change.priority}::public.task_priority where id = ${id}`;
     });
@@ -567,8 +586,14 @@ async function seed({ superadmin }) {
 
   // 10. Notifications: mark assignment notices read (as the recipient), except
   //     the two most urgent open tasks', so each person's bell shows a few
-  //     meaningful items.
+  //     meaningful items. Approvals from past weeks (step 7b) are read too;
+  //     today's stay unread.
+  const todayIds = [...movesToday].map((k) => T[k]);
   for (const [key] of PEOPLE) {
+    await as(U[key], (tx) => tx`
+      update public.notifications set read_at = now()
+      where recipient_id = ${U[key]} and read_at is null and type::text = 'task_approved'
+        and not (task_id = any(${todayIds}::uuid[]))`);
     await as(U[key], (tx) => tx`
       update public.notifications set read_at = now()
       where recipient_id = ${U[key]} and read_at is null and type = 'task_assigned'

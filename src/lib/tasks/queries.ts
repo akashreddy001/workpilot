@@ -13,6 +13,25 @@ import type { TaskListQuery } from "./schemas";
 
 export const TASK_PAGE_SIZE = 25;
 
+/**
+ * The list's view tabs. "review": submitted work this person can review (In
+ * review, assigned, not assigned to them: nobody reviews their own task).
+ */
+function viewFilter(view: TaskListQuery["view"], userId: string) {
+  switch (view) {
+    case "mine":
+      return eq(tasks.assigneeId, userId);
+    case "reported":
+      return eq(tasks.reporterId, userId);
+    case "unassigned":
+      return isNull(tasks.assigneeId);
+    case "review":
+      return and(eq(tasks.status, "in_review"), sql`${tasks.assigneeId} is not null and ${tasks.assigneeId} <> ${userId}`);
+    default:
+      return undefined;
+  }
+}
+
 const assignee = aliasedTable(users, "assignee");
 const reporter = aliasedTable(users, "reporter");
 const displayName = (u: typeof users) => sql<string | null>`coalesce(nullif(${u.name}, ''), ${u.email})`;
@@ -123,13 +142,7 @@ export async function listTasks(
   const term = query.q ? `%${escapeLike(query.q)}%` : null;
   const where = and(
     eq(projects.workspaceId, workspaceId),
-    query.view === "mine"
-      ? eq(tasks.assigneeId, userId)
-      : query.view === "reported"
-        ? eq(tasks.reporterId, userId)
-        : query.view === "unassigned"
-          ? isNull(tasks.assigneeId)
-          : undefined,
+    viewFilter(query.view, userId),
     query.status === "open"
       ? inArray(tasks.status, [...OPEN])
       : query.status === "done"
@@ -203,13 +216,7 @@ export async function listBoardTasks(
   const where = and(
     eq(projects.workspaceId, workspaceId),
     inArray(tasks.status, [...BOARD_COLUMNS]),
-    query.view === "mine"
-      ? eq(tasks.assigneeId, userId)
-      : query.view === "reported"
-        ? eq(tasks.reporterId, userId)
-        : query.view === "unassigned"
-          ? isNull(tasks.assigneeId)
-          : undefined,
+    viewFilter(query.view, userId),
     query.priority ? eq(tasks.priority, query.priority) : undefined,
     query.label
       ? sql`exists (select 1 from public.task_labels tl where tl.task_id = ${tasks.id} and tl.label_id = ${query.label}::uuid)`
@@ -291,13 +298,7 @@ export async function listCalendarTasks(
       and(
         eq(projects.workspaceId, workspaceId),
         sql`${tasks.dueDate} between ${range.start}::date and ${range.end}::date`,
-        query.view === "mine"
-          ? eq(tasks.assigneeId, userId)
-          : query.view === "reported"
-            ? eq(tasks.reporterId, userId)
-            : query.view === "unassigned"
-              ? isNull(tasks.assigneeId)
-              : undefined,
+        viewFilter(query.view, userId),
         query.status === "open"
           ? inArray(tasks.status, [...OPEN])
           : query.status === "done"

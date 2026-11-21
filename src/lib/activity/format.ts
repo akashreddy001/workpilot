@@ -22,7 +22,11 @@ export type ActivityAction =
   | "project_status_changed"
   | "project_owner_changed"
   | "project_due_date_changed"
-  | "project_renamed";
+  | "project_renamed"
+  // Review decisions (migration 0015); details: { review, note? }.
+  | "task_approved"
+  | "task_rejected"
+  | "task_reopened";
 
 export type ActivityInput = {
   action: ActivityAction;
@@ -45,6 +49,13 @@ function fmtDate(v: unknown): string | null {
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v : null);
+
+/** A review note as ': “…”', shortened for one line. */
+function quote(v: unknown): string {
+  const s = str(v)?.replace(/\s+/g, " ").trim();
+  if (!s) return "";
+  return `: “${s.length > 140 ? `${s.slice(0, 139)}…` : s}”`;
+}
 
 /** People referenced in an entry's details (assignee/owner changes), for name lookup. */
 export function referencedUserIds(e: ActivityInput): string[] {
@@ -77,6 +88,7 @@ export function describeActivity(e: ActivityInput, names: Map<string, string>, c
     case "task_deleted":
       return `deleted ${e.label}`;
     case "task_status_changed":
+      if (d.to === "in_review" && d.from !== "in_review") return `submitted${context === "task" ? " this task" : ` ${e.label}`} for review`;
       return `changed the status${of("of")}${change(STATUS_LABEL[d.from as TaskStatus] ?? null, STATUS_LABEL[d.to as TaskStatus] ?? null)}`;
     case "task_assignee_changed": {
       const to = str(d.to);
@@ -99,6 +111,12 @@ export function describeActivity(e: ActivityInput, names: Map<string, string>, c
       return `attached ${str(d.file_name) ?? "a file"}${of("to")}`;
     case "attachment_deleted":
       return `removed the file ${str(d.file_name) ?? ""}${of("from")}`.replace("file  ", "file ");
+    case "task_approved":
+      return `approved${context === "task" ? " this task" : ` ${e.label}`}${quote(d.note)}`;
+    case "task_rejected":
+      return `requested changes${of("on")}${quote(d.note)}`;
+    case "task_reopened":
+      return `reopened${context === "task" ? " this task" : ` ${e.label}`}${quote(d.note)}`;
     case "project_created":
       return context === "project" ? "created this project" : `created the project ${e.label}`;
     case "project_deleted":

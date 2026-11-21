@@ -30,6 +30,7 @@ const VIEWS: { key: TaskListQuery["view"]; label: string; empty: string }[] = [
   { key: "mine", label: "Assigned to me", empty: "Nothing assigned to you." },
   { key: "reported", label: "Created by me", empty: "You haven't created any tasks." },
   { key: "unassigned", label: "Unassigned", empty: "No unassigned tasks." },
+  { key: "review", label: "Awaiting review", empty: "Nothing is waiting for your review." },
   { key: "all", label: "All tasks", empty: "No tasks yet." },
 ];
 
@@ -91,7 +92,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
   );
   const viewTabs = (
     <nav aria-label="Task views" className="-mx-1 flex min-w-0 flex-1 basis-full gap-1 overflow-x-auto px-1 sm:basis-auto">
-      {VIEWS.map((v) => {
+      {VIEWS.filter((v) => v.key !== "review" || isAdmin(actor)).map((v) => {
         const active = v.key === query.view;
         return (
           <Link

@@ -38,6 +38,11 @@ export type Fixture = {
   projectId: string;
   taskId: string; // assigned to the employee, reported by the owner
   taskKey: string;
+  /** Review workflow (0015): assigned to the employee, reported by the owner. */
+  reviewTaskId: string;
+  reviewTaskKey: string;
+  /** Assigned to the admin and already In review: the admin can't review it. */
+  adminTaskId: string;
 };
 
 const sql = () => postgres(process.env.DATABASE_URL_DIRECT!, { max: 1, onnotice: () => {} });
@@ -83,9 +88,14 @@ export async function createFixture(): Promise<Fixture> {
     const [project] = await db`insert into public.projects (workspace_id, key, name) values (${ws.id}, 'E2E', 'End to end') returning id`;
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
+    const [reviewTask] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id)
+      values (${project.id}, 'Collect sign-offs', ${owner.id}, ${employee.id}) returning id, number`;
+    const [adminTask] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, status)
+      values (${project.id}, 'Admin quarterly summary', ${owner.id}, ${admin.id}, 'in_review') returning id`;
     const fixture: Fixture = {
       run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail, invitee, superadmin, admin, manager,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
+      reviewTaskId: reviewTask.id, reviewTaskKey: `E2E-${reviewTask.number}`, adminTaskId: adminTask.id,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });
     writeFileSync(STATE_FILE, JSON.stringify(fixture));

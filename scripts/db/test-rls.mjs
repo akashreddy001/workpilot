@@ -98,6 +98,14 @@ async function main() {
       // depend on whether it's present: V2(before, after).
       const [{ v2 }] = await tx`select to_regprocedure('private.enforce_task_work_rules()') is not null as v2`;
       const V2 = (before, after) => (v2 ? after : before);
+      // 0015 (review workflow): a task is completed, sent back or reopened only
+      // through a review. V3(before, after) like V2.
+      const [{ v3 }] = await tx`select to_regclass('public.task_reviews') is not null as v3`;
+      const V3 = (before, after) => (v3 ? after : before);
+      // 0016: reviews no longer block deleting a workspace or a person.
+      const [{ v4 }] = await tx`select coalesce((select prosrc like '%public.workspaces%' from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                                 where n.nspname = 'private' and p.proname = 'task_reviews_are_append_only'), false) as v4`;
+      const V4 = (before, after) => (v4 ? after : before);
 
       // ---------- Helpers ----------
       // Run `fn` as an API caller. expect: "allow" | "deny" | number (rows affected/returned).
@@ -409,11 +417,132 @@ async function main() {
         await as("manager", "0013: a manager can't edit a task's details", "deny", (t) => t`update public.tasks set title = 'Managed' where id = ${taskOthers.id}`);
         await as("manager", "0013: a manager can work on and submit their own task", 1, async (t) => { await set(t, taskMgr.id, "in_progress"); return set(t, taskMgr.id, "in_review"); });
         await as("admin", "0013: an admin edits any task's details", 1, (t) => t`update public.tasks set title = 'Edited', priority = 'urgent', due_date = '2030-01-01', description = 'New' where id = ${taskOthers.id} returning id`);
-        await as("admin", "0013: an admin completes someone else's task", 1, (t) => set(t, taskMine.id, "done"));
+        const review = (t, id, decision, note = null) => t`insert into public.task_reviews (task_id, decision, note) values (${id}, ${decision}, ${note}) returning id`;
+        const submit = async (t, id) => { await t.unsafe("reset role"); await t`update public.tasks set status = 'in_review' where id = ${id}`; };
+        await as("admin", V3("0013: an admin completes someone else's task", "0015: an admin approves someone else's submitted task"), 1, async (t) => {
+          if (!v3) return set(t, taskMine.id, "done");
+          await submit(t, taskMine.id);
+          await t`select set_config('request.jwt.claims', ${JSON.stringify({ sub: U.admin, role: "authenticated" })}, true)`;
+          await t.unsafe("set local role authenticated");
+          await review(t, taskMine.id, "approved");
+          return t`select id from public.tasks where id = ${taskMine.id} and status = 'done' and completed_at is not null`;
+        });
         await as("admin", "0013: an admin can't complete a task assigned to themselves", "deny", (t) => set(t, taskAdmin.id, "done"));
         await as("owner", "0013: the owner can't complete a task assigned to themselves", "deny", (t) => set(t, taskOwner.id, "done"));
-        await as("owner", "0013: the owner completes an admin's task", 1, (t) => set(t, taskAdmin.id, "done"));
-        await as("admin", "0013: an admin completes the owner's task", 1, (t) => set(t, taskOwner.id, "done"));
+        await as("owner", V3("0013: the owner completes an admin's task", "0015: the owner approves an admin's task"), 1, (t) => (v3 ? review(t, taskAdmin.id, "approved") : set(t, taskAdmin.id, "done")));
+        await as("admin", V3("0013: an admin completes the owner's task", "0015: an admin approves the owner's task"), 1, (t) => (v3 ? review(t, taskOwner.id, "approved") : set(t, taskOwner.id, "done")));
+        if (v3) {
+          const asWho = async (t, who) => { await t`select set_config('request.jwt.claims', ${JSON.stringify({ sub: U[who], role: "authenticated" })}, true)`; await t.unsafe("set local role authenticated"); };
+          const err = async (who, name, code, fn) => {
+            await tx`savepoint t`;
+            let got;
+            try { await asWho(tx, who); await fn(tx); got = "ok"; } catch (e) { got = e.code; }
+            await tx`rollback to savepoint t`;
+            results.push({ pass: got === code, who, name, expect: code, got });
+          };
+          // taskAdmin (assigned to admin) and taskOwner (assigned to owner) are In review.
+          await err("admin", "0015: an admin can't set Done directly, even on someone else's task", "42501", async (t) => { await t.unsafe("reset role"); await t`update public.tasks set status = 'in_review' where id = ${taskMine.id}`; await asWho(t, "admin"); await set(t, taskMine.id, "done"); });
+          await err("owner", "0015: the owner can't set Done directly either", "42501", (t) => set(t, taskAdmin.id, "done"));
+          await err("admin", "0015: an admin can't review a task assigned to themselves", "42501", (t) => review(t, taskAdmin.id, "approved"));
+          await err("owner", "0015: the owner can't review a task assigned to themselves", "42501", (t) => review(t, taskOwner.id, "rejected", "Not mine to judge"));
+          await err("employee", "0015: an employee can't approve (even their own submitted task)", "42501", async (t) => { await t.unsafe("reset role"); await t`update public.tasks set status = 'in_review' where id = ${taskMine.id}`; await asWho(t, "employee"); await review(t, taskMine.id, "approved"); });
+          await err("manager", "0015: a manager can't approve", "42501", (t) => review(t, taskAdmin.id, "approved"));
+          await err("owner", "0015: rejecting needs feedback", "23514", (t) => review(t, taskAdmin.id, "rejected"));
+          await err("owner", "0015: blank feedback doesn't count", "23514", (t) => review(t, taskAdmin.id, "rejected", "   "));
+          await as("owner", "0015: the owner sends work back with feedback; it returns to In progress", 1, async (t) => {
+            await review(t, taskAdmin.id, "rejected", "Please attach the signed access list");
+            return t`select id from public.tasks where id = ${taskAdmin.id} and status = 'in_progress' and completed_at is null`;
+          });
+          await err("owner", "0015: only a task in review can be approved", "23514", (t) => review(t, taskRep.id, "approved"));
+          await err("admin", "0015: an unassigned task can't be approved", "23514", async (t) => { await t.unsafe("reset role"); await t`update public.tasks set status = 'in_review' where id = ${taskOpen.id}`; await asWho(t, "admin"); await review(t, taskOpen.id, "approved"); });
+          await err("admin", "0015: sending submitted work back without a review is refused", "42501", (t) => set(t, taskOwner.id, "in_progress"));
+          await as("admin", "0015: an admin can still cancel a submitted task", 1, (t) => set(t, taskOwner.id, "cancelled"));
+          await as("admin", "0015: an admin can move someone's task into review (D1)", 1, (t) => set(t, taskOthers.id, "in_review"));
+          await as("admin", "0015: the assignee (an admin) can still withdraw their own submission", 1, (t) => set(t, taskAdmin.id, "in_progress"));
+          await as("employee", "0015: the assignee can still withdraw their own submission", 1, async (t) => { await set(t, taskMine.id, "in_progress"); await set(t, taskMine.id, "in_review"); return set(t, taskMine.id, "in_progress"); });
+          await as("admin", "0015: reopening a completed task goes through a review", 1, async (t) => {
+            await review(t, taskOwner.id, "approved");
+            await review(t, taskOwner.id, "reopened", "Client asked for one more change");
+            return t`select id from public.tasks where id = ${taskOwner.id} and status = 'in_progress' and completed_at is null`;
+          });
+          await err("admin", "0015: a completed task can't be reopened by changing its status", "42501", async (t) => { await review(t, taskOwner.id, "approved"); await set(t, taskOwner.id, "todo"); });
+          await err("admin", "0015: only a completed task can be reopened", "23514", (t) => review(t, taskOwner.id, "reopened"));
+          await err("admin", "0015: tasks can't be created already Done", "42501", (t) => t`insert into public.tasks (project_id, title, reporter_id, status) values (${projA.id}, 'Born done', ${U.admin}, 'done')`);
+          await err("admin", "0015: tasks can't be created Cancelled", "42501", (t) => t`insert into public.tasks (project_id, title, reporter_id, status) values (${projA.id}, 'Born cancelled', ${U.admin}, 'cancelled')`);
+          await as("admin", "0015: the database records reviewer, assignee and workspace (forged values are ignored)", 1, async (t) => {
+            const [r] = await review(t, taskOwner.id, "approved");
+            return t`select id from public.task_reviews where id = ${r.id} and reviewer_id = ${U.admin} and assignee_id = ${U.owner} and workspace_id = ${wsA.id}`;
+          });
+          await err("admin", "0015: the reviewer can't be sent (column not granted)", "42501", (t) => t`insert into public.task_reviews (task_id, decision, reviewer_id) values (${taskOwner.id}, 'approved', ${U.owner})`);
+          await err("owner", "0015: reviews can't be edited", "42501", async (t) => { await review(t, taskAdmin.id, "approved"); await t`update public.task_reviews set note = 'edited' where task_id = ${taskAdmin.id}`; });
+          await err("owner", "0015: reviews can't be deleted, even by the server", "42501", async (t) => {
+            await review(t, taskAdmin.id, "approved");
+            await t.unsafe("reset role");
+            await t`delete from public.task_reviews where task_id = ${taskAdmin.id}`;
+          });
+          await as("employee", "0015: members see a task's reviews", 1, async (t) => {
+            await asWho(t, "owner");
+            await review(t, taskAdmin.id, "approved");
+            await asWho(t, "employee");
+            return t`select id from public.task_reviews where task_id = ${taskAdmin.id}`;
+          });
+          await as("otherOwner", "0015: another workspace can't see reviews", "deny", async (t) => {
+            await asWho(t, "owner");
+            await review(t, taskAdmin.id, "approved");
+            await asWho(t, "otherOwner");
+            return t`select id from public.task_reviews`;
+          });
+          await as("admin", "0015: approving notifies the assignee and records history", 2, async (t) => {
+            await review(t, taskOwner.id, "approved", "Great work");
+            await t.unsafe("reset role");
+            return t`select 1 from public.notifications where task_id = ${taskOwner.id} and recipient_id = ${U.owner} and type = 'task_approved' and review_id is not null
+                     union all select 1 from public.activity_log where task_id = ${taskOwner.id} and action = 'task_approved' and actor_id = ${U.admin}`;
+          });
+          await as("employee", "0015: submitting notifies the reporter (an admin), not the submitter", 1, async (t) => {
+            await set(t, taskMine.id, "in_progress");
+            await set(t, taskMine.id, "in_review");
+            await t.unsafe("reset role");
+            return t`select recipient_id from public.notifications where task_id = ${taskMine.id} and type = 'task_submitted' and recipient_id = ${U.admin} and actor_id = ${U.employee}`;
+          });
+          await as("employee", "0015: employees can't read others' review notifications", "deny", async (t) => {
+            await asWho(t, "admin");
+            await review(t, taskOwner.id, "approved");
+            await asWho(t, "employee");
+            return t`select id from public.notifications where task_id = ${taskOwner.id} and type = 'task_approved'`;
+          });
+          const one = async (t, q) => { const r = await q; if (r.length !== 1) throw Object.assign(new Error("rows"), { code: `rows:${r.length}` }); };
+          // Server-side deletes run without a signed-in user (as the auth admin does).
+          const asServer = async (t) => { await t.unsafe("reset role"); await t`select set_config('request.jwt.claims', '', true)`; };
+          await err("owner", "0016: the owner deletes a workspace with reviewed tasks (as in Settings)", V4("42501", "ok"), async (t) => {
+            await review(t, taskAdmin.id, "approved"); // assigned to the admin: the owner may review it
+            await one(t, t`delete from public.workspaces where id = ${wsA.id} returning id`);
+            await asServer(t);
+            await one(t, t`select 1 where not exists (select 1 from public.task_reviews where workspace_id = ${wsA.id})`);
+          });
+          await err("owner", "0016: deleting a reviewer keeps the decision, without the reviewer", V4("42501", "ok"), async (t) => {
+            await asWho(t, "admin");
+            await review(t, taskOwner.id, "approved", "Kept after I leave");
+            await asServer(t);
+            await t`delete from auth.users where id = ${U.admin}`;
+            await one(t, t`select id from public.task_reviews where task_id = ${taskOwner.id} and reviewer_id is null and note = 'Kept after I leave'`);
+          });
+          await err("owner", "0016: deleting an assignee keeps the decision, without the assignee", V4("42501", "ok"), async (t) => {
+            await review(t, taskAdmin.id, "rejected", "Needs another pass");
+            await asServer(t);
+            await t`delete from auth.users where id = ${U.admin}`;
+            await one(t, t`select id from public.task_reviews where task_id = ${taskAdmin.id} and assignee_id is null and decision = 'rejected'`);
+          });
+          await err("owner", "0016: even the server can't edit a review's feedback", "42501", async (t) => {
+            await review(t, taskAdmin.id, "rejected", "Original feedback");
+            await t.unsafe("reset role");
+            await t`update public.task_reviews set note = 'Softer feedback' where task_id = ${taskAdmin.id}`;
+          });
+          await err("owner", "0016: even the server can't remove a reviewer who still exists", "42501", async (t) => {
+            await review(t, taskAdmin.id, "approved");
+            await t.unsafe("reset role");
+            await t`update public.task_reviews set reviewer_id = null where task_id = ${taskAdmin.id}`;
+          });
+        }
         await as("admin", "0013: an admin can still move their own task through review", 1, (t) => set(t, taskAdmin.id, "in_progress"));
         await as("admin", "0013: an admin cancels and reopens a task", 1, async (t) => { await set(t, taskOthers.id, "cancelled"); return set(t, taskOthers.id, "todo"); });
         await as("admin", "0013: an admin deletes a task", 1, (t) => t`delete from public.tasks where id = ${taskRep.id} returning id`);

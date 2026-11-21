@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ChevronRight,
   CircleCheck,
+  ClipboardCheck,
   FolderKanban,
   ListChecks,
   MailPlus,
@@ -31,7 +32,9 @@ import {
 
 import { SETUP_DISMISSED_COOKIE, setupSteps, showSetupChecklist } from "@/lib/dashboard/logic";
 
-import { DashboardHeader, Panel, StatGrid } from "./sections";
+import { listAwaitingReview, listChangesRequested } from "@/lib/tasks/reviews";
+
+import { ChangesRequestedPanel, DashboardHeader, Panel, StatGrid } from "./sections";
 import { SetupChecklist } from "./setup-checklist";
 
 /** Owners and admins: the whole workspace at a glance. */
@@ -49,17 +52,19 @@ export async function AdminDashboard({
   today: string;
 }) {
   const data = await withRls(user, async (tx) => {
-    const [overview, health, overdue, workload, invites, setup] = await Promise.all([
+    const [overview, health, overdue, workload, invites, setup, review, sentBack] = await Promise.all([
       getWorkspaceOverview(tx, workspace.id, today),
       getProjectHealth(tx, workspace.id, today),
       listOpenTasks(tx, workspace.id, today, { kind: "overdue" }, 5),
       getTeamWorkload(tx, workspace.id, today),
       countPendingInvites(tx, workspace.id),
       getSetupProgress(tx, workspace.id),
+      listAwaitingReview(tx, workspace.id, user.id, 6),
+      listChangesRequested(tx, workspace.id, user.id, 5),
     ]);
-    return { overview, health, overdue, workload, invites, setup };
+    return { overview, health, overdue, workload, invites, setup, review, sentBack };
   });
-  const { overview, health, overdue, workload, invites, setup } = data;
+  const { overview, health, overdue, workload, invites, setup, review, sentBack } = data;
   const dismissed = (await cookies()).get(SETUP_DISMISSED_COOKIE)?.value === workspace.id;
   const maxOpen = Math.max(0, ...workload.map((w) => w.open));
 
@@ -107,6 +112,34 @@ export async function AdminDashboard({
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
+          <Panel
+            title="Awaiting your review"
+            description={
+              review.total > 0
+                ? `${review.total} submitted ${review.total === 1 ? "task" : "tasks"}, longest waiting first. Open one to approve it or request changes.`
+                : "Work submitted for review shows up here."
+            }
+            isEmpty={review.total === 0}
+            emptyIcon={ClipboardCheck}
+            emptyTitle="Nothing to review"
+            emptyDescription="Tasks assigned to you are reviewed by another owner or admin."
+          >
+            <ItemList>
+              {review.items.map((t) => (
+                <TaskRow key={t.id} task={t} today={today} />
+              ))}
+            </ItemList>
+            {review.total > review.items.length && (
+              <div className="border-t border-line px-5 py-3">
+                <Link href="/tasks?view=review" className="text-sm font-medium text-accent hover:underline">
+                  See all {review.total} awaiting review
+                </Link>
+              </div>
+            )}
+          </Panel>
+
+          <ChangesRequestedPanel items={sentBack} />
+
           <Panel
             title="Project health"
             description="Active and on-hold projects, soonest deadline first."

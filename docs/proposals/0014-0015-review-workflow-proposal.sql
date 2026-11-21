@@ -1,0 +1,61 @@
+-- =============================================================================
+-- APPLIED TO DEVELOPMENT (2026-11-21, owner-approved as part of phase 2).
+-- NOT applied to production (separate approval).
+-- Migrations 0014 + 0015 (permission model v2, phase 2): review workflow.
+-- SQL: drizzle/0014_review_types.sql, drizzle/0015_review_workflow.sql.
+-- Plan: docs/proposals/phase-2-review-workflow-plan.md (D1-D6, D8 as
+-- recommended; D7 changed: no bulk approval).
+--
+-- 0014 (types only): notification_type += task_submitted, task_approved,
+--   task_rejected, task_reopened; activity_action += task_approved,
+--   task_rejected, task_reopened. Separate because Postgres can't use an
+--   enum value in the transaction that adds it. Can't be removed later
+--   (Postgres has no "drop enum value"); unused values are harmless.
+--
+-- 0015 SCHEMA AND RLS
+--   New table task_reviews (id, task, workspace*, decision approved|rejected|
+--     reopened, note (required >= 3 chars for rejections, <= 2,000),
+--     reviewer*, assignee*, created_at*)   (* set by the database)
+--     RLS: SELECT like its task (my_task_ids member); INSERT only task,
+--     decision, note (column grant) for owners/admins of the task's
+--     workspace, reviewer = the caller; no UPDATE/DELETE grant, plus an
+--     append-only trigger (deletes only by cascade from the task).
+--   Triggers on task_reviews:
+--     prepare (BEFORE INSERT): locks the task row; owners/admins only; never
+--       a task assigned to yourself; approve/reject only from In review and
+--       only with an assignee; reopen only from Done.
+--     apply (AFTER INSERT): moves the task as the reviewer (approved ->
+--       Done + completed_at; rejected/reopened -> In progress).
+--     record (AFTER INSERT, SECURITY DEFINER): history entry task_approved/
+--       task_rejected/task_reopened; notification to the assignee (unless
+--       they're the reviewer) with review_id for the feedback preview.
+--   tasks: enforce_task_work_rules replaced: for owners/admins, Done,
+--     leaving Done, and sending In review work back require a matching
+--     review in the same transaction by the same person; nobody completes a
+--     task assigned to themselves. Employees/managers unchanged.
+--     New BEFORE INSERT trigger: API callers can't create tasks Done or
+--     Cancelled. New AFTER UPDATE OF status trigger (SECURITY DEFINER):
+--     moving to In review notifies the reporter if an active owner/admin,
+--     else every active owner/admin (never the submitter or the assignee).
+--   notifications: new nullable column review_id (FK, cascade) + check that
+--     review notification types carry one (written with type::text so 0014
+--     and 0015 can run in one transaction on production).
+--
+-- SECURITY: completion has exactly one path (a review by an owner/admin who
+--   isn't the assignee); enforced in the database for every request (direct
+--   updates, bulk edit, the board, forged roles). Reviews can't be edited or
+--   deleted. Two reviewers at once: the row lock makes the second fail on
+--   "only a task in review". Notifications stay recipient-only.
+--
+-- DATA: no existing data changes. Existing Done tasks stay Done (no review
+--   record: "completed before reviews").
+--
+-- TESTS (development; 0015 applied only in rolled-back transactions)
+--   test-rls --dry-run 0015 -> 339/339 (30 new review cases, 3 converted)
+--   test-rls on 0014 only    -> 309/309 (production-style schema still fine)
+--   0015 + rollback          -> 309/309, and policies, functions, triggers,
+--                               columns and constraints byte-identical.
+--
+-- ROLLBACK: docs/proposals/0015-review-workflow-rollback.sql (removes reviews
+-- and review notifications; history entries stay; 0014's values stay).
+-- =============================================================================

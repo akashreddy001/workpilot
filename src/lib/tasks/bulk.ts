@@ -20,7 +20,11 @@ const date = z
   .refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v));
 
 export const bulkChangeSchema = z.discriminatedUnion("field", [
-  z.object({ field: z.literal("status"), value: z.enum(TASK_STATUSES) }),
+  // No Done: every task is approved on its own from review (phase 2, D7).
+  z.object({
+    field: z.literal("status"),
+    value: z.enum(TASK_STATUSES).refine((v) => v !== "done", "Tasks are completed one at a time by approving them from review."),
+  }),
   z.object({ field: z.literal("assignee"), value: z.string().uuid().nullable() }),
   z.object({ field: z.literal("priority"), value: z.enum(TASK_PRIORITIES) }),
   z.object({ field: z.literal("dueDate"), value: date.nullable() }),

@@ -17,7 +17,8 @@ export async function updateOwnName(tx: RlsTx, userId: string, name: string): Pr
 /** Your own profile row (under RLS). */
 export async function getOwnProfile(tx: RlsTx, userId: string) {
   const [row] = await tx
-    .select({ name: users.name, email: users.email, createdAt: users.createdAt })
+    // Emails aren't readable as a column (migration 0018); yours comes from the function.
+    .select({ name: users.name, email: sql<string>`private.visible_email(${users.id})`, createdAt: users.createdAt })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);

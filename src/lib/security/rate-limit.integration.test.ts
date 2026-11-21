@@ -19,6 +19,7 @@ const me = randomUUID();
 const other = randomUUID();
 let ws = "";
 let taskId = "";
+let otherTask = "";
 const session = (id: string): SessionUser => ({ id, email: null, claims: { sub: id, role: "authenticated" } });
 
 beforeAll(async () => {
@@ -33,7 +34,9 @@ beforeAll(async () => {
     { workspaceId: ws, userId: other, role: "member" },
   ]);
   const [p] = await db.insert(projects).values({ workspaceId: ws, key: "RL", name: "Rate limits" }).returning({ id: projects.id });
-  [{ id: taskId }] = await db.insert(tasks).values({ projectId: p.id, title: "Chatty", reporterId: me }).returning({ id: tasks.id });
+  // Employees comment on tasks assigned to them (phase 3).
+  [{ id: taskId }] = await db.insert(tasks).values({ projectId: p.id, title: "Chatty", reporterId: me, assigneeId: me }).returning({ id: tasks.id });
+  [{ id: otherTask }] = await db.insert(tasks).values({ projectId: p.id, title: "Quiet", reporterId: me, assigneeId: other }).returning({ id: tasks.id });
 });
 
 afterAll(async () => {
@@ -54,6 +57,6 @@ describe("rate limits", () => {
     for (let i = 3; i < 10; i++) await withRls(session(me), (tx) => addComment(tx, actor, ws, taskId, `hello ${i}`));
     await expect(withRls(session(me), (tx) => addComment(tx, actor, ws, taskId, "one too many"))).rejects.toThrow(/commenting very quickly/);
     const otherActor: Actor = { userId: other, role: "member" };
-    await expect(withRls(session(other), (tx) => addComment(tx, otherActor, ws, taskId, "still fine"))).resolves.toBeTruthy();
+    await expect(withRls(session(other), (tx) => addComment(tx, otherActor, ws, otherTask, "still fine"))).resolves.toBeTruthy();
   });
 });

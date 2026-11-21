@@ -8,6 +8,7 @@ import { Card, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
 import { canCreateProject } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { listDepartments } from "@/lib/people/queries";
 import { listActiveMemberOptions } from "@/lib/projects/queries";
 
 import { createProjectAction } from "../actions";
@@ -19,7 +20,10 @@ async function NewProject() {
   const { user, actor, workspace } = await requireActiveWorkspace();
   // Employees can't create projects: hide the page (the action checks too).
   if (!canCreateProject(actor)) notFound();
-  const members = await withRls(user, (tx) => listActiveMemberOptions(tx, workspace.id));
+  const { members, departments } = await withRls(user, async (tx) => {
+    const [members, departments] = await Promise.all([listActiveMemberOptions(tx, workspace.id), listDepartments(tx, workspace.id)]);
+    return { members, departments };
+  });
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
@@ -30,8 +34,9 @@ async function NewProject() {
       <Card className="p-5 sm:p-6">
         <ProjectForm
           action={createProjectAction}
-          initial={{ name: "", key: "", description: "", status: "active", ownerId: user.id, startDate: "", dueDate: "" }}
+          initial={{ name: "", key: "", description: "", status: "active", ownerId: user.id, startDate: "", dueDate: "", departmentId: "" }}
           members={members}
+          departments={departments}
           submitLabel="Create project"
           cancelHref="/projects"
         />

@@ -17,12 +17,14 @@ type Values = {
   ownerId: string;
   startDate: string;
   dueDate: string;
+  departmentId: string;
 };
 
 export function ProjectForm({
   action: serverAction,
   initial,
   members,
+  departments,
   projectId,
   submitLabel,
   cancelHref,
@@ -30,6 +32,7 @@ export function ProjectForm({
   action: (prev: ProjectFormState, fd: FormData) => Promise<ProjectFormState>;
   initial: Values;
   members: { userId: string; name: string }[];
+  departments: { id: string; name: string }[];
   projectId?: string;
   submitLabel: string;
   cancelHref: string;
@@ -114,6 +117,20 @@ export function ProjectForm({
             <option value="">No owner</option>
             {members.map((m) => (
               <option key={m.userId} value={m.userId}>{m.name}</option>
+            ))}
+          </Select>
+        </Field>
+        <Field
+          id="departmentId"
+          label="Department"
+          hint="Its manager sees this project and its tasks. Without one, only owners, admins and the people assigned to its tasks see it."
+          error={err.departmentId}
+          className="sm:col-span-2"
+        >
+          <Select id="departmentId" name="departmentId" defaultValue={v.departmentId} invalid={err.departmentId} hasHint>
+            <option value="">No department</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>{d.name}</option>
             ))}
           </Select>
         </Field>

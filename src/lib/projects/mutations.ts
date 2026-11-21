@@ -38,6 +38,9 @@ function translate(error: unknown): never {
   if (code === "23505" && constraint === "projects_workspace_key_idx") {
     throw new FieldError("key", "Another project already uses this key.");
   }
+  if (code === "23503" && constraint === "projects_department_same_ws_fk") {
+    throw new FieldError("departmentId", "Choose a department of this workspace.");
+  }
   if (code === "23514") {
     // check_project_owner trigger
     throw new FieldError("ownerId", "The owner must be an active member of this workspace.");

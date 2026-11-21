@@ -1,9 +1,9 @@
 import "server-only";
 
-import { and, desc, eq, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { activityLog, taskReviews } from "@/db/schema";
+import { activityLog, departments, taskReviews } from "@/db/schema";
 import { namesFor } from "@/lib/notifications/queries";
 
 import { decodeCursor, describeActivity, encodeCursor, referencedUserIds, type ActivityAction, type ActivityContext } from "./format";
@@ -82,8 +82,27 @@ export async function listActivity(
     for (const id of referencedUserIds(r)) ids.add(id);
   }
   const names = await namesFor(tx, [...ids]);
+  // Department names for "moved to department" entries (departments are visible to every member).
+  const deptIds = new Set<string>();
+  for (const r of page) {
+    if (r.action !== "project_department_changed") continue;
+    const d = r.details as Record<string, unknown>;
+    for (const v of [d.from, d.to]) if (typeof v === "string") deptIds.add(v);
+  }
+  const deptNames = deptIds.size
+    ? new Map((await tx.select({ id: departments.id, name: departments.name }).from(departments).where(inArray(departments.id, [...deptIds]))).map((x) => [x.id, x.name]))
+    : new Map<string, string>();
+  const enrich = (r: (typeof page)[number]) => {
+    const d = r.details as Record<string, unknown>;
+    if (r.reviewNote) return { ...r, details: { ...d, note: r.reviewNote } };
+    if (r.action === "project_department_changed") {
+      const name = (v: unknown) => (typeof v === "string" ? (deptNames.get(v) ?? "a deleted department") : null);
+      return { ...r, details: { ...d, fromName: name(d.from), toName: name(d.to) } };
+    }
+    return r;
+  };
   const context: ActivityContext = scope.kind;
-  const items = page.map((r) => (r.reviewNote ? { ...r, details: { ...(r.details as Record<string, unknown>), note: r.reviewNote } } : r)).map((r) => ({
+  const items = page.map(enrich).map((r) => ({
     id: r.id,
     action: r.action,
     actorId: r.actorId,

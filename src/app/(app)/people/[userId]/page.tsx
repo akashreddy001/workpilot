@@ -93,13 +93,16 @@ async function Profile({ params }: { params: Promise<{ userId: string }> }) {
           </div>
           <dl className="mt-5 grid gap-3 border-t border-line pt-5 text-sm sm:grid-cols-3">
             {/* min-w-0 lets the grid cell shrink, so a long address is cut with "…" instead of overflowing. */}
-            <div className="flex min-w-0 items-center gap-2 text-muted">
-              <Mail className="size-4 shrink-0" aria-hidden />
-              <dt className="sr-only">Email</dt>
-              <dd className="min-w-0 truncate">
-                <a href={`mailto:${member.email}`} title={member.email} className="text-fg hover:underline">{member.email}</a>
-              </dd>
-            </div>
+            {/* Emails only for owners/admins and on your own profile (private.visible_email). */}
+            {member.email && (
+              <div className="flex min-w-0 items-center gap-2 text-muted">
+                <Mail className="size-4 shrink-0" aria-hidden />
+                <dt className="sr-only">Email</dt>
+                <dd className="min-w-0 truncate">
+                  <a href={`mailto:${member.email}`} title={member.email} className="text-fg hover:underline">{member.email}</a>
+                </dd>
+              </div>
+            )}
             <div className="flex min-w-0 items-center gap-2 text-muted">
               <Building2 className="size-4 shrink-0" aria-hidden />
               <dt className="sr-only">Department</dt>

@@ -21,6 +21,8 @@ export type ProjectListItem = {
   dueDate: string | null;
   ownerId: string | null;
   ownerName: string | null;
+  departmentId: string | null;
+  departmentName: string | null;
   total: number;
   done: number;
   cancelled: number;
@@ -32,12 +34,14 @@ const listColumns = (today: string) => ({
   id: projects.id,
   key: projects.key,
   name: projects.name,
-  description: projects.description,
+  description: sql<string | null>`private.project_description(${projects.id})`,
   status: projects.status,
   startDate: projects.startDate,
   dueDate: projects.dueDate,
   ownerId: projects.ownerId,
-  ownerName: sql<string | null>`coalesce(nullif(${users.name}, ''), ${users.email})`,
+  ownerName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
+  departmentId: projects.departmentId,
+  departmentName: sql<string | null>`(select d.name from public.departments d where d.id = ${projects.departmentId})`,
   total: sql<number>`count(${tasks.id})`,
   done: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done')`,
   cancelled: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'cancelled')`,
@@ -93,7 +97,7 @@ export async function listProjects(
         term ? or(ilike(projects.name, term), ilike(projects.key, term)) : undefined,
       ),
     )
-    .groupBy(projects.id, users.name, users.email)
+    .groupBy(projects.id, users.name)
     .having(
       query.overdue
         ? sql`(${projects.status} in ('active','on_hold') and ${projects.dueDate} < ${today}) or count(${tasks.id}) filter (where ${OPEN_TASK} and ${tasks.dueDate} < ${today}) > 0`
@@ -132,7 +136,7 @@ export async function getProject(
     .leftJoin(tasks, eq(tasks.projectId, projects.id))
     .leftJoin(users, eq(users.id, projects.ownerId))
     .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, projectId)))
-    .groupBy(projects.id, users.name, users.email)
+    .groupBy(projects.id, users.name)
     .limit(1);
   if (!row) return null;
   const { todo, inProgress, inReview, createdAt, updatedAt, ...rest } = row;
@@ -168,7 +172,7 @@ export async function listProjectTasks(
       dueDate: tasks.dueDate,
       projectKey: projects.key,
       projectName: projects.name,
-      assigneeName: sql<string | null>`coalesce(nullif(${users.name}, ''), ${users.email})`,
+      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -185,14 +189,25 @@ export async function listProjectTasks(
 export type MemberOption = { userId: string; name: string };
 
 /** Active members, for owner/assignee pickers. */
+/**
+ * Who can be @mentioned on a task: the active members who can see it
+ * (private.task_audience, migration 0018). Empty if the caller can't see it.
+ */
+export async function listTaskAudience(tx: RlsTx, taskId: string): Promise<MemberOption[]> {
+  const rows = await tx.execute<{ userId: string; name: string }>(
+    sql`select user_id as "userId", name from private.task_audience(${taskId}::uuid) order by lower(name)`,
+  );
+  return [...rows];
+}
+
 export async function listActiveMemberOptions(tx: RlsTx, workspaceId: string): Promise<MemberOption[]> {
   return tx
     .select({
       userId: workspaceMembers.userId,
-      name: sql<string>`coalesce(nullif(${users.name}, ''), ${users.email})`,
+      name: sql<string>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
     })
     .from(workspaceMembers)
     .innerJoin(users, eq(users.id, workspaceMembers.userId))
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.status, "active")))
-    .orderBy(asc(sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`));
+    .orderBy(asc(sql`lower(coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member'))`));
 }

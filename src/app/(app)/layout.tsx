@@ -20,7 +20,7 @@ async function Frame({ children }: { children: ReactNode }) {
     // Runs as the user under RLS (users_select allows reading your own row).
     withRls(user, async (tx) => {
       const [[row], unread] = await Promise.all([
-        tx.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, user.id)).limit(1),
+        tx.select({ name: users.name }).from(users).where(eq(users.id, user.id)).limit(1),
         countUnread(tx, user.id, workspace.id),
       ]);
       return { profile: row, unread };
@@ -33,8 +33,8 @@ async function Frame({ children }: { children: ReactNode }) {
       workspace={{ name: workspace.name, roleLabel: ROLE_LABEL[actor.role] }}
       user={{
         id: user.id,
-        name: profile?.name || profile?.email || user.email || "You",
-        email: profile?.email ?? user.email ?? "",
+        name: profile?.name || user.email || "You",
+        email: user.email ?? "",
       }}
       nav={navFor(actor.role, superAdmin)}
       unread={unread}

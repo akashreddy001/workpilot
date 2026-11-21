@@ -236,17 +236,11 @@ test.describe("everyday workflows (Stage 9)", () => {
     await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
   });
 
-  test("the owner sees the getting-started checklist and can hide it", async ({ page }) => {
+  test("the getting-started checklist is gone once every step is done", async ({ page }) => {
+    // The fixture has people, projects, tasks and (phase 3) departments: all four steps.
     await signIn(page, f().owner.email);
-    const checklist = page.getByRole("main").getByText("Get your workspace ready");
-    await expect(checklist).toBeVisible();
-    // The fixture has people, a project and a task, but no department.
-    await expect(page.getByRole("main")).toContainText("3 of 4 done");
-    await expect(page.getByRole("link", { name: "Add a department" })).toHaveAttribute("href", "/people/departments");
-    await page.getByRole("button", { name: "Hide this checklist" }).click();
-    await expect(checklist).toHaveCount(0);
-    await page.reload();
-    await expect(checklist).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: /Welcome back/ })).toBeVisible();
+    await expect(page.getByRole("main").getByText("Get your workspace ready")).toHaveCount(0);
   });
 
   test("owners see how to hand over ownership instead of a leave button", async ({ page }) => {
@@ -320,7 +314,7 @@ test.describe("reports (Stage 10)", () => {
     const body = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString("utf8"));
     expect(body.startsWith("﻿Name,Role,Department,Open,Overdue,Due in the next 7 days,Completed in period\r\n")).toBe(true);
     // Ezra: the launch-notes task open; the review test's task approved (completed this period).
-    expect(body).toContain("Ezra Employee,Employee,,1,0,1,1");
+    expect(body).toContain("Ezra Employee,Employee,Delivery,1,0,1,1");
   });
 
   test("employees don't get reports or the CSV", async ({ page }) => {
@@ -376,13 +370,61 @@ test.describe("checklists and labels (Stage 11)", () => {
     await ctx.close();
   });
 
-  test("a colleague who isn't on the task sees the checklist read-only", async ({ page }) => {
+  test("a colleague who isn't on the task can't open it at all (phase 3)", async ({ page }) => {
     await signIn(page, f().longmail.email);
     await page.goto(`/tasks/${f().taskId}`);
-    await expect(page.getByRole("heading", { name: "Checklist" })).toBeVisible();
-    await expect(page.getByLabel("New checklist item")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Edit labels" })).toHaveCount(0);
-    for (const box of await page.getByRole("checkbox").all()) await expect(box).toBeDisabled();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await expect(page.getByText("Prepare launch notes")).toHaveCount(0);
+  });
+
+  test("phase 3: employees see only their own work; managers their department; emails stay private", async ({ page, browser }) => {
+    // Employee: no People directory, no colleagues' tasks, no project description.
+    await signIn(page, f().employee.email);
+    await expect(page.getByRole("navigation", { name: /main|workspace/i }).getByRole("link", { name: "People" })).toHaveCount(0);
+    await page.goto("/people");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await page.goto(`/projects/${f().otherProjectId}`);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await page.goto(`/projects/${f().projectId}`);
+    await expect(page.getByRole("heading", { name: "End to end", level: 1 })).toBeVisible();
+    await expect(page.getByText("Internal launch plan")).toHaveCount(0);
+    await page.goto("/tasks?view=all");
+    await expect(page.getByRole("link", { name: "Interview users", exact: true })).toHaveCount(0);
+
+    // Manager (Delivery): sees the department's project and description, no emails, not Research.
+    const mgrCtx = await browser.newContext();
+    const mgr = await mgrCtx.newPage();
+    await signIn(mgr, f().manager.email);
+    await mgr.goto(`/projects/${f().projectId}`);
+    await expect(mgr.getByText("Internal launch plan")).toBeVisible();
+    await mgr.goto(`/projects/${f().otherProjectId}`);
+    await expect(mgr.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    await mgr.goto(`/people/${f().employee.id}`);
+    await expect(mgr.getByRole("heading", { name: f().employee.name })).toBeVisible();
+    await expect(mgr.getByText(f().employee.email)).toHaveCount(0);
+
+    // Admin gives the manager access to Research; the manager then sees it.
+    const admCtx = await browser.newContext();
+    const adm = await admCtx.newPage();
+    await signIn(adm, f().admin.email);
+    await adm.goto(`/projects/${f().otherProjectId}`);
+    await adm.getByLabel("Manager").selectOption({ label: `${f().manager.name} (Delivery)` });
+    await adm.getByRole("button", { name: "Give access" }).click();
+    await expect(adm.getByRole("status")).toHaveText("Access given.");
+    await expect(adm.getByRole("list", { name: "Managers with access" })).toContainText(f().manager.name);
+    await mgr.goto(`/projects/${f().otherProjectId}`);
+    await expect(mgr.getByRole("heading", { name: "Research study", level: 1 })).toBeVisible();
+    await expect(mgr.getByRole("link", { name: "Interview users", exact: true })).toBeVisible();
+    // ...and takes it back.
+    await adm.getByRole("button", { name: `Remove ${f().manager.name}'s access` }).click();
+    await expect(adm.getByRole("status")).toHaveText("Access removed.");
+    await mgr.goto(`/projects/${f().otherProjectId}`);
+    await expect(mgr.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+    // The admin sees emails.
+    await adm.goto(`/people/${f().employee.id}`);
+    await expect(adm.getByRole("link", { name: f().employee.email })).toBeVisible();
+    await admCtx.close();
+    await mgrCtx.close();
   });
 
   test("an owner creates a label, puts it on a task, and filters the list and board by it", async ({ page }) => {
@@ -417,11 +459,12 @@ test.describe("regression (Stage 12)", () => {
     await page.getByLabel("New department name").fill("Field Ops");
     await page.getByRole("button", { name: "Add" }).click();
     await expect(page.getByText("Field Ops", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /Rename/ }).last().click();
+    const row = (name: string) => page.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    await row("Field Ops").getByRole("button", { name: /Rename/ }).click();
     await page.getByLabel("Department name", { exact: true }).fill("Field Operations");
     await page.getByRole("button", { name: "Save name" }).click();
     await expect(page.getByText("Field Operations", { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /^Delete$/ }).last().click();
+    await row("Field Operations").getByRole("button", { name: /^Delete$/ }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Delete department" }).click();
     await expect(page.getByText("Field Operations", { exact: true })).toHaveCount(0);
   });

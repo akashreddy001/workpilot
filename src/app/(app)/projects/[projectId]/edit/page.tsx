@@ -9,6 +9,7 @@ import { withRls } from "@/db/rls";
 import { canDeleteProject, canUpdateProject } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { todayIso } from "@/lib/dashboard/logic";
+import { listDepartments } from "@/lib/people/queries";
 import { uuid } from "@/lib/people/schemas";
 import { getProject, listActiveMemberOptions } from "@/lib/projects/queries";
 
@@ -28,11 +29,11 @@ async function EditProject({ params }: { params: Promise<{ projectId: string }> 
   const data = await withRls(user, async (tx) => {
     const project = await getProject(tx, workspace.id, projectId, todayIso());
     if (!project) return null;
-    const members = await listActiveMemberOptions(tx, workspace.id);
-    return { project, members };
+    const [members, departments] = await Promise.all([listActiveMemberOptions(tx, workspace.id), listDepartments(tx, workspace.id)]);
+    return { project, members, departments };
   });
   if (!data) notFound();
-  const { project, members } = data;
+  const { project, members, departments } = data;
   // A current owner who is no longer active still shows up as the selection.
   const options =
     project.ownerId && !members.some((m) => m.userId === project.ownerId)
@@ -57,7 +58,9 @@ async function EditProject({ params }: { params: Promise<{ projectId: string }> 
             ownerId: project.ownerId ?? "",
             startDate: project.startDate ?? "",
             dueDate: project.dueDate ?? "",
+            departmentId: project.departmentId ?? "",
           }}
+          departments={departments}
           members={options}
           submitLabel="Save changes"
           cancelHref={`/projects/${project.id}`}

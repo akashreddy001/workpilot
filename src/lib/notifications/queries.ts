@@ -37,7 +37,7 @@ function reviewPreview(note: string | null): string | null {
 export async function namesFor(tx: RlsTx, ids: string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
   const rows = await tx
-    .select({ id: users.id, name: sql<string>`coalesce(nullif(${users.name}, ''), ${users.email})` })
+    .select({ id: users.id, name: sql<string>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')` })
     .from(users)
     .where(inArray(users.id, ids));
   return new Map(rows.map((r) => [r.id, r.name]));
@@ -61,7 +61,7 @@ export async function listNotifications(
       readAt: notifications.readAt,
       createdAt: notifications.createdAt,
       actorId: notifications.actorId,
-      actorName: sql<string | null>`coalesce(nullif(${users.name}, ''), ${users.email})`,
+      actorName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
       taskId: tasks.id,
       taskNumber: tasks.number,
       taskTitle: tasks.title,

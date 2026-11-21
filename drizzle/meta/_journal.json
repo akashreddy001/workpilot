@@ -120,6 +120,27 @@
       "when": 1795254549851,
       "tag": "0016_review_cascades",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795262920855,
+      "tag": "0017_visibility_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795262925888,
+      "tag": "0018_department_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795270127168,
+      "tag": "0019_project_access_index",
+      "breakpoints": true
     }
   ]
 }

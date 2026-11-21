@@ -34,7 +34,7 @@ function viewFilter(view: TaskListQuery["view"], userId: string) {
 
 const assignee = aliasedTable(users, "assignee");
 const reporter = aliasedTable(users, "reporter");
-const displayName = (u: typeof users) => sql<string | null>`coalesce(nullif(${u.name}, ''), ${u.email})`;
+const displayName = (u: typeof users) => sql<string | null>`coalesce(nullif(btrim(${u.name}), ''), 'Unnamed member')`;
 
 export type TaskDetail = {
   id: string;

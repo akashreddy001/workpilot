@@ -2,9 +2,9 @@ import {
   AlertTriangle,
   CalendarClock,
   CircleCheck,
-  Hand,
   ListChecks,
   MessageSquare,
+  Undo2,
 } from "lucide-react";
 
 import { CommentRow, ItemList, TaskRow } from "@/components/app/work-items";
@@ -36,17 +36,17 @@ export async function EmployeeDashboard({
   today: string;
 }) {
   const data = await withRls(user, async (tx) => {
-    const [counts, mine, dueSoon, grabs, comments, sentBack] = await Promise.all([
+    // Phase 3: employees see only their own work (no unassigned tasks).
+    const [counts, mine, dueSoon, comments, sentBack] = await Promise.all([
       countMyTasks(tx, workspace.id, user.id, today),
       listOpenTasks(tx, workspace.id, today, { kind: "assignedTo", userId: user.id }, 8),
       listOpenTasks(tx, workspace.id, today, { kind: "dueWithin", userId: user.id, days: 7 }, 5),
-      listOpenTasks(tx, workspace.id, today, { kind: "unassigned" }, 5),
       getRecentCommentsForUser(tx, workspace.id, user.id, 5),
-      listChangesRequested(tx, workspace.id, user.id, 5),
+      listChangesRequested(tx, workspace.id, user.id, 20),
     ]);
-    return { counts, mine, dueSoon, grabs, comments, sentBack };
+    return { counts, mine, dueSoon, comments, sentBack };
   });
-  const { counts, mine, dueSoon, grabs, comments, sentBack } = data;
+  const { counts, mine, dueSoon, comments, sentBack } = data;
 
   return (
     <div className="space-y-8">
@@ -54,7 +54,7 @@ export async function EmployeeDashboard({
         firstName={firstName}
         workspaceName={workspace.name}
         roleLabel={roleLabel}
-        description="Your tasks, what's due soon, and what's waiting to be assigned."
+        description="Your tasks, what's due soon, and any feedback on your work."
       />
 
       <StatGrid>
@@ -67,7 +67,13 @@ export async function EmployeeDashboard({
           tone={counts.overdue > 0 ? "danger" : "success"}
           hint={counts.overdue > 0 ? "Past their due date" : "You're on schedule"}
         />
-        <Stat label="Unassigned" value={counts.unassigned} icon={Hand} tone="neutral" hint="Waiting for an owner or admin to assign" />
+        <Stat
+          label="Changes requested"
+          value={sentBack.length}
+          icon={Undo2}
+          tone={sentBack.length > 0 ? "warning" : "neutral"}
+          hint={sentBack.length > 0 ? "Feedback to act on" : "Nothing sent back"}
+        />
       </StatGrid>
 
       <div className="grid gap-6 xl:grid-cols-3">
@@ -83,21 +89,6 @@ export async function EmployeeDashboard({
           >
             <ItemList>
               {mine.map((t) => (
-                <TaskRow key={t.id} task={t} today={today} showAssignee={false} />
-              ))}
-            </ItemList>
-          </Panel>
-
-          <Panel
-            title="Unassigned tasks"
-            description="Waiting to be assigned by an owner or admin."
-            isEmpty={grabs.length === 0}
-            emptyIcon={Hand}
-            emptyTitle="Nothing waiting"
-            emptyDescription="Unassigned tasks in your workspace will show up here."
-          >
-            <ItemList>
-              {grabs.map((t) => (
                 <TaskRow key={t.id} task={t} today={today} showAssignee={false} />
               ))}
             </ItemList>

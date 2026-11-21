@@ -32,7 +32,8 @@ export async function ManagerDashboard({
   const data = await withRls(user, async (tx) => {
     const [overview, myProjects, unassigned, dueSoon, counts, sentBack] = await Promise.all([
       getWorkspaceOverview(tx, workspace.id, today),
-      getProjectHealth(tx, workspace.id, today, { ownerId: user.id, limit: 50 }),
+      // Phase 3: the database limits these to the department (and granted projects).
+      getProjectHealth(tx, workspace.id, today, { limit: 50 }),
       listOpenTasks(tx, workspace.id, today, { kind: "unassigned" }, 6),
       listOpenTasks(tx, workspace.id, today, { kind: "dueWithin", days: 7 }, 6),
       countMyTasks(tx, workspace.id, user.id, today),
@@ -48,12 +49,12 @@ export async function ManagerDashboard({
         firstName={firstName}
         workspaceName={workspace.name}
         roleLabel={roleLabel}
-        description="Your projects, the team's queue and this week's deadlines."
+        description="Your department's projects, its queue and this week's deadlines."
       />
 
       <StatGrid>
-        <Stat label="My projects" value={myProjects.length} icon={FolderKanban} tone="accent" hint="Projects you own" />
-        <Stat label="Team open tasks" value={overview.tasks.open} icon={ListChecks} tone="info" hint={`${overview.tasks.overdue} overdue`} />
+        <Stat label="Department projects" value={myProjects.length} icon={FolderKanban} tone="accent" hint="Including projects shared with you" />
+        <Stat label="Department open tasks" value={overview.tasks.open} icon={ListChecks} tone="info" hint={`${overview.tasks.overdue} overdue`} />
         <Stat
           label="Unassigned"
           value={counts.unassigned}
@@ -61,19 +62,19 @@ export async function ManagerDashboard({
           tone={counts.unassigned > 0 ? "warning" : "success"}
           hint={counts.unassigned > 0 ? "Waiting for an owner" : "All tasks assigned"}
         />
-        <Stat label="Due this week" value={counts.teamDueThisWeek} icon={CalendarClock} tone="neutral" hint="Across the team" />
+        <Stat label="Due this week" value={counts.teamDueThisWeek} icon={CalendarClock} tone="neutral" hint="In your department" />
       </StatGrid>
 
       <div className="grid gap-6 xl:grid-cols-3">
         <div className="space-y-6 xl:col-span-2">
           <ChangesRequestedPanel items={sentBack} />
           <Panel
-            title="My projects"
-            description="Projects where you're the owner."
+            title="Department projects"
+            description="Your department's projects, and any an owner or admin shared with you."
             isEmpty={myProjects.length === 0}
             emptyIcon={FolderKanban}
-            emptyTitle="You don't own any projects yet"
-            emptyDescription="Projects assigned to you as owner will show their progress here."
+            emptyTitle="No department projects yet"
+            emptyDescription="An owner or admin sets each project's department. Your department's projects will show their progress here."
           >
             <ItemList>
               {myProjects.slice(0, 6).map((p) => (
@@ -84,7 +85,7 @@ export async function ManagerDashboard({
 
           <Panel
             title="Unassigned tasks"
-            description="Open tasks without an owner. An owner or admin assigns them."
+            description="Open tasks in your department without an assignee. An owner or admin assigns them."
             isEmpty={unassigned.length === 0}
             emptyIcon={Inbox}
             emptyTitle="Queue is clear"
@@ -109,7 +110,7 @@ export async function ManagerDashboard({
 
           <Panel
             title="Due this week"
-            description="Next 7 days, across the team."
+            description="Next 7 days, in your department."
             isEmpty={dueSoon.length === 0}
             emptyIcon={CircleCheck}
             emptyTitle="No deadlines this week"

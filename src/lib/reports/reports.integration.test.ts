@@ -23,7 +23,8 @@ import {
 } from "./queries";
 
 const tag = randomUUID().slice(0, 8);
-const U = { mgr: randomUUID(), design: randomUUID(), sales: randomUUID(), idle: randomUUID(), bOwner: randomUUID() };
+// "mgr" (Mia) is an admin here: workspace-wide reports. "lead" is the Design department's manager (phase 3).
+const U = { mgr: randomUUID(), design: randomUUID(), sales: randomUUID(), idle: randomUUID(), bOwner: randomUUID(), lead: randomUUID() };
 type Who = keyof typeof U;
 let wsA = "";
 let wsB = "";
@@ -42,7 +43,7 @@ const as = <T>(k: Who, fn: Parameters<typeof withRls<T>>[1]) => withRls(session(
 const daysAgo = (d: number) => new Date(Date.now() - d * 86_400_000);
 
 beforeAll(async () => {
-  const names: Record<Who, string> = { mgr: "Mia Manager", design: "Dina Design", sales: "Sam Sales", idle: "Ivy Idle", bOwner: "Bo Other" };
+  const names: Record<Who, string> = { mgr: "Mia Manager", design: "Dina Design", sales: "Sam Sales", idle: "Ivy Idle", bOwner: "Bo Other", lead: "Dee Designlead" };
   for (const k of Object.keys(U) as Who[]) {
     await db.execute(sql`
       insert into auth.users (instance_id, id, aud, role, email, raw_user_meta_data, created_at, updated_at)
@@ -54,13 +55,14 @@ beforeAll(async () => {
   [{ id: deptDesign }] = await db.insert(departments).values({ workspaceId: wsA, name: "Design" }).returning({ id: departments.id });
   [{ id: deptSales }] = await db.insert(departments).values({ workspaceId: wsA, name: "Sales" }).returning({ id: departments.id });
   await db.insert(workspaceMembers).values([
-    { workspaceId: wsA, userId: U.mgr, role: "manager" },
+    { workspaceId: wsA, userId: U.mgr, role: "admin" },
+    { workspaceId: wsA, userId: U.lead, role: "manager", departmentId: deptDesign },
     { workspaceId: wsA, userId: U.design, role: "member", departmentId: deptDesign },
     { workspaceId: wsA, userId: U.sales, role: "member", departmentId: deptSales },
     { workspaceId: wsA, userId: U.idle, role: "member", departmentId: deptDesign },
     { workspaceId: wsB, userId: U.bOwner, role: "owner" },
   ]);
-  [{ id: projWeb }] = await db.insert(projects).values({ workspaceId: wsA, key: "WEB", name: "Website" }).returning({ id: projects.id });
+  [{ id: projWeb }] = await db.insert(projects).values({ workspaceId: wsA, key: "WEB", name: "Website", departmentId: deptDesign }).returning({ id: projects.id });
   [{ id: projApp }] = await db.insert(projects).values({ workspaceId: wsA, key: "APP", name: "App", status: "on_hold" }).returning({ id: projects.id });
   const [{ id: projB }] = await db.insert(projects).values({ workspaceId: wsB, key: "B", name: "B project" }).returning({ id: projects.id });
 
@@ -87,6 +89,18 @@ afterAll(async () => {
 });
 
 describe("report queries", () => {
+  it("a department manager's reports cover only their department (phase 3)", async () => {
+    // Design owns the Website project; the App project has no department.
+    expect(await as("lead", (tx) => getReportSummary(tx, wsA, today, from, all))).toEqual({
+      open: 3, overdue: 2, dueThisWeek: 1, unassigned: 0, completed: 2,
+    });
+    const people = (await as("lead", (tx) => getWorkloadReport(tx, wsA, today, from, all))).map((r) => r.name);
+    expect(people).toEqual(expect.arrayContaining(["Dina Design", "Ivy Idle", "Dee Designlead"]));
+    expect(people).not.toContain("Sam Sales"); // another department
+    expect((await as("lead", (tx) => getProjectProgress(tx, wsA, today, all))).map((p) => p.key)).toEqual(["WEB"]);
+    expect((await as("lead", (tx) => listOverdueTasks(tx, wsA, today, all))).rows.map((r) => r.title).sort()).toEqual(["Late design", "Older late design"]);
+  });
+
   it("summary counts the whole workspace", async () => {
     expect(await as("mgr", (tx) => getReportSummary(tx, wsA, today, from, all))).toEqual({
       open: 5, overdue: 3, dueThisWeek: 1, unassigned: 1, completed: 2,
@@ -98,6 +112,7 @@ describe("report queries", () => {
     expect(rows.map((r) => [r.name, r.open, r.overdue, r.dueThisWeek, r.completed])).toEqual([
       ["Dina Design", 3, 2, 1, 0],
       ["Sam Sales", 1, 0, 0, 2],
+      ["Dee Designlead", 0, 0, 0, 0],
       ["Ivy Idle", 0, 0, 0, 0],
       ["Mia Manager", 0, 0, 0, 0],
     ]);
@@ -107,7 +122,7 @@ describe("report queries", () => {
   it("department filter limits both the people and the tasks", async () => {
     const q: ReportQuery = { ...all, department: deptDesign };
     const rows = await as("mgr", (tx) => getWorkloadReport(tx, wsA, today, from, q));
-    expect(rows.map((r) => r.name)).toEqual(["Dina Design", "Ivy Idle"]);
+    expect(rows.map((r) => r.name)).toEqual(["Dina Design", "Dee Designlead", "Ivy Idle"]);
     // Unassigned and Sales tasks drop out of the summary.
     expect(await as("mgr", (tx) => getReportSummary(tx, wsA, today, from, q))).toEqual({
       open: 3, overdue: 2, dueThisWeek: 1, unassigned: 0, completed: 0,
@@ -118,7 +133,7 @@ describe("report queries", () => {
     const q: ReportQuery = { ...all, project: projApp };
     expect((await as("mgr", (tx) => getReportSummary(tx, wsA, today, from, q))).open).toBe(2);
     const rows = await as("mgr", (tx) => getWorkloadReport(tx, wsA, today, from, q));
-    expect(rows).toHaveLength(4);
+    expect(rows).toHaveLength(5);
     expect(rows.find((r) => r.name === "Sam Sales")?.open).toBe(1);
   });
 

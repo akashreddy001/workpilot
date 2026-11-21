@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { db } from "@/db";
 import { withRls } from "@/db/rls";
 import {
+  departments,
   projects,
   taskComments,
   tasks,
@@ -64,13 +65,16 @@ beforeAll(async () => {
     { workspaceId: wsB, userId: U.outsider, role: "owner" },
   ]);
 
+  // Phase 3: the manager and the employee work in Delivery, which owns WEB and OPS.
+  const [dept] = await db.insert(departments).values({ workspaceId: wsA, name: "Delivery" }).returning({ id: departments.id });
+  await db.update(workspaceMembers).set({ departmentId: dept.id }).where(and(eq(workspaceMembers.workspaceId, wsA), inArray(workspaceMembers.userId, [U.manager, U.employee])));
   const [web] = await db
     .insert(projects)
-    .values({ workspaceId: wsA, key: "WEB", name: "Website", ownerId: U.manager, dueDate: "2026-12-01" })
+    .values({ workspaceId: wsA, key: "WEB", name: "Website", ownerId: U.manager, dueDate: "2026-12-01", departmentId: dept.id })
     .returning();
   const [ops] = await db
     .insert(projects)
-    .values({ workspaceId: wsA, key: "OPS", name: "Ops", status: "on_hold" })
+    .values({ workspaceId: wsA, key: "OPS", name: "Ops", status: "on_hold", departmentId: dept.id })
     .returning();
   await db.insert(projects).values({ workspaceId: wsA, key: "OLD", name: "Old", status: "completed" });
   const [secret] = await db
@@ -156,7 +160,10 @@ describe("dashboard queries (as each role, under RLS)", () => {
     );
     expect(soon.map((t) => t.title)).toEqual(["Mine this week"]);
     const grabs = await withRls(asUser(U.employee), (tx) => listOpenTasks(tx, wsA, TODAY, { kind: "unassigned" }));
-    expect(grabs.map((t) => t.title)).toEqual(["Unassigned"]);
+    // Employees don't see unassigned tasks (phase 3); the department's manager does.
+    expect(grabs).toEqual([]);
+    const managerGrabs = await withRls(asUser(U.manager), (tx) => listOpenTasks(tx, wsA, TODAY, { kind: "unassigned" }));
+    expect(managerGrabs.map((t) => t.title)).toEqual(["Unassigned"]);
   });
 
   it("overdue list never includes another workspace's tasks", async () => {
@@ -166,7 +173,7 @@ describe("dashboard queries (as each role, under RLS)", () => {
 
   it("stat counts for an employee", async () => {
     const c = await withRls(asUser(U.employee), (tx) => countMyTasks(tx, wsA, U.employee, TODAY));
-    expect(c).toEqual({ open: 2, overdue: 1, dueThisWeek: 1, unassigned: 1, teamDueThisWeek: 1 });
+    expect(c).toEqual({ open: 2, overdue: 1, dueThisWeek: 1, unassigned: 0, teamDueThisWeek: 1 }); // no unassigned for employees (phase 3)
   });
 
   it("team workload lists active members only, busiest first", async () => {

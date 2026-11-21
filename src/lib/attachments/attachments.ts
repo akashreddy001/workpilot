@@ -35,7 +35,7 @@ export async function listAttachments(tx: RlsTx, workspaceId: string, taskId: st
       contentType: taskAttachments.contentType,
       sizeBytes: taskAttachments.sizeBytes,
       uploadedBy: taskAttachments.uploadedBy,
-      uploaderName: sql<string | null>`coalesce(nullif(${users.name}, ''), ${users.email})`,
+      uploaderName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
       uploadedAt: taskAttachments.uploadedAt,
     })
     .from(taskAttachments)

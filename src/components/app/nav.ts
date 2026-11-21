@@ -31,7 +31,8 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/my-week", label: "My week", icon: "week" },
   { href: "/tasks", label: "Tasks", icon: "tasks" },
   { href: "/projects", label: "Projects", icon: "projects" },
-  { href: "/people", label: "People", icon: "people" },
+  // Employees have no directory (phase 3, D5): only the names their work needs.
+  { href: "/people", label: "People", icon: "people", minRole: "manager" },
   { href: "/activity", label: "Activity", icon: "activity", minRole: "manager" },
   { href: "/reports", label: "Reports", icon: "reports", minRole: "manager" },
   { href: "/settings", label: "Settings", icon: "settings", minRole: "admin" },

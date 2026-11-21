@@ -119,6 +119,16 @@ const PROJECTS = [
   ["NEWS", "Client newsletter relaunch", "A quarterly newsletter for clients. Paused until the onboarding portal launches.", "on_hold", "meera", "priya", -20, 70],
 ];
 
+// Phase 3: each project's department (its manager sees it). Plan D3.
+const PROJECT_DEPARTMENT = {
+  ONB: "Client Services",
+  NEWS: "Client Services",
+  SCAN: "Digitisation",
+  RET: "Records Management",
+  ISO: "Quality & Compliance",
+  MOVE: "Operations",
+};
+
 // Task: [title, assignee | null, status, priority, due (days from today) | null, labels, reporter?]
 // Status: T todo, P in progress, R in review, D done, C cancelled. The reporter
 // defaults to the project's creator.
@@ -234,11 +244,11 @@ const CHECKLISTS = [
 // Comments: [project key, task title, author, text]. @name becomes a mention.
 const COMMENTS = [
   ["SCAN", "Scan batch 14 (12,800 pages)", "chen", "Scanner 2 keeps jamming on the thin carbon copies, so I'm down to one machine. @tomas we may slip by a day or two."],
-  ["SCAN", "Scan batch 14 (12,800 pages)", "tomas", "Thanks for the warning. @ravi can you prioritise the roller replacement? I'll let the hospital know."],
-  ["SCAN", "Scan batch 14 (12,800 pages)", "ravi", "Engineer booked for tomorrow morning. Parts arrived today."],
+  ["SCAN", "Scan batch 14 (12,800 pages)", "tomas", "Thanks for the warning. @daniel can we prioritise the roller replacement? I'll let the hospital know."],
+  ["SCAN", "Scan batch 14 (12,800 pages)", "daniel", "Engineer booked for tomorrow morning. Parts arrived today."],
   ["SCAN", "Replace the worn rollers on scanner 2", "ravi", "Parts are here. Engineer comes tomorrow at 9."],
   ["SCAN", "Quality-check batch 13", "chen", "Sampled 330 pages. 40 are too faded to read and need a re-scan. Everything else passes."],
-  ["SCAN", "Quality-check batch 13", "tomas", "Good catch. @luis please hold the index for those 40 pages until the re-scan is done."],
+  ["SCAN", "Quality-check batch 13", "tomas", "Good catch. I'll ask Luis to hold the index for those 40 pages until the re-scan is done."],
   ["SCAN", "Agree the index fields for X-ray envelopes", "tomas", "Still waiting for the hospital's records manager to confirm. Chasing again today."],
   ["SCAN", "Invoice batches 12 and 13", "aisha", "Invoices sent. The hospital's finance team confirmed receipt."],
   ["ONB", "Draft the client welcome pack", "aisha", "First draft attached. @meera could you review the week-one section?"],
@@ -252,7 +262,7 @@ const COMMENTS = [
   ["ISO", "Fix the broken badge reader at door 3", "ravi", "Supplier says the replacement reader ships on Monday."],
   ["ISO", "Test the backup restore and record the result", "luis", "I'll run this on the test server so production isn't affected."],
   ["RET", "Compare retention periods with legal guidance", "kavya", "Health and financial records done. HR records next."],
-  ["RET", "Draft the destruction certificate template", "nadia", "Template drafted. @kavya can you check it matches the new policy wording?"],
+  ["RET", "Draft the destruction certificate template", "nadia", "Template drafted. @daniel can you check it matches the new policy wording?"],
   ["RET", "Check legal holds before any destruction", "fatima", "Nothing gets destroyed until this is signed off. Two clients have active holds."],
   ["MOVE", "Reconcile box counts after the move", "kavya", "All 4,212 boxes accounted for. Report sent to Daniel."],
   ["MOVE", "Reconcile box counts after the move", "daniel", "Brilliant work, everyone. Zero lost boxes."],
@@ -428,7 +438,7 @@ async function seed({ superadmin }) {
     if (superadmin) await tx`insert into public.platform_admins (user_id, granted_by, note) values (${U.support}, 'seed-demo.mjs', 'demo Super Admin')`;
     const [ws] = await tx`insert into public.workspaces (name, slug) values (${WORKSPACE_NAME}, ${SLUG}) returning id`;
     U.workspace = ws.id;
-    const depts = {};
+    const depts = U.departments = {};
     for (const d of DEPARTMENTS) {
       const [row] = await tx`insert into public.departments (workspace_id, name) values (${ws.id}, ${d}) returning id`;
       depts[d] = row.id;
@@ -453,8 +463,9 @@ async function seed({ superadmin }) {
   const P = {};
   for (const [key, name, description, status, owner, creator, start, due] of PROJECTS) {
     const [row] = await as(U[creator], (tx) => tx`
-      insert into public.projects (workspace_id, key, name, description, status, owner_id, start_date, due_date)
-      values (${wsId}, ${key}, ${name}, ${description}, ${status}::public.project_status, ${U[owner]}, ${day(start)}, ${day(due)})
+      insert into public.projects (workspace_id, key, name, description, status, owner_id, start_date, due_date, department_id)
+      values (${wsId}, ${key}, ${name}, ${description}, ${status}::public.project_status, ${U[owner]}, ${day(start)}, ${day(due)},
+              ${U.departments[PROJECT_DEPARTMENT[key]] ?? null})
       returning id`);
     P[key] = { id: row.id, creator, start };
   }

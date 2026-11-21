@@ -1,13 +1,14 @@
 import { Building2, ChevronLeft, ChevronRight, Download, MailPlus, SearchX, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ROLE_LABEL } from "@/components/app/nav";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canInviteMembers, canManageDepartments, isAdmin } from "@/lib/auth/permissions";
+import { canInviteMembers, canManageDepartments, canViewMembers, isAdmin } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { cn } from "@/lib/cn";
 import { PAGE_SIZE, listDepartments, listMembers, type MemberRow } from "@/lib/people/queries";
@@ -34,6 +35,8 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
   const flat = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const query = directoryQuerySchema.parse(flat);
   const { user, actor, workspace } = await requireActiveWorkspace();
+  // Employees have no directory (phase 3); the database would return only their own row.
+  if (!canViewMembers(actor)) notFound();
   const admin = isAdmin(actor);
 
   const { result, depts } = await withRls(user, async (tx) => {
@@ -53,7 +56,7 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
     <div className="space-y-6">
       <PageHeader
         title="People"
-        description={`Everyone in ${workspace.name}.`}
+        description={admin ? `Everyone in ${workspace.name}.` : "Your department, and the workspace's owners and admins."}
         actions={
           <>
             {isAdmin(actor) && (
@@ -114,7 +117,7 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
                           >
                             {m.name}
                           </Link>
-                          <p className="truncate text-xs text-muted">{m.jobTitle ?? m.email}</p>
+                          <p className="truncate text-xs text-muted">{m.jobTitle ?? m.email ?? m.departmentName ?? ""}</p>
                         </div>
                         {m.status === "suspended" && <Badge tone="danger">Suspended</Badge>}
                       </div>
@@ -140,7 +143,7 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-fg">{m.name}</p>
                       <p className="truncate text-xs text-muted">
-                        {[m.jobTitle, m.departmentName].filter(Boolean).join(" · ") || m.email}
+                        {[m.jobTitle, m.departmentName].filter(Boolean).join(" · ") || m.email || ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">

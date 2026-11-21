@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { db } from "@/db";
 import { withRls } from "@/db/rls";
-import { projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
+import { departments, projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import { PermissionError, type Actor, type Role } from "@/lib/auth/permissions";
 import { createLabel, deleteLabel, labelsForTasks, listLabels, setTaskLabel, updateLabel } from "@/lib/labels/data";
@@ -61,7 +61,12 @@ beforeAll(async () => {
     { workspaceId: wsA, userId: U.emp2, role: "member" },
     { workspaceId: wsB, userId: U.bOwner, role: "owner" },
   ]);
-  const [p] = await db.insert(projects).values({ workspaceId: wsA, key: "CL", name: "Checklists" }).returning({ id: projects.id });
+  // Phase 3: one department holds the project and its people, so the manager monitors it.
+  const [dept] = await db.insert(departments).values({ workspaceId: wsA, name: "Records" }).returning({ id: departments.id });
+  for (const u of [U.mgr, U.emp, U.emp2]) {
+    await db.execute(sql`update public.workspace_members set department_id = ${dept.id}::uuid where workspace_id = ${wsA}::uuid and user_id = ${u}::uuid`);
+  }
+  const [p] = await db.insert(projects).values({ workspaceId: wsA, key: "CL", name: "Checklists", departmentId: dept.id }).returning({ id: projects.id });
   const [pb] = await db.insert(projects).values({ workspaceId: wsB, key: "B", name: "B" }).returning({ id: projects.id });
   [{ id: taskMine }] = await db.insert(tasks).values({ projectId: p.id, title: "Mine", assigneeId: U.emp, reporterId: U.mgr }).returning({ id: tasks.id });
   [{ id: taskOther }] = await db.insert(tasks).values({ projectId: p.id, title: "Other", assigneeId: U.emp2, reporterId: U.mgr }).returning({ id: tasks.id });
@@ -77,13 +82,14 @@ afterAll(async () => {
 describe("checklists", () => {
   it("an admin builds a checklist; items come back in order (0013)", async () => {
     for (const body of ["Outline", "Draft", "Review"]) await as("adm", (tx) => addChecklistItem(tx, actor("adm"), wsA, taskMine, body));
-    const items = await as("emp2", (tx) => listChecklist(tx, wsA, taskMine)); // colleagues can see
+    const items = await as("mgr", (tx) => listChecklist(tx, wsA, taskMine)); // the department's manager can see
     expect(items.map((i) => i.body)).toEqual(["Outline", "Draft", "Review"]);
+    expect(await as("emp2", (tx) => listChecklist(tx, wsA, taskMine))).toEqual([]); // a colleague can't (phase 3)
   });
 
   it("the assignee, colleagues and managers can't add items (app rule); a forged role is refused by the database (0013)", async () => {
     await expect(as("emp", (tx) => addChecklistItem(tx, actor("emp"), wsA, taskMine, "x"))).rejects.toThrow(/Only owners and admins can add/);
-    await expect(as("emp2", (tx) => addChecklistItem(tx, actor("emp2"), wsA, taskMine, "x"))).rejects.toThrow(/Only owners and admins can add/);
+    await expect(as("emp2", (tx) => addChecklistItem(tx, actor("emp2"), wsA, taskMine, "x"))).rejects.toThrow(/can't see it/);
     await expect(as("mgr", (tx) => addChecklistItem(tx, actor("mgr"), wsA, taskOpen, "x"))).rejects.toThrow(/Only owners and admins can add/);
     await expect(as("emp", (tx) => addChecklistItem(tx, actor("emp", "admin"), wsA, taskMine, "x"))).rejects.toBeInstanceOf(PermissionError);
   });
@@ -103,7 +109,8 @@ describe("checklists", () => {
     const summary = await as("mgr", (tx) => checklistSummaries(tx, wsA, [taskMine, taskOther]));
     expect(summary.get(taskMine)).toEqual({ done: 1, total: 3 });
     expect(summary.has(taskOther)).toBe(false);
-    await expect(as("emp2", (tx) => setChecklistItemDone(tx, actor("emp2"), wsA, first.id, false))).rejects.toThrow(/Only the person assigned to this task/);
+    // A colleague can't even see the item (phase 3); the manager sees it but can't tick it.
+    await expect(as("emp2", (tx) => setChecklistItemDone(tx, actor("emp2"), wsA, first.id, false))).rejects.toThrow(/no longer exists/);
     await expect(as("mgr", (tx) => setChecklistItemDone(tx, actor("mgr"), wsA, first.id, false))).rejects.toThrow(/Only the person assigned to this task/);
   });
 
@@ -148,10 +155,10 @@ describe("labels", () => {
     await as("adm", (tx) => setTaskLabel(tx, actor("adm"), wsA, taskMine, bug, true)); // adding twice is fine
     await as("adm", (tx) => setTaskLabel(tx, actor("adm"), wsA, taskOther, design, true));
     await expect(as("emp", (tx) => setTaskLabel(tx, actor("emp"), wsA, taskMine, design, true))).rejects.toThrow(/Only owners and admins can change a task's labels/);
-    await expect(as("emp2", (tx) => setTaskLabel(tx, actor("emp2"), wsA, taskMine, design, true))).rejects.toThrow(/Only owners and admins can change a task's labels/);
+    await expect(as("emp2", (tx) => setTaskLabel(tx, actor("emp2"), wsA, taskMine, design, true))).rejects.toThrow(/can't see it|Only owners and admins can change a task's labels/);
     await expect(as("mgr", (tx) => setTaskLabel(tx, actor("mgr"), wsA, taskMine, design, true))).rejects.toThrow(/Only owners and admins can change a task's labels/);
     await expect(as("adm", (tx) => setTaskLabel(tx, actor("adm"), wsA, taskMine, bLabel, true))).rejects.toThrow(/no longer exists/);
-    const map = await as("emp2", (tx) => labelsForTasks(tx, wsA, [taskMine, taskOther, taskB]));
+    const map = await as("mgr", (tx) => labelsForTasks(tx, wsA, [taskMine, taskOther, taskB]));
     expect(map.get(taskMine)?.map((l) => l.name)).toEqual(["Bug"]);
     expect(map.get(taskOther)?.map((l) => l.name)).toEqual(["Design"]);
     expect(map.has(taskB)).toBe(false);
@@ -160,7 +167,7 @@ describe("labels", () => {
   it("the task list and board filter by label", async () => {
     const { rows } = await as("emp", (tx) => listTasks(tx, wsA, U.emp, q({ label: bug })));
     expect(rows.map((r) => r.title)).toEqual(["Mine"]);
-    const board = await as("emp", (tx) => listBoardTasks(tx, wsA, U.emp, q({ label: design })));
+    const board = await as("mgr", (tx) => listBoardTasks(tx, wsA, U.mgr, q({ label: design })));
     expect(board.columns.todo.map((c) => c.title)).toEqual(["Other"]);
     // A label from another workspace finds nothing.
     expect((await as("emp", (tx) => listTasks(tx, wsA, U.emp, q({ label: bLabel })))).total).toBe(0);

@@ -20,7 +20,7 @@ async function Dashboard() {
   const { user, actor, workspace } = await requireActiveWorkspace();
   const profile = await withRls(user, async (tx) => {
     const [row] = await tx
-      .select({ name: users.name, email: users.email })
+      .select({ name: users.name })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1);
@@ -30,7 +30,7 @@ async function Dashboard() {
   const props = {
     user,
     workspace: { id: workspace.id, name: workspace.name },
-    firstName: firstName(profile?.name, profile?.email ?? user.email),
+    firstName: firstName(profile?.name, user.email),
     roleLabel: ROLE_LABEL[actor.role],
     // Due dates are calendar dates; "today" is the UTC date.
     today: todayIso(),

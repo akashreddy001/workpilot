@@ -49,10 +49,10 @@ beforeAll(async () => {
     { workspaceId: wsOther, userId: ids.outsider, role: "owner" },
   ]);
   projectId = await as("owner", (tx) =>
-    createProject(tx, actor("owner"), ws, { name: "Website", key: "WEB", description: null, status: "active", ownerId: null, startDate: null, dueDate: null }),
+    createProject(tx, actor("owner"), ws, { name: "Website", key: "WEB", description: null, status: "active", ownerId: null, startDate: null, dueDate: null, departmentId: null }),
   );
   otherProjectId = await as("outsider", (tx) =>
-    createProject(tx, actor("outsider"), wsOther, { name: "Secret B", key: "SEC", description: null, status: "active", ownerId: null, startDate: null, dueDate: null }),
+    createProject(tx, actor("outsider"), wsOther, { name: "Secret B", key: "SEC", description: null, status: "active", ownerId: null, startDate: null, dueDate: null, departmentId: null }),
   );
 });
 
@@ -74,7 +74,9 @@ describe("entries record the right user, action, time and workspace", () => {
     await as("owner", (tx) =>
       updateTaskDetails(tx, actor("owner"), ws, t.id, { title: "Homepage copy", description: "contains a password: hunter2", priority: "high", dueDate: "2027-03-01" }),
     );
-    await as("emp", (tx) => addComment(tx, actor("emp"), ws, t.id, "my token is abc123"));
+    // The previous assignee no longer sees the task (phase 3); the new one comments.
+    await expect(as("emp", (tx) => addComment(tx, actor("emp"), ws, t.id, "still here?"))).rejects.toThrow(/can't see it/);
+    await as("emp2", (tx) => addComment(tx, actor("emp2"), ws, t.id, "my token is abc123"));
 
     const rows = await rawLog(eq(activityLog.taskId, t.id));
     expect(rows.map((r) => `${r.action}:${Object.entries(ids).find(([, v]) => v === r.actorId)?.[0]}`)).toEqual([
@@ -85,7 +87,7 @@ describe("entries record the right user, action, time and workspace", () => {
       "task_due_date_changed:owner",
       "task_title_changed:owner",
       "task_description_changed:owner",
-      "comment_added:emp",
+      "comment_added:emp2",
     ]);
     for (const r of rows) {
       expect(r.workspaceId).toBe(ws);
@@ -101,7 +103,7 @@ describe("entries record the right user, action, time and workspace", () => {
 
   it("project changes and deletes are logged with the actor; history outlives the task", async () => {
     await as("owner", (tx) =>
-      updateProject(tx, actor("owner"), ws, projectId, { name: "Website v2", key: "WEB", description: null, status: "on_hold", ownerId: ids.emp, startDate: null, dueDate: null }),
+      updateProject(tx, actor("owner"), ws, projectId, { name: "Website v2", key: "WEB", description: null, status: "on_hold", ownerId: ids.emp, startDate: null, dueDate: null, departmentId: null }),
     );
     const proj = await rawLog(and(eq(activityLog.projectId, projectId), sql`${activityLog.taskId} is null`)!);
     expect(proj.map((r) => r.action)).toEqual(["project_created", "project_status_changed", "project_owner_changed", "project_renamed"]);
@@ -126,7 +128,7 @@ describe("reading: timelines, wording, pagination", () => {
     expect(texts).toContain(`${NAMES.emp} changed the status from To do to In progress`);
     expect(texts).toContain(`${NAMES.owner} assigned this task to ${NAMES.emp2} (was ${NAMES.emp})`);
     expect(texts).toContain(`${NAMES.owner} renamed this task from “Homepage” to “Homepage copy”`);
-    expect(texts[0]).toBe(`${NAMES.emp} commented`);
+    expect(texts[0]).toBe(`${NAMES.emp2} commented`);
     // newest first, strictly
     const times = page.items.map((i) => i.createdAt);
     expect([...times].sort().reverse()).toEqual(times);

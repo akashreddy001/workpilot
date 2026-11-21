@@ -34,6 +34,17 @@ const VIEWS: { key: TaskListQuery["view"]; label: string; empty: string }[] = [
   { key: "all", label: "All tasks", empty: "No tasks yet." },
 ];
 
+/** Employees: their own tasks only. Managers: theirs, unassigned and their department's. Owners/admins: all views. */
+function viewsFor(actor: { role: string }) {
+  if (isAdmin(actor as Parameters<typeof isAdmin>[0])) return VIEWS;
+  if (actor.role === "manager") {
+    return VIEWS.filter((v) => v.key === "mine" || v.key === "unassigned" || v.key === "all").map((v) =>
+      v.key === "all" ? { ...v, label: "My department", empty: "No tasks in your department's projects yet." } : v,
+    );
+  }
+  return VIEWS.filter((v) => v.key === "mine");
+}
+
 function href(params: Record<string, string | undefined>, changes: Record<string, string | undefined>) {
   const next = { ...params, ...changes };
   const qs = new URLSearchParams();
@@ -45,12 +56,16 @@ function href(params: Record<string, string | undefined>, changes: Record<string
 async function Tasks({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = await searchParams;
   const flat = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])) as Record<string, string | undefined>;
-  const query = taskListQuerySchema.parse(flat);
+  const parsed = taskListQuerySchema.parse(flat);
   const board = flat.layout === "board";
   const calendar = flat.layout === "calendar";
   const { user, actor, workspace } = await requireActiveWorkspace();
   const today = todayIso();
-  const view = VIEWS.find((v) => v.key === query.view)!;
+  // Phase 3: the views each role gets. The database shows each person only
+  // what they may see anyway; this keeps the tabs honest.
+  const views = viewsFor(actor);
+  const query = views.some((v) => v.key === parsed.view) ? parsed : { ...parsed, view: "mine" as const };
+  const view = views.find((v) => v.key === query.view)!;
 
   const exportButton = isAdmin(actor) ? (
     // A plain <a download>, not a client-side Link: the route checks the role
@@ -92,7 +107,7 @@ async function Tasks({ searchParams }: { searchParams: Promise<Record<string, st
   );
   const viewTabs = (
     <nav aria-label="Task views" className="-mx-1 flex min-w-0 flex-1 basis-full gap-1 overflow-x-auto px-1 sm:basis-auto">
-      {VIEWS.filter((v) => v.key !== "review" || isAdmin(actor)).map((v) => {
+      {views.map((v) => {
         const active = v.key === query.view;
         return (
           <Link

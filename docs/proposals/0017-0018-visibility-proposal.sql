@@ -1,0 +1,76 @@
+-- =============================================================================
+-- 0017: APPLIED TO DEVELOPMENT (2026-11-21, owner-approved).
+-- 0018: APPLIED TO DEVELOPMENT (2026-11-21, owner-approved).
+-- 0019 (index on project_access.granted_by): APPLIED TO DEVELOPMENT.
+-- Demo update (D3, scripts/db/demo-departments.mjs): APPLIED TO DEVELOPMENT
+--   (6 projects; nothing else changed).
+-- None of these is applied to production (separate approval).
+-- Permission model v2, phase 3: role-based visibility and department access.
+-- SQL: drizzle/0017_visibility_types.sql, drizzle/0018_department_visibility.sql.
+-- Plan: docs/proposals/phase-3-visibility-plan.md (D1-D4, D6, D8-D10 as
+-- recommended; D5, D7, names and project descriptions: stricter options).
+--
+-- 0017 (types only): activity_action += project_access_granted,
+--   project_access_revoked, project_department_changed.
+--
+-- 0018 PURPOSE
+--   Owners/admins: everything. Managers: their department's projects (and
+--   projects an owner/admin grants them) with all their tasks, comments,
+--   files, checklists, reviews and history; their department's members; can
+--   comment; no editing or approving (unchanged rules). Employees: only tasks
+--   assigned to them and what belongs to those; the projects holding them
+--   without the description; only their own membership; only the names of
+--   people connected to their tasks and the owners/admins. Emails only to
+--   yourself and owners/admins. Done tasks: comments, files and checklists
+--   locked for everyone; new comments allowed; reopening unlocks.
+--
+-- AFFECTED TABLES
+--   projects          + department_id (same-workspace FK, cleared if the
+--                       department is deleted); description no longer
+--                       readable directly (private.project_description()).
+--   project_access    NEW: per-project grants to managers; owners/admins
+--                       insert/delete; grantee and managers read their own.
+--   tasks, task_comments, task_reviews, task_attachments,
+--   task_checklist_items, task_labels, activity_log, workspace_members,
+--   users, storage.objects (task files)
+--                     read rules rewritten (visibility helpers); comment,
+--                       file and checklist write rules add "task visible"
+--                       and "task not Done".
+--   users             email, suspended_reason no longer readable
+--                       (private.visible_email()).
+--   workspaces        suspended_reason no longer readable.
+--   notifications     unchanged table; mention/comment notifications only
+--                       go to people who can see the task.
+--   activity_log      project_department_changed and grant/revoke entries
+--                       (grant entries visible to owners/admins only).
+--
+-- NEW FUNCTIONS (SECURITY DEFINER, caller-scoped via auth.uid())
+--   my_full_project_ids, my_visible_task_ids, my_visible_project_ids,
+--   my_directory, my_visible_user_ids, task_is_locked, project_description,
+--   visible_email, task_audience; can_see_task(task, user) for triggers only
+--   (not executable by signed-in users); prepare_project_access and
+--   log_project_access (triggers).
+--
+-- SECURITY IMPLICATIONS
+--   + Narrows what managers and employees can read, in the database, for
+--     every request (pages, reports, exports, direct queries).
+--   + Grants: only owners/admins, only to active managers, recorded; removed
+--     with the project, the membership or the workspace.
+--   + No new write permissions for managers or employees.
+--   - Any app query that still selects users.email, users.suspended_reason,
+--     workspaces.suspended_reason or projects.description as a signed-in
+--     user now FAILS (by design: it can't leak). The app is updated to use
+--     the functions; the Super Admin console uses the server connection.
+--   - Admins can no longer delete comments or files of a Done task (they
+--     reopen it first). Deleting a whole task stays possible for them.
+--   - Performance: the helpers are set-based (one evaluation per statement);
+--     new indexes on projects(workspace_id, department_id) and
+--     project_access. Measured on the load seed before production.
+--
+-- DATA: no existing data changes. Existing projects have no department:
+--   visible to owners/admins, and to employees through their assigned tasks,
+--   until a department is set (demo update: separate approval, D3).
+--
+-- TESTS (development; 0018 only in rolled-back transactions): see the
+--   report. Rollback: docs/proposals/0018-department-visibility-rollback.sql.
+-- =============================================================================

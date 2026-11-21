@@ -20,6 +20,7 @@ import {
   canTickChecklist,
   canUpdateComment,
   canUpdateTask,
+  canViewMembers,
   isAdmin,
   type TaskStatusValue,
 } from "@/lib/auth/permissions";
@@ -33,7 +34,7 @@ import { labelsForTasks, listLabels } from "@/lib/labels/data";
 import { canAttach, canDeleteAttachment } from "@/lib/attachments/rules";
 import { extractMentionIds } from "@/lib/notifications/mentions";
 import { namesFor } from "@/lib/notifications/queries";
-import { listActiveMemberOptions } from "@/lib/projects/queries";
+import { listActiveMemberOptions, listTaskAudience } from "@/lib/projects/queries";
 import { getTask, listComments } from "@/lib/tasks/queries";
 import { listTaskReviews } from "@/lib/tasks/reviews";
 import { nextStatus } from "@/lib/tasks/schemas";
@@ -62,8 +63,16 @@ function Row({ icon: Icon, label, children }: { icon: typeof UserRound; label: s
   );
 }
 
-function Person({ id, name }: { id: string | null; name: string | null }) {
+function Person({ id, name, link }: { id: string | null; name: string | null; link: boolean }) {
   if (!id || !name) return <span className="text-subtle">Nobody</span>;
+  // Profiles open only for people who may see them (phase 3: employees have no directory).
+  if (!link) {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <Avatar name={name} seed={id} size="sm" /> <span className="truncate">{name}</span>
+      </span>
+    );
+  }
   return (
     <Link href={`/people/${id}`} className="inline-flex items-center gap-2 hover:underline">
       <Avatar name={name} seed={id} size="sm" /> <span className="truncate">{name}</span>
@@ -130,7 +139,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     const task = await getTask(tx, workspace.id, taskId);
     if (!task) return null;
     // Active members feed both the assignee picker (managers+) and @mentions (everyone).
-    const [comments, activeMembers, attachments, activity, checklist, taskLabels, allLabels, reviews] = await Promise.all([
+    const [comments, activeMembers, attachments, activity, checklist, taskLabels, allLabels, reviews, audience] = await Promise.all([
       listComments(tx, workspace.id, taskId),
       listActiveMemberOptions(tx, workspace.id),
       listAttachments(tx, workspace.id, taskId),
@@ -139,13 +148,14 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
       labelsForTasks(tx, workspace.id, [taskId]),
       listLabels(tx, workspace.id),
       listTaskReviews(tx, workspace.id, taskId),
+      listTaskAudience(tx, taskId),
     ]);
     // Names for everyone mentioned, including people who have since left.
     const mentionNames = await namesFor(tx, [...new Set(comments.flatMap((c) => extractMentionIds(c.body)))]);
-    return { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels: taskLabels.get(taskId) ?? [], allLabels, reviews };
+    return { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels: taskLabels.get(taskId) ?? [], allLabels, reviews, audience };
   });
   if (!data) notFound();
-  const { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels, allLabels, reviews } = data;
+  const { task, comments, activeMembers, mentionNames, attachments, activity, checklist, labels, allLabels, reviews, audience } = data;
   const checklistItems: ChecklistItemView[] = checklist.map((c) => ({
     id: c.id,
     body: c.body,
@@ -160,7 +170,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     sizeBytes: a.sizeBytes,
     uploaderName: a.uploaderName,
     uploadedAt: a.uploadedAt.toISOString(),
-    canDelete: canDeleteAttachment(actor, a),
+    canDelete: canDeleteAttachment(actor, a) && task.status !== "done",
   }));
   const members = isAdmin(actor) ? activeMembers : [];
 
@@ -185,6 +195,8 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     reviewerName: r.reviewerName,
     when: fmtDateTime(r.createdAt),
   }));
+  // Approved (Done) work is locked in the database (migration 0018); the UI follows.
+  const locked = task.status === "done";
   const reviewNote =
     task.status === "in_review" && !mayReview
       ? isAdmin(actor) && isAssignee
@@ -192,10 +204,10 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
         : task.assigneeId
           ? "Waiting for an owner or admin to review it."
           : "Assign the task before it can be reviewed."
-      : task.status === "done" && reviews.length === 0
-        ? "Completed before reviews were introduced."
+      : task.status === "done"
+        ? `${reviews.length === 0 ? "Completed before reviews were introduced. " : ""}Approved work is locked: its comments, files and checklist can't be changed. New comments are still welcome.${canReopenTask(actor, { status: task.status }) ? " Reopen it to make changes." : ""}`
         : undefined;
-  const showReview = mayReview || mayReopen || reviews.length > 0 || task.status === "in_review";
+  const showReview = mayReview || mayReopen || reviews.length > 0 || task.status === "in_review" || locked;
   const key = `${task.projectKey}-${task.number}`;
   // A current assignee who's no longer active still shows in the picker.
   const memberOptions =
@@ -210,8 +222,8 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
     authorName: c.authorName,
     createdAt: c.createdAt.toISOString(),
     edited: c.updatedAt.getTime() - c.createdAt.getTime() > 1000,
-    canEdit: canUpdateComment(actor, c),
-    canDelete: canDeleteComment(actor, c),
+    canEdit: canUpdateComment(actor, c) && task.status !== "done",
+    canDelete: canDeleteComment(actor, c) && task.status !== "done",
   }));
 
   return (
@@ -252,7 +264,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
           <Card className="xl:col-span-2">
             <CardHeader title="Checklist" />
             <div className="p-5 sm:p-6">
-              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList} canTick={canTick} />
+              <Checklist taskId={task.id} items={checklistItems} canEdit={canEditList && !locked} canTick={canTick && !locked} />
             </div>
           </Card>
 
@@ -304,7 +316,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
             <CardHeader title="Details" />
             <dl className="divide-y divide-line px-5">
               <Row icon={UserRound} label="Assignee">
-                <Person id={task.assigneeId} name={task.assigneeName} />
+                <Person id={task.assigneeId} name={task.assigneeName} link={canViewMembers(actor) || task.assigneeId === user.id} />
               </Row>
               {(canAssignAny || canClaim) && (
                 // A <dl> may only hold dt/dd groups: the control is the "dd" of a hidden label.
@@ -328,7 +340,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                 <Link href={`/projects/${task.projectId}`} className="hover:underline">{task.projectName}</Link>
               </Row>
               <Row icon={UserRound} label="Reporter">
-                <Person id={task.reporterId} name={task.reporterName} />
+                <Person id={task.reporterId} name={task.reporterName} link={canViewMembers(actor) || task.reporterId === user.id} />
               </Row>
               <Row icon={CalendarPlus} label="Created">{fmtDate(task.createdAt)}</Row>
               {task.completedAt && <Row icon={CalendarCheck} label="Completed">{fmtDate(task.completedAt)}</Row>}
@@ -347,7 +359,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
               description={`${attachments.length} ${attachments.length === 1 ? "file" : "files"}`}
             />
             <div className="p-5 sm:p-6">
-              <Attachments taskId={task.id} items={attachmentItems} canUpload={canAttach(actor, ref)} />
+              <Attachments taskId={task.id} items={attachmentItems} canUpload={canAttach(actor, ref) && !locked} />
             </div>
           </Card>
 
@@ -358,7 +370,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                 taskId={task.id}
                 comments={commentViews}
                 names={Object.fromEntries(mentionNames)}
-                mentionable={activeMembers.filter((m) => m.userId !== user.id)}
+                mentionable={audience.filter((m) => m.userId !== user.id)}
               />
             </div>
           </Card>

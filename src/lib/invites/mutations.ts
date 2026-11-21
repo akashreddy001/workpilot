@@ -52,7 +52,7 @@ export async function createInvite(
     .select({ userId: workspaceMembers.userId })
     .from(workspaceMembers)
     .innerJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(and(eq(workspaceMembers.workspaceId, workspaceId), sql`lower(${users.email}) = ${input.email}`))
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), sql`lower(private.visible_email(${users.id})) = ${input.email}`))
     .limit(1);
   if (member) throw new FieldError("email", "This person is already a member of this workspace.");
   await enforceRateLimit(tx, "invite", actor.userId);

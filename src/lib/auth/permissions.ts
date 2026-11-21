@@ -47,7 +47,17 @@ export const canDeleteWorkspace = isOwner;
 
 // ---------- Members ----------
 
-export const canViewMembers: Check = () => true;
+/**
+ * The People directory (phase 3, migration 0018): owners/admins see everyone,
+ * managers their department and the owners/admins; employees have no
+ * directory (only their own profile). The database returns the same rows.
+ */
+export const canViewMembers: Check = (actor) => hasRole(actor, "manager");
+/** Emails: owners/admins (and everyone for themselves). private.visible_email decides. */
+export const canSeeMemberEmails: Check = (actor) => isAdmin(actor);
+/** Set a project's department; give or revoke cross-department access (managers only): owners/admins. */
+export const canSetProjectDepartment: Check = (actor) => isAdmin(actor);
+export const canManageProjectAccess: Check = (actor) => isAdmin(actor);
 export const canInviteMembers = isAdmin;
 
 /** Roles an admin may manage (change between, suspend, remove, invite). The

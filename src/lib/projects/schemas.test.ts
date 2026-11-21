@@ -23,6 +23,7 @@ describe("projectInputSchema", () => {
       ownerId: null,
       startDate: null,
       dueDate: null,
+      departmentId: null,
     });
   });
 

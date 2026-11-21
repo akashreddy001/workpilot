@@ -77,6 +77,10 @@ export const activityAction = pgEnum("activity_action", [
   "task_approved",
   "task_rejected",
   "task_reopened",
+  // 0017 (visibility)
+  "project_access_granted",
+  "project_access_revoked",
+  "project_department_changed",
 ]);
 
 export const notificationType = pgEnum("notification_type", [
@@ -114,6 +118,8 @@ const timestamps = {
 // App-level user profile. `id` is the Supabase Auth user id: migration
 // 0001_auth_link adds a foreign key to auth.users(id) and a trigger that
 // creates this row when someone signs up.
+// email and suspended_reason are not readable as columns by signed-in users
+// (migration 0018): emails come from private.visible_email(id).
 export const users = pgTable("users", {
   id: uuid("id").primaryKey(),
   email: varchar("email", { length: 320 }).notNull().unique(),
@@ -229,8 +235,13 @@ export const projects = pgTable(
     // Short code used in task keys, e.g. "WEB" -> WEB-12.
     key: varchar("key", { length: 10 }).notNull(),
     name: text("name").notNull(),
+    // Not readable as a column by signed-in users (migration 0018): read it
+    // with private.project_description(id), which hides it from employees.
     description: text("description"),
     status: projectStatus("status").notNull().default("active"),
+    // Phase 3 (migration 0018): the department whose manager sees this
+    // project. Same-workspace composite FK added by hand in 0018.
+    departmentId: uuid("department_id"),
     ownerId: uuid("owner_id").references(() => users.id, {
       onDelete: "set null",
     }),
@@ -244,6 +255,31 @@ export const projects = pgTable(
     uniqueIndex("projects_workspace_key_idx").on(t.workspaceId, t.key),
     index("projects_workspace_idx").on(t.workspaceId),
     index("projects_owner_idx").on(t.ownerId),
+    index("projects_department_idx").on(t.workspaceId, t.departmentId),
+  ],
+).enableRLS();
+
+// Cross-department access (migration 0018): an owner/admin gives one manager
+// one project. The database fills in workspace, granted_by and time; the
+// (workspace_id, user_id) FK to workspace_members is added by hand in 0018.
+export const projectAccess = pgTable(
+  "project_access",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull(),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    grantedBy: uuid("granted_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    index("project_access_user_idx").on(t.userId),
+    index("project_access_workspace_idx").on(t.workspaceId, t.userId),
+    index("project_access_granted_by_idx").on(t.grantedBy),
   ],
 ).enableRLS();
 

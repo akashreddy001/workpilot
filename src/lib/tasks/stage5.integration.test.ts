@@ -77,8 +77,11 @@ describe("board", () => {
     await task("C review", { status: "in_review", assignee: ids.emp2 });
     await task("D done", { status: "done", completedAt: new Date() });
     await task("E cancelled", { status: "cancelled" });
-    const b = await as("emp", (tx) => listBoardTasks(tx, ws, ids.emp, { view: "all", priority: undefined, q: "" }));
+    const b = await as("owner", (tx) => listBoardTasks(tx, ws, ids.owner, { view: "all", priority: undefined, q: "" }));
     expect(b.counts).toEqual({ todo: 1, in_progress: 1, in_review: 1, done: 1 });
+    // An employee's board holds only their own tasks (phase 3), even on "all".
+    const empAll = await as("emp", (tx) => listBoardTasks(tx, ws, ids.emp, { view: "all", priority: undefined, q: "" }));
+    expect(Object.values(empAll.columns).flat().some((c) => c.title === "C review")).toBe(false);
     expect(b.columns.in_review[0].title).toBe("C review");
     expect(Object.values(b.columns).flat().some((c) => c.title === "E cancelled")).toBe(false);
     // "mine" view
@@ -88,13 +91,13 @@ describe("board", () => {
 
   it("limits cards per column but reports the full count", async () => {
     for (let i = 0; i < 55; i++) await task(`Bulk ${i}`, { assignee: null });
-    const b = await as("emp", (tx) => listBoardTasks(tx, ws, ids.emp, { view: "unassigned", priority: undefined, q: "" }));
+    const b = await as("owner", (tx) => listBoardTasks(tx, ws, ids.owner, { view: "unassigned", priority: undefined, q: "" }));
     expect(b.columns.todo).toHaveLength(50);
     expect(b.counts.todo).toBe(55);
   });
 
   it("search applies on the board", async () => {
-    const b = await as("emp", (tx) => listBoardTasks(tx, ws, ids.emp, { view: "all", priority: undefined, q: "review" }));
+    const b = await as("owner", (tx) => listBoardTasks(tx, ws, ids.owner, { view: "all", priority: undefined, q: "review" }));
     expect(Object.values(b.columns).flat().map((c) => c.title)).toEqual(["C review"]);
   });
 

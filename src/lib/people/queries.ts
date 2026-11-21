@@ -13,7 +13,8 @@ export const PAGE_SIZE = 20;
 export type MemberRow = {
   userId: string;
   name: string;
-  email: string;
+  /** Only for owners/admins and yourself (private.visible_email); otherwise null. */
+  email: string | null;
   role: Role;
   status: "active" | "suspended";
   jobTitle: string | null;
@@ -24,8 +25,8 @@ export type MemberRow = {
 
 const memberColumns = {
   userId: workspaceMembers.userId,
-  name: sql<string>`coalesce(nullif(${users.name}, ''), ${users.email})`,
-  email: users.email,
+  name: sql<string>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
+  email: sql<string | null>`private.visible_email(${users.id})`,
   role: workspaceMembers.role,
   status: workspaceMembers.status,
   jobTitle: workspaceMembers.jobTitle,
@@ -57,7 +58,7 @@ export async function listMembers(
         ? eq(workspaceMembers.departmentId, query.department)
         : undefined,
     term
-      ? or(ilike(users.name, term), ilike(users.email, term), ilike(workspaceMembers.jobTitle, term))
+      ? or(ilike(users.name, term), sql`private.visible_email(${users.id}) ilike ${term}`, ilike(workspaceMembers.jobTitle, term))
       : undefined,
   );
 
@@ -68,7 +69,7 @@ export async function listMembers(
       .innerJoin(users, eq(users.id, workspaceMembers.userId))
       .leftJoin(departments, eq(departments.id, workspaceMembers.departmentId))
       .where(where)
-      .orderBy(asc(sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`))
+      .orderBy(asc(sql`lower(coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member'))`))
       .limit(PAGE_SIZE)
       .offset((query.page - 1) * PAGE_SIZE),
     tx
@@ -164,6 +165,6 @@ export async function exportMembers(tx: RlsTx, workspaceId: string): Promise<Mem
     .innerJoin(users, eq(users.id, workspaceMembers.userId))
     .leftJoin(departments, eq(departments.id, workspaceMembers.departmentId))
     .where(eq(workspaceMembers.workspaceId, workspaceId))
-    .orderBy(asc(sql`lower(coalesce(nullif(${users.name}, ''), ${users.email}))`))
+    .orderBy(asc(sql`lower(coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member'))`))
     .limit(10_000);
 }

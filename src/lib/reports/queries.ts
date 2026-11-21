@@ -57,7 +57,7 @@ export async function getWorkloadReport(
 ): Promise<WorkloadReportRow[]> {
   const rows = await tx.execute<WorkloadReportRow>(sql`
     select m.user_id as "userId",
-           coalesce(nullif(u.name, ''), u.email) as "name",
+           coalesce(nullif(btrim(u.name), ''), 'Unnamed member') as "name",
            m.role as "role",
            d.name as "department",
            count(t.id) filter (where t.status in ${OPEN})::int as "open",
@@ -75,7 +75,7 @@ export async function getWorkloadReport(
     ) t on t.assignee_id = m.user_id
     where m.workspace_id = ${workspaceId}::uuid and m.status = 'active'
       ${q.department ? sql`and m.department_id = ${q.department}::uuid` : sql``}
-    group by m.user_id, u.name, u.email, m.role, d.name
+    group by m.user_id, u.name, m.role, d.name
     order by "open" desc, "overdue" desc, "name" asc
     limit 500`);
   return rows.map((r) => ({ ...r, open: n(r.open), overdue: n(r.overdue), dueThisWeek: n(r.dueThisWeek), completed: n(r.completed) }));
@@ -110,7 +110,7 @@ export async function getProjectProgress(
     : sql``;
   const rows = await tx.execute<ProjectHealth>(sql`
     select p.id, p.key, p.name, p.status, p.due_date::text as "dueDate",
-           coalesce(nullif(u.name, ''), u.email) as "ownerName",
+           coalesce(nullif(btrim(u.name), ''), 'Unnamed member') as "ownerName",
            count(t.id)::int as "total",
            count(t.id) filter (where t.status = 'done')::int as "done",
            count(t.id) filter (where t.status = 'cancelled')::int as "cancelled",
@@ -120,7 +120,7 @@ export async function getProjectProgress(
     left join public.tasks t on t.project_id = p.id ${deptJoin}
     where p.workspace_id = ${workspaceId}::uuid
       ${q.project ? sql`and p.id = ${q.project}::uuid` : sql`and p.status in ('active', 'on_hold')`}
-    group by p.id, u.name, u.email
+    group by p.id, u.name
     order by p.due_date asc nulls last, p.name asc
     limit 200`);
   return rows.map((r) => ({ ...r, total: n(r.total), done: n(r.done), cancelled: n(r.cancelled), overdue: n(r.overdue) }));
@@ -135,7 +135,7 @@ export async function listOverdueTasks(
     tx.execute<TaskSummary>(sql`
       select t.id, t.number, t.title, t.status, t.priority, t.due_date::text as "dueDate",
              p.key as "projectKey", p.name as "projectName",
-             coalesce(nullif(a.name, ''), a.email) as "assigneeName"
+             coalesce(nullif(btrim(a.name), ''), 'Unnamed member') as "assigneeName"
       from public.tasks t
       join public.projects p on p.id = t.project_id
       left join public.users a on a.id = t.assignee_id

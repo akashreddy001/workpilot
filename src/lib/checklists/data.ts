@@ -70,7 +70,7 @@ async function loadEditableItem(tx: RlsTx, actor: Actor, workspaceId: string, it
 export async function listChecklist(tx: RlsTx, workspaceId: string, taskId: string): Promise<ChecklistItem[]> {
   const rows = await tx.execute<ChecklistItem>(sql`
     select c.id, c.body, c.is_done as "isDone", c.completed_at as "completedAt",
-           coalesce(nullif(u.name, ''), u.email) as "completedByName"
+           coalesce(nullif(btrim(u.name), ''), 'Unnamed member') as "completedByName"
     from public.task_checklist_items c
     left join public.users u on u.id = c.completed_by
     where c.task_id = ${taskId}::uuid and c.workspace_id = ${workspaceId}::uuid

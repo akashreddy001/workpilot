@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays, CalendarRange, ListChecks, Pencil, UserRound } from "lucide-react";
+import { ArrowLeft, Building2, CalendarDays, CalendarRange, ListChecks, Pencil, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -10,14 +10,17 @@ import { DueText, ItemList, ProgressBar, StatusDistribution, TaskRow } from "@/c
 import { ButtonLink } from "@/components/ui/button";
 import { Avatar, Card, CardHeader, EmptyState, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
+import { cn } from "@/lib/cn";
 import { listActivity } from "@/lib/activity/queries";
-import { canAssignTask, canCreateTask, canUpdateProject } from "@/lib/auth/permissions";
+import { canAssignTask, canCreateTask, canManageProjectAccess, canUpdateProject, canViewMembers, hasRole } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { dueState, progressPercent, todayIso } from "@/lib/dashboard/logic";
 import { uuid } from "@/lib/people/schemas";
+import { listManagerOptions, listProjectAccess } from "@/lib/projects/access";
 import { getProject, listActiveMemberOptions, listProjectTasks } from "@/lib/projects/queries";
 
 import { NewTask } from "./new-task";
+import { ProjectAccess } from "./project-access";
 
 export const metadata: Metadata = { title: "Project · WorkPilot" };
 
@@ -33,16 +36,24 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
   const data = await withRls(user, async (tx) => {
     const project = await getProject(tx, workspace.id, projectId, today);
     if (!project) return null;
-    const [tasks, members, activity] = await Promise.all([
+    const manageAccess = canManageProjectAccess(actor);
+    const [tasks, members, activity, grants, managers] = await Promise.all([
       listProjectTasks(tx, workspace.id, projectId),
-      // Managers can assign anyone active; employees only themselves.
+      // Owners and admins assign (permission model v2).
       canAssignTask(actor) ? listActiveMemberOptions(tx, workspace.id) : Promise.resolve([]),
       listActivity(tx, workspace.id, { kind: "project", projectId }),
+      manageAccess ? listProjectAccess(tx, workspace.id, projectId) : Promise.resolve([]),
+      manageAccess ? listManagerOptions(tx, workspace.id) : Promise.resolve([]),
     ]);
-    return { project, tasks, members, activity };
+    return { project, tasks, members, activity, grants, managers };
   });
   if (!data) notFound();
-  const { project, tasks, members, activity } = data;
+  const { project, tasks, members, activity, grants, managers } = data;
+  // Employees see only name, key, status, dates and their own tasks (phase 3).
+  const limited = !hasRole(actor, "manager");
+  const grantable = managers.filter(
+    (m) => !grants.some((g) => g.userId === m.userId) && (!project.departmentId || m.departmentId !== project.departmentId),
+  );
   const assigneeOptions = members;
   const pct = progressPercent(project.done, project.total, project.cancelled);
   const open = project.status === "active" || project.status === "on_hold";
@@ -77,15 +88,25 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
       </div>
 
       <Card>
-        <dl className="grid gap-px overflow-hidden rounded-xl bg-line sm:grid-cols-2 xl:grid-cols-4">
+        {/* As many columns as boxes on wide screens (employees see 2, owners/admins 5); on
+            small screens two per row, with a last odd box spanning the row: no empty cells. */}
+        <dl className={cn("grid gap-px overflow-hidden rounded-xl bg-line sm:grid-cols-2 [&>*:last-child:nth-child(odd)]:sm:col-span-2", limited ? "xl:grid-cols-2" : "xl:grid-cols-5 [&>*:last-child:nth-child(odd)]:xl:col-span-1")}>
           {[
+            ...(limited
+              ? []
+              : [
+            {
+              icon: Building2,
+              label: "Department",
+              value: project.departmentName ?? <span className="text-subtle">No department</span>,
+            },
             {
               icon: UserRound,
               label: "Owner",
               value: project.ownerName ? (
                 <span className="flex items-center gap-2">
                   <Avatar name={project.ownerName} seed={project.ownerId ?? undefined} size="sm" />
-                  {project.ownerId ? (
+                  {project.ownerId && canViewMembers(actor) ? (
                     <Link href={`/people/${project.ownerId}`} className="truncate hover:underline">{project.ownerName}</Link>
                   ) : project.ownerName}
                 </span>
@@ -93,6 +114,7 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
                 <span className="text-subtle">No owner</span>
               ),
             },
+                ]),
             { icon: CalendarRange, label: "Start date", value: fmt(project.startDate) },
             {
               icon: CalendarDays,
@@ -107,7 +129,9 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
                 </span>
               ),
             },
-            {
+            ...(limited
+              ? []
+              : [{
               icon: ListChecks,
               label: "Progress",
               value: (
@@ -116,7 +140,7 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
                   <span className="shrink-0 tabular-nums">{pct}%</span>
                 </span>
               ),
-            },
+            }]),
           ].map(({ icon: Icon, label, value }) => (
             <div key={label} className="bg-surface p-5">
               <dt className="flex items-center gap-1.5 text-xs font-medium text-muted">
@@ -131,11 +155,16 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">
           <CardHeader
-            title="Tasks"
+            title={limited ? "Your tasks in this project" : "Tasks"}
             description={`${project.open} open · ${project.done} done${project.overdue > 0 ? ` · ${project.overdue} overdue` : ""}`}
           />
           {tasks.length === 0 ? (
-            <EmptyState icon={ListChecks} title="No tasks yet" description="Use “New task” to add the first one." className="py-10" />
+            <EmptyState
+              icon={ListChecks}
+              title="No tasks yet"
+              description={canCreateTask(actor) ? "Use “New task” to add the first one." : undefined}
+              className="py-10"
+            />
           ) : (
             <ItemList>
               {tasks.map((t) => (
@@ -144,16 +173,37 @@ async function ProjectView({ params }: { params: Promise<{ projectId: string }> 
             </ItemList>
           )}
         </Card>
-        <Card className="self-start">
-          <CardHeader title="Tasks by status" description={`${project.total} in total`} />
-          <StatusDistribution byStatus={project.byStatus} />
-        </Card>
-        <Card className="xl:col-span-2">
-          <CardHeader title="Activity" description="Changes to this project and its tasks." />
-          <div className="p-5 sm:p-6">
-            <ActivityTimeline scope={{ kind: "project", projectId }} initial={activity} linkEntries />
+        {!limited && (
+          <div className="space-y-6 self-start">
+            <Card>
+              <CardHeader title="Tasks by status" description={`${project.total} in total`} />
+              <StatusDistribution byStatus={project.byStatus} />
+            </Card>
+            {canManageProjectAccess(actor) && (
+              <Card>
+                <CardHeader
+                  title="Access from other departments"
+                  description={
+                    project.departmentName
+                      ? `${project.departmentName}'s managers see this project. Give a manager from another department access.`
+                      : "This project has no department: give a manager access, or set its department."
+                  }
+                />
+                <div className="p-5">
+                  <ProjectAccess projectId={project.id} grants={grants} managers={grantable} />
+                </div>
+              </Card>
+            )}
           </div>
-        </Card>
+        )}
+        {!limited && (
+          <Card className="xl:col-span-2">
+            <CardHeader title="Activity" description="Changes to this project and its tasks." />
+            <div className="p-5 sm:p-6">
+              <ActivityTimeline scope={{ kind: "project", projectId }} initial={activity} linkEntries />
+            </div>
+          </Card>
+        )}
       </div>
     </div>
   );

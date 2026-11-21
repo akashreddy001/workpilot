@@ -26,7 +26,12 @@ export type ActivityAction =
   // Review decisions (migration 0015); details: { review, note? }.
   | "task_approved"
   | "task_rejected"
-  | "task_reopened";
+  | "task_reopened"
+  // Phase 3 (migrations 0017/0018). Access: details { user }; department:
+  // details { from, to } (ids) plus fromName/toName added when listed.
+  | "project_access_granted"
+  | "project_access_revoked"
+  | "project_department_changed";
 
 export type ActivityInput = {
   action: ActivityAction;
@@ -59,6 +64,9 @@ function quote(v: unknown): string {
 
 /** People referenced in an entry's details (assignee/owner changes), for name lookup. */
 export function referencedUserIds(e: ActivityInput): string[] {
+  if (e.action === "project_access_granted" || e.action === "project_access_revoked") {
+    return typeof e.details.user === "string" ? [e.details.user] : [];
+  }
   if (e.action !== "task_assignee_changed" && e.action !== "project_owner_changed" && e.action !== "task_created") return [];
   const ids = [e.details.from, e.details.to, e.details.assignee].filter((v): v is string => typeof v === "string");
   return [...new Set(ids)];
@@ -133,6 +141,16 @@ export function describeActivity(e: ActivityInput, names: Map<string, string>, c
       const to = fmtDate(d.to);
       const target = context === "project" ? "the project due date" : `the due date of ${e.label}`;
       return to ? `set ${target} to ${to}` : `removed ${target}`;
+    }
+    case "project_access_granted":
+      return `gave ${person(d.user, "a former member")} access to ${context === "project" ? "this project" : `the project ${e.label}`}`;
+    case "project_access_revoked":
+      return `removed ${person(d.user, "a former member")}'s access to ${context === "project" ? "this project" : `the project ${e.label}`}`;
+    case "project_department_changed": {
+      const target = context === "project" ? "this project" : `the project ${e.label}`;
+      const to = str(d.toName);
+      const from = str(d.fromName);
+      return to ? `moved ${target} to ${to}${from ? ` (was ${from})` : ""}` : `removed ${target} from ${from ?? "its department"}`;
     }
     case "project_renamed":
       return `renamed the project from “${str(d.from) ?? ""}” to “${str(d.to) ?? ""}”`;

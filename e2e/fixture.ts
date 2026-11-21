@@ -41,6 +41,8 @@ export type Fixture = {
   /** Review workflow (0015): assigned to the employee, reported by the owner. */
   reviewTaskId: string;
   reviewTaskKey: string;
+  /** Phase 3: a second department's project, invisible to the Delivery manager until granted. */
+  otherProjectId: string;
   /** Assigned to the admin and already In review: the admin can't review it. */
   adminTaskId: string;
 };
@@ -85,7 +87,14 @@ export async function createFixture(): Promise<Fixture> {
     const workspaceSlug = `e2e-${run}`;
     const [ws] = await db`insert into public.workspaces (name, slug) values (${`E2E ${run}`}, ${workspaceSlug}) returning id`;
     await db`insert into public.workspace_members (workspace_id, user_id, role) values (${ws.id}, ${owner.id}, 'owner'), (${ws.id}, ${employee.id}, 'member'), (${ws.id}, ${leaver.id}, 'member'), (${ws.id}, ${coowner.id}, 'owner'), (${ws.id}, ${longmail.id}, 'member'), (${ws.id}, ${admin.id}, 'admin'), (${ws.id}, ${manager.id}, 'manager')`;
-    const [project] = await db`insert into public.projects (workspace_id, key, name) values (${ws.id}, 'E2E', 'End to end') returning id`;
+    // Phase 3: the manager and the employee work in Delivery, which owns the
+    // main project; Research owns a second project.
+    const [delivery] = await db`insert into public.departments (workspace_id, name) values (${ws.id}, 'Delivery') returning id`;
+    const [research] = await db`insert into public.departments (workspace_id, name) values (${ws.id}, 'Research') returning id`;
+    await db`update public.workspace_members set department_id = ${delivery.id} where workspace_id = ${ws.id} and user_id in (${manager.id}, ${employee.id})`;
+    const [project] = await db`insert into public.projects (workspace_id, key, name, description, department_id) values (${ws.id}, 'E2E', 'End to end', 'Internal launch plan', ${delivery.id}) returning id`;
+    const [otherProject] = await db`insert into public.projects (workspace_id, key, name, department_id) values (${ws.id}, 'RES', 'Research study', ${research.id}) returning id`;
+    await db`insert into public.tasks (project_id, title, reporter_id, assignee_id) values (${otherProject.id}, 'Interview users', ${owner.id}, ${longmail.id})`;
     const [task] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id, due_date)
       values (${project.id}, 'Prepare launch notes', ${owner.id}, ${employee.id}, current_date + 1) returning id, number`;
     const [reviewTask] = await db`insert into public.tasks (project_id, title, reporter_id, assignee_id)
@@ -96,6 +105,7 @@ export async function createFixture(): Promise<Fixture> {
       run, password, workspaceSlug, owner, employee, newcomer, unconfirmed, leaver, coowner, longmail, invitee, superadmin, admin, manager,
       projectId: project.id, taskId: task.id, taskKey: `E2E-${task.number}`,
       reviewTaskId: reviewTask.id, reviewTaskKey: `E2E-${reviewTask.number}`, adminTaskId: adminTask.id,
+      otherProjectId: otherProject.id,
     };
     mkdirSync(path.dirname(STATE_FILE), { recursive: true });
     writeFileSync(STATE_FILE, JSON.stringify(fixture));

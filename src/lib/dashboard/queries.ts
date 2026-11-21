@@ -137,7 +137,7 @@ export async function getProjectHealth(
       name: projects.name,
       status: projects.status,
       dueDate: projects.dueDate,
-      ownerName: sql<string | null>`coalesce(${users.name}, ${users.email})`,
+      ownerName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
       total: sql<number>`count(${tasks.id})`,
       done: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done')`,
       cancelled: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'cancelled')`,
@@ -153,7 +153,7 @@ export async function getProjectHealth(
         opts.ownerId ? eq(projects.ownerId, opts.ownerId) : undefined,
       ),
     )
-    .groupBy(projects.id, users.name, users.email)
+    .groupBy(projects.id, users.name)
     .orderBy(sql`${projects.dueDate} asc nulls last`, asc(projects.name))
     .limit(opts.limit ?? 6);
 
@@ -222,7 +222,7 @@ export async function listOpenTasks(
       dueDate: tasks.dueDate,
       projectKey: projects.key,
       projectName: projects.name,
-      assigneeName: sql<string | null>`coalesce(${users.name}, ${users.email})`,
+      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -287,7 +287,7 @@ export async function getTeamWorkload(
   const rows = await tx
     .select({
       userId: workspaceMembers.userId,
-      name: sql<string>`coalesce(${users.name}, ${users.email})`,
+      name: sql<string>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
       role: workspaceMembers.role,
       open: sql<number>`count(${tasks.id})`,
       overdue: sql<number>`count(${tasks.id}) filter (where ${tasks.dueDate} < ${today})`,
@@ -307,8 +307,8 @@ export async function getTeamWorkload(
       ),
     )
     .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.status, "active")))
-    .groupBy(workspaceMembers.userId, users.name, users.email, workspaceMembers.role)
-    .orderBy(desc(sql`count(${tasks.id})`), asc(sql`coalesce(${users.name}, ${users.email})`))
+    .groupBy(workspaceMembers.userId, users.name, workspaceMembers.role)
+    .orderBy(desc(sql`count(${tasks.id})`), asc(sql`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`))
     .limit(limit);
   return rows.map((r) => ({ ...r, open: num(r.open), overdue: num(r.overdue) }));
 }
@@ -338,7 +338,7 @@ export async function getRecentCommentsForUser(
       id: taskComments.id,
       body: taskComments.body,
       createdAt: taskComments.createdAt,
-      authorName: sql<string | null>`coalesce(${users.name}, ${users.email})`,
+      authorName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
       taskNumber: tasks.number,
       taskTitle: tasks.title,
       projectKey: projects.key,

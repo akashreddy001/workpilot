@@ -34,6 +34,9 @@ import {
   canUpdateTask,
   canUpdateWorkspace,
   canViewMembers,
+  canSeeMemberEmails,
+  canManageProjectAccess,
+  canSetProjectDepartment,
   canViewProjects,
   canViewReports,
   canViewTasks,
@@ -70,8 +73,16 @@ describe("workspace", () => {
 });
 
 describe("members", () => {
-  it("everyone can view the member list", () => {
-    for (const a of [owner, admin, employee]) expect(canViewMembers(a)).toBe(true);
+  it("the directory is for owners, admins and managers; employees have none (phase 3)", () => {
+    for (const a of [owner, admin, { userId: "m", role: "manager" as const }]) expect(canViewMembers(a)).toBe(true);
+    expect(canViewMembers(employee)).toBe(false);
+    expect(canSeeMemberEmails(admin)).toBe(true);
+    expect(canSeeMemberEmails({ userId: "m", role: "manager" })).toBe(false);
+    expect(canSeeMemberEmails(employee)).toBe(false);
+    expect(canManageProjectAccess(admin)).toBe(true);
+    expect(canManageProjectAccess({ userId: "m", role: "manager" })).toBe(false);
+    expect(canSetProjectDepartment(owner)).toBe(true);
+    expect(canSetProjectDepartment(employee)).toBe(false);
   });
 
   it("only admins and owners invite", () => {

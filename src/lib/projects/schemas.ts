@@ -48,6 +48,13 @@ export const projectInputSchema = z
       .pipe(uuid.nullable()),
     startDate: optionalDate,
     dueDate: optionalDate,
+    // Phase 3: whose department's manager sees the project (owners/admins set it).
+    departmentId: z
+      .string()
+      .trim()
+      .default("")
+      .transform((v) => (v === "" ? null : v))
+      .pipe(uuid.nullable()),
   })
   .refine((p) => !p.startDate || !p.dueDate || p.dueDate >= p.startDate, {
     message: "The due date can't be before the start date.",

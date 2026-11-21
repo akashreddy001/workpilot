@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { db } from "@/db";
 import { withRls } from "@/db/rls";
-import { activityLog, notifications, projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
+import { activityLog, departments, notifications, projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import { PermissionError, type Actor, type Role } from "@/lib/auth/permissions";
 import { UserFacingError } from "@/lib/people/mutations";
@@ -46,8 +46,11 @@ beforeAll(async () => {
     { workspaceId: wsA, userId: U.emp2, role: "member" },
     { workspaceId: wsB, userId: U.outsider, role: "owner" },
   ]);
-  const [web] = await db.insert(projects).values({ workspaceId: wsA, key: "WEB", name: "Website" }).returning();
-  const [ops] = await db.insert(projects).values({ workspaceId: wsA, key: "OPS", name: "Ops" }).returning();
+  // Phase 3: everyone in workspace A works in one department, which owns both projects.
+  const [dept] = await db.insert(departments).values({ workspaceId: wsA, name: "Delivery" }).returning({ id: departments.id });
+  await db.update(workspaceMembers).set({ departmentId: dept.id }).where(and(eq(workspaceMembers.workspaceId, wsA), inArray(workspaceMembers.userId, [U.manager, U.emp, U.emp2])));
+  const [web] = await db.insert(projects).values({ workspaceId: wsA, key: "WEB", name: "Website", departmentId: dept.id }).returning();
+  const [ops] = await db.insert(projects).values({ workspaceId: wsA, key: "OPS", name: "Ops", departmentId: dept.id }).returning();
   const [sec] = await db.insert(projects).values({ workspaceId: wsB, key: "SEC", name: "Secret B" }).returning();
   const rows = await db
     .insert(tasks)
@@ -96,7 +99,9 @@ describe("bulk edit (as each role, under RLS)", () => {
     const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Emp's"], T["Emp2's"]], { field: "priority", value: "urgent" }));
     expect(r.updated).toEqual([]);
     expect(r.skipped.map((s) => s.id).sort()).toEqual([T["Emp's"], T["Emp2's"]].sort());
-    expect(r.skipped.every((s) => /Only owners and admins can change a task's details/.test(s.reason))).toBe(true);
+    // Their own task: not theirs to define. A colleague's: they can't even see it (phase 3).
+    expect(r.skipped.find((s) => s.id === T["Emp's"])?.reason).toMatch(/Only owners and admins can change a task's details/);
+    expect(r.skipped.find((s) => s.id === T["Emp2's"])?.reason).toMatch(/can't see it/);
     const m = await as("manager", (tx) => bulkUpdateTasks(tx, actor("manager"), wsA, [T["Emp2's"]], { field: "status", value: "in_review" }));
     expect(m.updated).toEqual([]);
     expect((await task(T["Emp's"])).priority).toBe("medium");
@@ -106,7 +111,8 @@ describe("bulk edit (as each role, under RLS)", () => {
   it("an employee can't take an unassigned task through bulk edit (0013)", async () => {
     const r = await as("emp", (tx) => bulkUpdateTasks(tx, actor("emp"), wsA, [T["Unassigned"]], { field: "assignee", value: U.emp }));
     expect(r.updated).toEqual([]);
-    expect(r.skipped[0].reason).toMatch(/Only owners and admins can assign/);
+    // Employees don't see unassigned tasks at all (phase 3).
+    expect(r.skipped[0].reason).toMatch(/can't see it/);
     expect((await task(T["Unassigned"])).assigneeId).toBeNull();
   });
 

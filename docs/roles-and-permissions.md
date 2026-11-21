@@ -27,7 +27,13 @@ assigned to them. Who can *see* what is unchanged until phase 3. Plan:
 
 | Action | Owner | Admin | Manager | Employee |
 |---|:-:|:-:|:-:|:-:|
-| See the workspace, its members, projects, tasks, comments | ✓ | ✓ | ✓ | ✓ |
+| See projects | all | all | their department's, and projects an owner/admin shared with them | only projects holding their tasks: name, key, status, dates (no description) |
+| See tasks (and their comments, files, checklists, reviews, history) | all | all | every task of those projects, and their own | only tasks assigned to them |
+| See unassigned tasks | ✓ | ✓ | in their projects | – |
+| People directory and profiles | everyone | everyone | their department, and the owners/admins | – (only their own profile) |
+| See names | everyone | everyone | their directory and people on tasks they see | owners/admins and people on their own tasks |
+| See email addresses | ✓ | ✓ | – (only their own) | – (only their own) |
+| Set a project's department; give a manager access to another department's project | ✓ | ✓ | – | – |
 | Rename workspace / change its URL | ✓ | ✓ | – | – |
 | Delete the workspace | ✓ | – | – | – |
 | Invite managers and employees; change roles between Manager and Employee; suspend or remove them; departments and job titles | ✓ | ✓ | – | – |
@@ -58,9 +64,10 @@ assigned to them. Who can *see* what is unchanged until phase 3. Plan:
 | Create, rename, recolour and delete workspace labels | ✓ | ✓ | – | – |
 | Attach files (evidence) to a task | any | any | tasks assigned to them | tasks assigned to them |
 | Delete a file | any | any | own uploads | own uploads |
-| See checklists, labels and files | ✓ | ✓ | ✓ | ✓ |
-| Workspace activity feed (`/activity`) | ✓ | ✓ | ✓ | – (each task's own history: ✓) |
-| Reports (`/reports`) | ✓ | ✓ | ✓ | – |
+| Workspace activity feed (`/activity`) | ✓ | ✓ | their department's | – (their own tasks' history: ✓) |
+| Reports (`/reports`) | whole workspace | whole workspace | their department's | – |
+| Change comments, files or checklists of an approved (Done) task | – (reopen first) | – (reopen first) | – | – |
+| Comment on an approved (Done) task | ✓ | ✓ | ✓ (if they see it) | ✓ (their own) |
 | CSV downloads (tasks, people, workload report) | ✓ | ✓ | – | – |
 
 **Review workflow (migrations 0015, 0016):** a task is completed only by an
@@ -74,6 +81,15 @@ history and notifies the people concerned (submissions: the task's reporter if
 they're an owner or admin, otherwise every owner and admin; decisions: the
 assignee). Reviews can't be edited or deleted; they're removed only with their
 task or workspace.
+
+**Visibility (migrations 0017–0019):** the database decides who sees what for
+every request, through helper functions (`private.my_visible_task_ids` and
+friends). Pages, reports, exports and direct queries all see the same rows.
+Emails, suspension reasons and project descriptions aren't readable as columns
+at all; `private.visible_email` and `private.project_description` return
+them only to those allowed. Mentions and comment notifications reach only
+people who can see the task. A project without a department is visible to
+owners/admins, to granted managers and (their own tasks only) to assignees.
 
 Always true:
 

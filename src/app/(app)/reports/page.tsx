@@ -7,7 +7,7 @@ import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader, EmptyState, PageHeader, Skeleton, Stat } from "@/components/ui/display";
 import { Field, Select } from "@/components/ui/field";
 import { withRls } from "@/db/rls";
-import { canExportReports, canViewReports } from "@/lib/auth/permissions";
+import { canExportReports, canViewReports, isAdmin } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { todayIso } from "@/lib/dashboard/logic";
 import {
@@ -125,7 +125,7 @@ async function Report({ searchParams }: { searchParams: Search }) {
     <div className="space-y-6">
       <PageHeader
         title="Reports"
-        description={`Workload, progress and deadlines across ${workspace.name}${scope.length ? `, filtered to ${scope.join(" and ")}` : ""}.`}
+        description={`Workload, progress and deadlines ${isAdmin(actor) ? `across ${workspace.name}` : "in your department (and projects shared with you)"}${scope.length ? `, filtered to ${scope.join(" and ")}` : ""}.`}
         actions={
           canExportReports(actor) ? (
             <ButtonLink href={`/reports/export${reportSearch(q)}`} variant="secondary">

@@ -98,16 +98,24 @@ afterAll(async () => {
 describe("upload, list, download (real Storage)", () => {
   let first: Awaited<ReturnType<typeof upload>>;
 
-  it("a member uploads a file and it appears on the task", async () => {
+  it("the assignee uploads a file and it appears on the task", async () => {
     first = await upload("emp", "Spec v2.pdf", pdf("hello"));
     expect(first.ok).toBe(true);
-    const list = await withRls(session("emp2"), (tx) => listAttachments(tx, ws, taskId));
+    // A colleague doesn't see another person's task files (phase 3).
+    expect(await withRls(session("emp2"), (tx) => listAttachments(tx, ws, taskId))).toEqual([]);
+    const list = await withRls(session("owner"), (tx) => listAttachments(tx, ws, taskId));
     expect(list.map((a) => a.fileName)).toEqual(["Spec v2.pdf"]);
     expect(list[0].sizeBytes).toBe(pdf("hello").size); // Storage's real size
   });
 
-  it("another member can download it, under the original name", async () => {
-    const url = await withRls(session("emp2"), (tx) => downloadUrl(tx, clients.emp2, ws, first.id));
+  it("a colleague can't download it, not even from Storage directly (phase 3)", async () => {
+    expect(await withRls(session("emp2"), (tx) => downloadUrl(tx, clients.emp2, ws, first.id))).toBeNull();
+    const { data } = await clients.emp2.storage.from(BUCKET).createSignedUrl(first.path, 60);
+    expect(data?.signedUrl ?? null).toBeNull();
+  });
+
+  it("an owner can download it, under the original name", async () => {
+    const url = await withRls(session("owner"), (tx) => downloadUrl(tx, clients.owner, ws, first.id));
     expect(url).toBeTruthy();
     expect(new URL(url!).searchParams.get("download")).toBe("Spec v2.pdf");
     const res = await fetch(url!);
@@ -164,14 +172,15 @@ describe("upload, list, download (real Storage)", () => {
 
 describe("deleting", () => {
   it("someone not assigned to the task can't add files to it (0013)", async () => {
-    await expect(withRls(session("emp2"), (tx) => startUpload(tx, actor("emp2"), ws, taskId, { name: "nope.txt", size: 4 }))).rejects.toThrow(/Only the person assigned to this task/);
+    // A colleague can't even see the task (phase 3).
+    await expect(withRls(session("emp2"), (tx) => startUpload(tx, actor("emp2"), ws, taskId, { name: "nope.txt", size: 4 }))).rejects.toThrow(/doesn't exist|can't see/);
     // A forged role reaches the database, which refuses the pending row.
     await expect(withRls(session("emp2"), (tx) => startUpload(tx, { userId: ids.emp2, role: "admin" }, ws, taskId, { name: "nope.txt", size: 4 }))).rejects.toThrow();
   });
 
   it("only the uploader or an admin can delete; the file goes from Storage too", async () => {
     const a = await upload("emp", "Delete me.pdf", pdf("bye"));
-    await expect(withRls(session("emp2"), (tx) => deleteAttachment(tx, clients.emp2, actor("emp2"), ws, a.id))).rejects.toThrow(/Only the person/);
+    await expect(withRls(session("emp2"), (tx) => deleteAttachment(tx, clients.emp2, actor("emp2"), ws, a.id))).rejects.toThrow(/doesn't exist/);
     await withRls(session("emp"), (tx) => deleteAttachment(tx, clients.emp, actor("emp"), ws, a.id));
     const [{ n }] = await db.execute<{ n: number }>(sql`select count(*)::int n from storage.objects where name = ${a.path}`);
     expect(n).toBe(0);

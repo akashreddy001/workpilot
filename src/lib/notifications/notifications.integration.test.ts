@@ -72,13 +72,17 @@ describe("created by the app's own task and comment code", () => {
 
   it("a comment notifies assignee and reporter; mentions show names in the preview", async () => {
     const t = await newTask("Plan launch", U.emp);
-    await withRls(session(U.emp2), (tx) =>
-      addComment(tx, actor(U.emp2, "member"), ws, t.id, `Looping in ${mentionToken(U.mgr)} and ${mentionToken(U.outsider)}`),
+    // A colleague can't see (or comment on) someone else's task (phase 3).
+    await expect(withRls(session(U.emp2), (tx) => addComment(tx, actor(U.emp2, "member"), ws, t.id, "hi"))).rejects.toThrow(/can't see it/);
+    // The assignee comments, mentioning the reporter, a colleague and an outsider.
+    await withRls(session(U.emp), (tx) =>
+      addComment(tx, actor(U.emp, "member"), ws, t.id, `Looping in ${mentionToken(U.mgr)}, ${mentionToken(U.emp2)} and ${mentionToken(U.outsider)}`),
     );
-    const emp = (await mine("emp")).find((x) => x.taskId === t.id && x.type === "task_comment");
-    expect(emp?.preview).toBe(`Looping in @${NAMES.mgr} and @unknown`); // outsider's name isn't visible here
-    const mgr = (await mine("mgr")).filter((x) => x.taskId === t.id).map((x) => x.type);
-    expect(mgr).toEqual(["mention"]); // the reporter is mentioned, so one notification, not two
+    const mgr = (await mine("mgr")).filter((x) => x.taskId === t.id);
+    expect(mgr.map((x) => x.type)).toEqual(["mention"]); // the reporter is mentioned, so one notification, not two
+    expect(mgr[0].preview).toBe(`Looping in @${NAMES.mgr}, @${NAMES.emp2} and @unknown`); // an outsider's name isn't visible
+    // The colleague can't see the task, so isn't notified (phase 3).
+    expect((await mine("emp2")).filter((x) => x.taskId === t.id && x.type === "mention")).toHaveLength(0);
     const outsider = await withRls(session(U.outsider), (tx) => listNotifications(tx, U.outsider, wsOther));
     expect(outsider).toHaveLength(0);
   });

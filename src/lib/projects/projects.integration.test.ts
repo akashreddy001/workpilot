@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { db } from "@/db";
 import { withRls } from "@/db/rls";
-import { projects, taskComments, tasks, workspaceMembers, workspaces } from "@/db/schema";
+import { departments, projects, taskComments, tasks, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import { PermissionError, type Actor, type Role } from "@/lib/auth/permissions";
 import { UserFacingError } from "@/lib/people/mutations";
@@ -59,7 +59,7 @@ describe("project mutations", () => {
     web = await as("admin", (tx) =>
       createProject(tx, actor("admin"), wsA, input({ ownerId: U.emp, startDate: "2026-11-01", dueDate: "2026-11-10" })),
     );
-    const p = await as("emp", (tx) => getProject(tx, wsA, web, TODAY));
+    const p = await as("admin", (tx) => getProject(tx, wsA, web, TODAY));
     expect(p).toMatchObject({ key: "WEB", name: "Website", ownerName: "Eve Employee", dueDate: "2026-11-10", total: 0 });
   });
 
@@ -87,13 +87,13 @@ describe("project mutations", () => {
 
   it("an admin edits status and dates; managers and employees can't (0013)", async () => {
     await as("admin", (tx) => updateProject(tx, actor("admin"), wsA, web, input({ status: "on_hold", ownerId: U.emp, dueDate: "2026-12-24" })));
-    expect(await as("emp", (tx) => getProject(tx, wsA, web, TODAY))).toMatchObject({ status: "on_hold", dueDate: "2026-12-24" });
+    expect(await as("admin", (tx) => getProject(tx, wsA, web, TODAY))).toMatchObject({ status: "on_hold", dueDate: "2026-12-24" });
     await expect(as("emp", (tx) => updateProject(tx, actor("emp"), wsA, web, input({ name: "Hacked" })))).rejects.toBeInstanceOf(PermissionError);
     await expect(as("manager", (tx) => updateProject(tx, actor("manager"), wsA, web, input({ name: "Hacked", dueDate: "2030-01-01" })))).rejects.toBeInstanceOf(PermissionError);
     // A forged role reaches the database, which refuses it (RLS: 0 rows or an error).
     const forged: Actor = { userId: U.manager, role: "admin" };
     await expect(as("manager", (tx) => updateProject(tx, forged, wsA, web, input({ name: "Hacked" })))).rejects.toThrow();
-    expect(await as("emp", (tx) => getProject(tx, wsA, web, TODAY))).toMatchObject({ name: "Website", dueDate: "2026-12-24" });
+    expect(await as("admin", (tx) => getProject(tx, wsA, web, TODAY))).toMatchObject({ name: "Website", dueDate: "2026-12-24" });
   });
 
   it("can't edit another workspace's project, even as an admin", async () => {
@@ -131,18 +131,18 @@ describe("project queries", () => {
   });
 
   it("defaults to open projects, active first then by due date", async () => {
-    const rows = await as("emp", (tx) => listProjects(tx, wsA, U.emp, q(), TODAY));
+    const rows = await as("admin", (tx) => listProjects(tx, wsA, U.admin, q(), TODAY));
     expect(rows.map((r) => r.key)).toEqual(["LATE", "OK"]);
     expect(rows[1]).toMatchObject({ total: 3, done: 1, cancelled: 1, open: 1, overdue: 1, ownerName: "Eve Employee" });
   });
 
   it("status, owner, search and overdue filters", async () => {
-    expect((await as("emp", (tx) => listProjects(tx, wsA, U.emp, q({ status: "completed" }), TODAY))).map((r) => r.key)).toEqual(["DONE"]);
-    expect((await as("emp", (tx) => listProjects(tx, wsA, U.emp, q({ owner: "me" }), TODAY))).map((r) => r.key)).toEqual(["OK"]);
-    expect((await as("emp", (tx) => listProjects(tx, wsA, U.emp, q({ owner: U.manager }), TODAY))).map((r) => r.key)).toEqual(["LATE"]);
-    expect((await as("emp", (tx) => listProjects(tx, wsA, U.emp, q({ q: "track" }), TODAY))).map((r) => r.key)).toEqual(["OK"]);
+    expect((await as("admin", (tx) => listProjects(tx, wsA, U.admin, q({ status: "completed" }), TODAY))).map((r) => r.key)).toEqual(["DONE"]);
+    expect((await as("admin", (tx) => listProjects(tx, wsA, U.admin, q({ owner: U.emp }), TODAY))).map((r) => r.key)).toEqual(["OK"]);
+    expect((await as("admin", (tx) => listProjects(tx, wsA, U.admin, q({ owner: U.manager }), TODAY))).map((r) => r.key)).toEqual(["LATE"]);
+    expect((await as("admin", (tx) => listProjects(tx, wsA, U.admin, q({ q: "track" }), TODAY))).map((r) => r.key)).toEqual(["OK"]);
     // Overdue = project past its due date, or has overdue open tasks.
-    expect((await as("emp", (tx) => listProjects(tx, wsA, U.emp, q({ overdue: "1" }), TODAY))).map((r) => r.key)).toEqual(["LATE", "OK"]);
+    expect((await as("admin", (tx) => listProjects(tx, wsA, U.admin, q({ overdue: "1" }), TODAY))).map((r) => r.key)).toEqual(["LATE", "OK"]);
   });
 
   it("never lists another workspace's projects", async () => {
@@ -152,7 +152,28 @@ describe("project queries", () => {
   });
 
   it("owner picker lists active members only", async () => {
-    const opts = await as("manager", (tx) => listActiveMemberOptions(tx, wsA));
+    const opts = await as("admin", (tx) => listActiveMemberOptions(tx, wsA));
     expect(opts.map((o) => o.name)).toEqual(["Ann Admin", "Eve Employee", "Max Manager"]);
+  });
+});
+
+describe("phase 3: who sees which project", () => {
+  it("department managers see their department's projects (with the description); employees only projects holding their tasks (without it)", async () => {
+    const [dept] = await db.insert(departments).values({ workspaceId: wsA, name: "Field" }).returning({ id: departments.id });
+    await db.update(workspaceMembers).set({ departmentId: dept.id }).where(and(eq(workspaceMembers.workspaceId, wsA), eq(workspaceMembers.userId, U.manager)));
+    const id = await as("admin", (tx) =>
+      createProject(tx, actor("admin"), wsA, input({ key: "FLD", name: "Field work", description: "Confidential plan", departmentId: dept.id })),
+    );
+    // The department's manager sees it, description included.
+    expect(await as("manager", (tx) => getProject(tx, wsA, id, TODAY))).toMatchObject({ key: "FLD", description: "Confidential plan", departmentName: "Field" });
+    // An employee without a task in it doesn't see it at all.
+    expect(await as("emp", (tx) => getProject(tx, wsA, id, TODAY))).toBeNull();
+    // With a task assigned, they see the project, but not its description.
+    await db.insert(tasks).values({ projectId: id, title: "Survey", assigneeId: U.emp, reporterId: U.admin });
+    const seen = await as("emp", (tx) => getProject(tx, wsA, id, TODAY));
+    expect(seen).toMatchObject({ key: "FLD", name: "Field work", description: null });
+    // Only owners/admins set the department.
+    await expect(as("manager", (tx) => updateProject(tx, actor("manager"), wsA, id, input({ key: "FLD", name: "Field work", departmentId: "" })))).rejects.toBeInstanceOf(PermissionError);
+    expect((await as("admin", (tx) => getProject(tx, wsA, id, TODAY)))?.departmentId).toBe(dept.id);
   });
 });

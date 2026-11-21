@@ -106,6 +106,9 @@ async function main() {
       const [{ v4 }] = await tx`select coalesce((select prosrc like '%public.workspaces%' from pg_proc p join pg_namespace n on n.oid = p.pronamespace
                                  where n.nspname = 'private' and p.proname = 'task_reviews_are_append_only'), false) as v4`;
       const V4 = (before, after) => (v4 ? after : before);
+      // 0018: department visibility, hidden emails/descriptions, Done lock.
+      const [{ v5 }] = await tx`select to_regclass('public.project_access') is not null as v5`;
+      const V5 = (before, after) => (v5 ? after : before);
 
       // ---------- Helpers ----------
       // Run `fn` as an API caller. expect: "allow" | "deny" | number (rows affected/returned).
@@ -134,23 +137,23 @@ async function main() {
       };
 
       // ---------- Anonymous ----------
-      await as(null, "anon cannot read workspaces", "deny", (t) => t`select * from public.workspaces`);
+      await as(null, "anon cannot read workspaces", "deny", (t) => t`select id, name from public.workspaces`);
       await as(null, "anon cannot read tasks", "deny", (t) => t`select * from public.tasks`);
       await as(null, "anon cannot call my_role", "deny", (t) => t`select private.my_role(${wsA.id})`);
 
       // ---------- Workspace isolation ----------
-      await as("employee", "employee sees only own workspace", 1, (t) => t`select * from public.workspaces`);
-      await as("employee", "employee cannot see workspace B projects", "deny", (t) => t`select * from public.projects where id = ${projB.id}`);
+      await as("employee", "employee sees only own workspace", 1, (t) => t`select id from public.workspaces`);
+      await as("employee", "employee cannot see workspace B projects", "deny", (t) => t`select id from public.projects where id = ${projB.id}`);
       await as("employee", "employee cannot see workspace B tasks", "deny", (t) => t`select * from public.tasks where id = ${taskB.id}`);
       await as("employee", "employee cannot see workspace B comments", "deny", (t) => t`select * from public.task_comments where id = ${commentB.id}`);
       await as("employee", "employee cannot see workspace B members", "deny", (t) => t`select * from public.workspace_members where workspace_id = ${wsB.id}`);
-      await as("employee", "employee sees colleagues' profiles", "allow", (t) => t`select * from public.users where id = ${U.admin}`);
-      await as("employee", "employee cannot see outsider's profile", "deny", (t) => t`select * from public.users where id = ${U.outsider}`);
-      await as("outsider", "user with no workspace sees nothing", "deny", (t) => t`select * from public.workspaces`);
+      await as("employee", V5("employee sees colleagues' profiles", "0018: employees see the owners' and admins' names"), "allow", (t) => t`select id, name from public.users where id = ${U.admin}`);
+      await as("employee", "employee cannot see outsider's profile", "deny", (t) => t`select id from public.users where id = ${U.outsider}`);
+      await as("outsider", "user with no workspace sees nothing", "deny", (t) => t`select id from public.workspaces`);
       await as("otherOwner", "owner of B cannot read A's tasks", "deny", (t) => t`select * from public.tasks where project_id = ${projA.id}`);
       await as("otherOwner", "owner of B cannot add themselves to A", "deny", (t) => t`insert into public.workspace_members (workspace_id, user_id, role) values (${wsA.id}, ${U.otherOwner}, 'owner')`);
       await as("otherOwner", "owner of B cannot create a project in A", "deny", (t) => t`insert into public.projects (workspace_id, key, name) values (${wsA.id}, 'X', 'Intrusion')`);
-      await as("suspended", "suspended member sees no workspace", "deny", (t) => t`select * from public.workspaces`);
+      await as("suspended", "suspended member sees no workspace", "deny", (t) => t`select id from public.workspaces`);
       await as("suspended", "suspended member sees no tasks", "deny", (t) => t`select * from public.tasks`);
 
       // ---------- Role escalation ----------
@@ -220,7 +223,8 @@ async function main() {
       await as("admin", "admin can delete a task", 1, (t) => t`delete from public.tasks where id = ${taskOthers.id}`);
 
       // ---------- Comments ----------
-      await as("employee", "employee can comment as self", 1, (t) => t`insert into public.task_comments (task_id, author_id, body) values (${taskOthers.id}, ${U.employee}, 'ok')`);
+      await as("employee", V5("employee can comment as self", "0018: an employee can't comment on a colleague's task"), V5(1, "deny"), (t) => t`insert into public.task_comments (task_id, author_id, body) values (${taskOthers.id}, ${U.employee}, 'ok')`);
+      await as("employee", "employee can comment as self on their own task", 1, (t) => t`insert into public.task_comments (task_id, author_id, body) values (${taskMine.id}, ${U.employee}, 'ok')`);
       await as("employee", "employee cannot comment as someone else", "deny", (t) => t`insert into public.task_comments (task_id, author_id, body) values (${taskOthers.id}, ${U.employee2}, 'forged')`);
       await as("employee", "employee cannot edit a colleague's comment", "deny", (t) => t`update public.task_comments set body = 'edited' where id = ${commentEmp2.id}`);
       await as("employee", "employee cannot delete a colleague's comment", "deny", (t) => t`delete from public.task_comments where id = ${commentEmp2.id}`);
@@ -230,7 +234,7 @@ async function main() {
 
       // ---------- 0006: profile visibility follows has_role() ----------
       await as("admin", "admin can see a suspended member's profile", "allow", (t) => t`select id from public.users where id = ${U.suspended}`);
-      await as("employee", "colleagues can see a suspended member's name", "allow", (t) => t`select id from public.users where id = ${U.suspended}`);
+      await as("employee", V5("colleagues can see a suspended member's name", "0018: an employee doesn't see unrelated colleagues' names"), V5("allow", "deny"), (t) => t`select id from public.users where id = ${U.suspended}`);
       await as("frozenOwner", "member of a suspended workspace can't see colleagues", "deny", (t) => t`select id from public.users where id = ${U.otherOwner}`);
       await as("bannedUser", "platform-suspended user can't see colleagues", "deny", (t) => t`select id from public.users where id = ${U.admin}`);
       await as("bannedUser", "suspended users can still read their own profile", 1, (t) => t`select id from public.users where id = ${U.bannedUser}`);
@@ -242,16 +246,16 @@ async function main() {
       await as("employee", "employee cannot change own email via API", "deny", (t) => t`update public.users set email = 'x@y.z' where id = ${U.employee}`);
 
       // ---------- Super Admin & suspensions (API side) ----------
-      await as("superAdmin", "Super Admin has no API bypass (not a member of A)", "deny", (t) => t`select * from public.workspaces where id = ${wsA.id}`);
+      await as("superAdmin", "Super Admin has no API bypass (not a member of A)", "deny", (t) => t`select id from public.workspaces where id = ${wsA.id}`);
       await as("superAdmin", "Super Admin can't read tasks via API", "deny", (t) => t`select * from public.tasks`);
       await as("employee", "users can't read the Super Admin list", "deny", (t) => t`select * from public.platform_admins`);
       await as("owner", "users can't make themselves Super Admin", "deny", (t) => t`insert into public.platform_admins (user_id, granted_by) values (${U.owner}, 'me')`);
       await as("superAdmin", "even Super Admins can't read the audit log via API", "deny", (t) => t`select * from public.admin_audit_log`);
       await as("owner", "users can't write to the audit log", "deny", (t) => t`insert into public.admin_audit_log (actor_id, actor_email, action) values (${U.owner}, 'x', 'fake')`);
       await as("owner", "workspace owner can't un-suspend or suspend workspace", "deny", (t) => t`update public.workspaces set suspended_at = null where id = ${wsA.id}`);
-      await as("frozenOwner", "owner of a suspended workspace sees nothing", "deny", (t) => t`select * from public.workspaces where id = ${wsC.id}`);
+      await as("frozenOwner", "owner of a suspended workspace sees nothing", "deny", (t) => t`select id from public.workspaces where id = ${wsC.id}`);
       await as("frozenOwner", "owner of a suspended workspace can't rename it", "deny", (t) => t`update public.workspaces set name = 'x' where id = ${wsC.id}`);
-      await as("bannedUser", "platform-suspended user sees nothing", "deny", (t) => t`select * from public.workspaces`);
+      await as("bannedUser", "platform-suspended user sees nothing", "deny", (t) => t`select id from public.workspaces`);
       await as("bannedUser", "platform-suspended admin can't change roles", "deny", (t) => t`update public.workspace_members set role = 'admin' where user_id = ${U.employee} and workspace_id = ${wsA.id}`);
       await as("bannedUser", "suspended user can't un-suspend themselves", "deny", (t) => t`update public.users set suspended_at = null where id = ${U.bannedUser}`);
 
@@ -332,8 +336,8 @@ async function main() {
       await tx`insert into storage.objects (bucket_id, name, owner, metadata) values
         ('task-attachments', ${attEmp.object_path}, ${U.employee}, '{"size":100,"mimetype":"application/pdf"}'),
         ('task-attachments', ${attB.object_path}, ${U.otherOwner}, '{"size":100,"mimetype":"application/pdf"}')`;
-      await as("employee2", "members see a task's attachments", "allow", (t) => t`select id from public.task_attachments where id = ${attEmp.id}`);
-      await as("employee2", "members can read an uploaded file (storage)", "allow", (t) => t`select id from storage.objects where name = ${attEmp.object_path}`);
+      await as("employee2", V5("members see a task's attachments", "0018: colleagues don't see another person's task files"), V5("allow", "deny"), (t) => t`select id from public.task_attachments where id = ${attEmp.id}`);
+      await as("employee2", V5("members can read an uploaded file (storage)", "0018: colleagues can't download another person's task file (storage)"), V5("allow", "deny"), (t) => t`select id from storage.objects where name = ${attEmp.object_path}`);
       await as("employee", "can't see another workspace's attachments", "deny", (t) => t`select id from public.task_attachments where id = ${attB.id}`);
       await as("employee", "can't read another workspace's files (storage)", "deny", (t) => t`select id from storage.objects where name = ${attB.object_path}`);
       await as("suspended", "suspended member can't see attachments", "deny", (t) => t`select id from public.task_attachments`);
@@ -446,7 +450,7 @@ async function main() {
           await err("admin", "0015: an admin can't review a task assigned to themselves", "42501", (t) => review(t, taskAdmin.id, "approved"));
           await err("owner", "0015: the owner can't review a task assigned to themselves", "42501", (t) => review(t, taskOwner.id, "rejected", "Not mine to judge"));
           await err("employee", "0015: an employee can't approve (even their own submitted task)", "42501", async (t) => { await t.unsafe("reset role"); await t`update public.tasks set status = 'in_review' where id = ${taskMine.id}`; await asWho(t, "employee"); await review(t, taskMine.id, "approved"); });
-          await err("manager", "0015: a manager can't approve", "42501", (t) => review(t, taskAdmin.id, "approved"));
+          await err("manager", "0015: a manager can't approve", V5("42501", "23503"), (t) => review(t, taskAdmin.id, "approved"));
           await err("owner", "0015: rejecting needs feedback", "23514", (t) => review(t, taskAdmin.id, "rejected"));
           await err("owner", "0015: blank feedback doesn't count", "23514", (t) => review(t, taskAdmin.id, "rejected", "   "));
           await as("owner", "0015: the owner sends work back with feedback; it returns to In progress", 1, async (t) => {
@@ -480,7 +484,7 @@ async function main() {
             await t.unsafe("reset role");
             await t`delete from public.task_reviews where task_id = ${taskAdmin.id}`;
           });
-          await as("employee", "0015: members see a task's reviews", 1, async (t) => {
+          await as("employee", V5("0015: members see a task's reviews", "0018: employees don't see reviews of others' tasks"), V5(1, "deny"), async (t) => {
             await asWho(t, "owner");
             await review(t, taskAdmin.id, "approved");
             await asWho(t, "employee");
@@ -551,7 +555,7 @@ async function main() {
       // ---------- 0009: activity history ----------
       // The fixture projects/tasks/comments above were logged by the triggers.
       await as("employee", "members read their workspace's activity", "allow", (t) => t`select id from public.activity_log where workspace_id = ${wsA.id}`);
-      await as("employee", "members see who did what on a task", "allow", (t) => t`select id from public.activity_log where task_id = ${taskOthers.id} and action = 'comment_added' and actor_id = ${U.employee2}`);
+      await as("employee", V5("members see who did what on a task", "0018: employees don't see the history of others' tasks"), V5("allow", "deny"), (t) => t`select id from public.activity_log where task_id = ${taskOthers.id} and action = 'comment_added' and actor_id = ${U.employee2}`);
       await as("employee", "can't read another workspace's activity", "deny", (t) => t`select id from public.activity_log where workspace_id = ${wsB.id}`);
       await as("otherOwner", "owner of B can't read A's activity", "deny", (t) => t`select id from public.activity_log where workspace_id = ${wsA.id}`);
       await as("otherOwner", "owner of B can't find A's task history by task id", "deny", (t) => t`select id from public.activity_log where task_id = ${taskMine.id}`);
@@ -781,7 +785,7 @@ async function main() {
         const [labelB] = await tx`insert into public.labels (workspace_id, name) values (${wsB.id}, 'B only') returning id`;
 
         // Seeing
-        await as("employee2", "0011: members see checklist items of any task in their workspace", 1, (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
+        await as("employee2", V5("0011: members see checklist items of any task in their workspace", "0018: colleagues don't see another person's checklist"), V5(1, "deny"), (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
         await as("otherOwner", "0011: other workspaces can't see checklist items", "deny", (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
         await as("suspended", "0011: a suspended member can't see checklist items", "deny", (t) => t`select id from public.task_checklist_items where id = ${item.id}`);
         await as(null, "0011: anon can't see checklist items", "deny", (t) => t`select id from public.task_checklist_items`);
@@ -792,8 +796,8 @@ async function main() {
         await as("employee", V2("0011: the assignee adds a checklist item", "0013: the assignee can't add checklist items"), V2(1, "deny"), (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Mine') returning id`);
         await as("admin", "0011: an admin (the reporter) adds a checklist item", 1, (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'As reporter') returning id`);
         await as("manager", V2("0011: a manager adds to anyone's task", "0013: a manager can't add checklist items"), V2(1, "deny"), (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOthers.id}, 'Manager') returning id`);
-        await asErr("employee", "0011: an employee can't add to a colleague's task", "42501", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOthers.id}, 'Nope')`);
-        await asErr("employee", "0011: an employee can't add to an unassigned task (take it first)", "42501", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOpen.id}, 'Nope')`);
+        await asErr("employee", "0011: an employee can't add to a colleague's task", V5("42501", "23503"), (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOthers.id}, 'Nope')`);
+        await asErr("employee", "0011: an employee can't add to an unassigned task (take it first)", V5("42501", "23503"), (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskOpen.id}, 'Nope')`);
         await asErr("otherOwner", "0011: another workspace can't add here (its task is invisible: 'Task not found')", "23503", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Nope')`);
         await asErr(null, "0011: anon can't add checklist items", "42501", (t) => t`insert into public.task_checklist_items (task_id, body) values (${taskMine.id}, 'Nope')`);
 
@@ -844,7 +848,7 @@ async function main() {
         // Labels on tasks: the task's edit rule, same workspace only
         await as("employee", V2("0011: the assignee labels their task", "0013: the assignee can't label their task"), V2(1, "deny"), (t) => t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelA.id}) returning task_id`);
         await as("admin", "an admin labels a task", 1, (t) => t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelA.id}) returning task_id`);
-        await asErr("employee", "0011: an employee can't label a colleague's task", "42501", (t) => t`insert into public.task_labels (task_id, label_id) values (${taskOthers.id}, ${labelA.id})`);
+        await asErr("employee", "0011: an employee can't label a colleague's task", V5("42501", "23503"), (t) => t`insert into public.task_labels (task_id, label_id) values (${taskOthers.id}, ${labelA.id})`);
         await asErr(V2("employee", "admin"), "0011: a label from another workspace is refused", "23503", (t) => t`insert into public.task_labels (task_id, label_id) values (${taskMine.id}, ${labelB.id})`);
         await asErr("otherOwner", "0011: another workspace can't put this workspace's label on its task", "23503", (t) => t`insert into public.task_labels (task_id, label_id) values (${taskB.id}, ${labelA.id})`);
         await asCheck(V2("employee", "admin"), "0011: a task label's workspace and creator are set by the database", async (t) => {
@@ -878,6 +882,190 @@ async function main() {
         await tx`rollback to savepoint t`;
       } else {
         console.log("(0011 checklists and labels not present: their cases are skipped)\n");
+      }
+
+      // ---------- 0018: department visibility, privacy, Done lock ----------
+      if (v5) {
+        const sw = async (t, who) => {
+          if (who === "server") { await t.unsafe("reset role"); await t`select set_config('request.jwt.claims', '', true)`; return; }
+          await t`select set_config('request.jwt.claims', ${JSON.stringify({ sub: U[who], role: "authenticated" })}, true)`;
+          await t.unsafe("set local role authenticated");
+        };
+        const code = async (who, name, expect, fn) => {
+          await tx`savepoint t`;
+          let got;
+          try { await sw(tx, who); await fn(tx); got = "ok"; } catch (e) { got = e.code; }
+          await tx`rollback to savepoint t`;
+          results.push({ pass: got === expect, who, name, expect, got });
+        };
+        // Before departments are set: a manager with no department sees only their own task.
+        await as("manager", "0018: a manager without a department sees only their own assigned task", 1, (t) => t`select id from public.tasks`);
+        await as("manager", "0018: ...and only the project holding it", 1, (t) => t`select id from public.projects`);
+
+        // Fixtures: Engineering (manager, employee) and Design (manager2, employee2).
+        U.manager2 = await mkUser("manager2");
+        await member(wsA.id, U.manager2, "manager");
+        const [deptDes] = await tx`insert into public.departments (workspace_id, name) values (${wsA.id}, 'Design') returning id`;
+        await tx`update public.workspace_members set department_id = ${deptA.id} where workspace_id = ${wsA.id} and user_id in (${U.manager}, ${U.employee})`;
+        await tx`update public.workspace_members set department_id = ${deptDes.id} where workspace_id = ${wsA.id} and user_id in (${U.manager2}, ${U.employee2})`;
+        const [projEng] = await tx`insert into public.projects (workspace_id, key, name, description, department_id) values (${wsA.id}, 'ENG', 'Engineering project', 'Engineering secret plan', ${deptA.id}) returning id`;
+        const [projDes] = await tx`insert into public.projects (workspace_id, key, name, department_id) values (${wsA.id}, 'DES', 'Design project', ${deptDes.id}) returning id`;
+        const task = async (p, title, assignee) => (await tx`insert into public.tasks (project_id, title, assignee_id, reporter_id) values (${p}, ${title}, ${assignee}, ${U.admin}) returning id`)[0];
+        const tEng1 = await task(projEng.id, "Eng: employee", U.employee);
+        const tEng2 = await task(projEng.id, "Eng: employee2", U.employee2);
+        const tEngOpen = await task(projEng.id, "Eng: unassigned", null);
+        const tDes1 = await task(projDes.id, "Des: employee2", U.employee2);
+        const tDesMine = await task(projDes.id, "Des: employee", U.employee);
+        const [cEng] = await tx`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.employee}, 'My progress note') returning id`;
+        await tx`insert into public.task_comments (task_id, author_id, body) values (${tDes1.id}, ${U.employee2}, 'Design note')`;
+        const [ciEng] = await tx`insert into public.task_checklist_items (task_id, body) values (${tEng1.id}, 'Step one') returning id`;
+        const [aEng] = await tx`insert into public.task_attachments (task_id, file_name, content_type, size_bytes, uploaded_by) values (${tEng1.id}, 'evidence.pdf', 'application/pdf', 100, ${U.employee}) returning id, object_path`;
+        await tx`update public.task_attachments set uploaded_at = now() where id = ${aEng.id}`;
+        await tx`insert into storage.objects (bucket_id, name, owner, metadata) values ('task-attachments', ${aEng.object_path}, ${U.employee}, '{"size":100,"mimetype":"application/pdf"}')`;
+
+        // Manager (Engineering)
+        await as("manager", "0018: a manager sees every task of their department's project", 3, (t) => t`select id from public.tasks where project_id = ${projEng.id}`);
+        await as("manager", "0018: a manager sees no other department's tasks (beyond their own)", "deny", (t) => t`select id from public.tasks where project_id <> ${projEng.id} and assignee_id is distinct from ${U.manager}`);
+        await as("manager", "0018: a manager doesn't see another department's project", "deny", (t) => t`select id from public.projects where id = ${projDes.id}`);
+        await as("manager", "0018: a manager doesn't see another department's comments", "deny", (t) => t`select id from public.task_comments where task_id = ${tDes1.id}`);
+        await as("manager", "0018: a manager sees their department's files (storage)", 1, (t) => t`select id from storage.objects where name = ${aEng.object_path}`);
+        await as("manager", "0018: a manager comments on a department task", 1, (t) => t`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.manager}, 'Looks good')`);
+        await as("manager", "0018: a manager can't comment on another department's task", "deny", (t) => t`insert into public.task_comments (task_id, author_id, body) values (${tDes1.id}, ${U.manager}, 'Hi')`);
+        await as("manager", "0018: a manager can't edit a department task's details", "deny", (t) => t`update public.tasks set title = 'Managed' where id = ${tEng1.id}`);
+        await code("manager", "0018: a manager can't approve a department task", "42501", async (t) => { await sw(t, "server"); await t`update public.tasks set status = 'in_review' where id = ${tEng1.id}`; await sw(t, "manager"); await t`insert into public.task_reviews (task_id, decision) values (${tEng1.id}, 'approved')`; });
+        await as("manager", "0018: a manager sees their department's members", 1, (t) => t`select user_id from public.workspace_members where workspace_id = ${wsA.id} and user_id = ${U.employee}`);
+        await as("manager", "0018: a manager doesn't see another department's members", "deny", (t) => t`select user_id from public.workspace_members where user_id in (${U.employee2}, ${U.manager2})`);
+        await as("manager", "0018: a manager sees the department's task history", "allow", (t) => t`select id from public.activity_log where task_id = ${tEng1.id}`);
+        await as("manager", "0018: a manager doesn't see another department's history", "deny", (t) => t`select id from public.activity_log where task_id = ${tDes1.id} or project_id = ${projDes.id}`);
+        await as("manager", "0018: a manager sees the department project's description", 1, (t) => t`select 1 where private.project_description(${projEng.id}) is not null`);
+
+        // Employee (Engineering; one task in Engineering, one in Design)
+        await as("employee", "0018: an employee sees only tasks assigned to them", "deny", (t) => t`select id from public.tasks where assignee_id is distinct from ${U.employee}`);
+        await as("employee", "0018: an employee sees their tasks in any department", 2, (t) => t`select id from public.tasks where id in (${tEng1.id}, ${tDesMine.id})`);
+        await as("employee", "0018: an employee doesn't see unassigned tasks", "deny", (t) => t`select id from public.tasks where id = ${tEngOpen.id}`);
+        await as("employee", "0018: an employee sees the projects holding their tasks", 2, (t) => t`select id from public.projects where id in (${projEng.id}, ${projDes.id})`);
+        await code("employee", "0018: project descriptions can't be read directly (column hidden)", "42501", (t) => t`select description from public.projects`);
+        await as("employee", "0018: an employee doesn't get a project's description", "deny", (t) => t`select 1 where private.project_description(${projEng.id}) is not null`);
+        await as("employee", "0018: an employee sees only their own membership", "deny", (t) => t`select user_id from public.workspace_members where user_id <> ${U.employee}`);
+        await as("employee", "0018: an employee sees names of people who can see their tasks", 1, (t) => t`select id from public.users where id = ${U.manager2}`);
+        await as("employee", "0018: an employee doesn't see unrelated colleagues' names", "deny", (t) => t`select id from public.users where id = ${U.employee2}`);
+        await as("employee", "0018: an employee's file stays readable to them (storage)", 1, (t) => t`select id from storage.objects where name = ${aEng.object_path}`);
+        await as("employee2", "0018: a colleague can't read it (storage)", "deny", (t) => t`select id from storage.objects where name = ${aEng.object_path}`);
+        await as("employee", "0018: mentionable people are those who can see the task", 4, (t) => t`select user_id from private.task_audience(${tEng1.id})`);
+        await as("employee", "0018: no audience for a task you can't see", "deny", (t) => t`select user_id from private.task_audience(${tDes1.id})`);
+        await code("employee", "0018: employees can't ask who can see a task", "42501", (t) => t`select private.can_see_task(${tDes1.id}, ${U.employee2})`);
+        await as("server", "0018: mentioning someone who can't see the task doesn't notify them", 0, async (t) => {
+          await sw(t, "employee");
+          await t`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.employee}, ${`ping <@${U.employee2}> and <@${U.manager}>`})`;
+          await sw(t, "server");
+          return t`select id from public.notifications where task_id = ${tEng1.id} and recipient_id = ${U.employee2}`;
+        });
+        await as("server", "0018: ...while someone who can see it is notified", 1, async (t) => {
+          await sw(t, "employee");
+          await t`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.employee}, ${`ping <@${U.manager}>`})`;
+          await sw(t, "server");
+          return t`select id from public.notifications where task_id = ${tEng1.id} and recipient_id = ${U.manager} and type = 'mention'`;
+        });
+
+        // Privacy
+        await code("employee", "0018: emails can't be read, not even your own row's column", "42501", (t) => t`select email from public.users where id = ${U.employee}`);
+        await code("owner", "0018: suspension reasons can't be read", "42501", (t) => t`select suspended_reason from public.workspaces`);
+        await code("owner", "0018: ...nor users' suspension reasons", "42501", (t) => t`select suspended_reason from public.users`);
+        await as("employee", "0018: you get your own email", 1, (t) => t`select 1 where private.visible_email(${U.employee}) is not null`);
+        await as("employee", "0018: an employee doesn't get an admin's email", "deny", (t) => t`select 1 where private.visible_email(${U.admin}) is not null`);
+        await as("manager", "0018: a manager doesn't get their department's emails", "deny", (t) => t`select 1 where private.visible_email(${U.employee}) is not null`);
+        await as("owner", "0018: the owner gets members' emails", 1, (t) => t`select 1 where private.visible_email(${U.employee2}) is not null`);
+        await as("otherOwner", "0018: another workspace's owner doesn't", "deny", (t) => t`select 1 where private.visible_email(${U.employee}) is not null`);
+
+        // Cross-department access (owner/admin only, managers only)
+        const grant = (t) => t`insert into public.project_access (project_id, user_id) values (${projDes.id}, ${U.manager})`;
+        await as("manager", "0018: an admin grants a Design project to the Engineering manager; they then see its tasks", 2, async (t) => {
+          await sw(t, "admin"); await grant(t); await sw(t, "manager");
+          return t`select id from public.tasks where project_id = ${projDes.id}`;
+        });
+        await as("manager", "0018: a manager sees their own grants", 1, async (t) => { await sw(t, "admin"); await grant(t); await sw(t, "manager"); return t`select project_id from public.project_access`; });
+        await as("manager", "0018: a granted manager can comment but still can't edit", "deny", async (t) => {
+          await sw(t, "admin"); await grant(t); await sw(t, "manager");
+          await t`insert into public.task_comments (task_id, author_id, body) values (${tDes1.id}, ${U.manager}, 'Seen')`;
+          return t`update public.tasks set due_date = '2030-01-01' where id = ${tDes1.id} returning id`;
+        });
+        await code("manager", "0018: managers can't grant access", "42501", (t) => grant(t));
+        await code("employee", "0018: employees can't grant access", "42501", (t) => grant(t));
+        await code("admin", "0018: access goes to managers only", "23514", (t) => t`insert into public.project_access (project_id, user_id) values (${projDes.id}, ${U.employee})`);
+        await code("admin", "0018: the database records who granted it (forged values refused)", "42501", (t) => t`insert into public.project_access (project_id, user_id, granted_by) values (${projDes.id}, ${U.manager}, ${U.owner})`);
+        await as("manager", "0018: revoking removes the access", "deny", async (t) => {
+          await sw(t, "admin"); await grant(t); await t`delete from public.project_access where project_id = ${projDes.id} and user_id = ${U.manager}`; await sw(t, "manager");
+          return t`select id from public.tasks where id = ${tDes1.id}`;
+        });
+        await as("admin", "0018: granting and revoking are recorded", 2, async (t) => {
+          await grant(t); await t`delete from public.project_access where project_id = ${projDes.id}`;
+          return t`select id from public.activity_log where project_id = ${projDes.id} and action::text in ('project_access_granted', 'project_access_revoked')`;
+        });
+        await as("manager", "0018: managers don't see grant records in the history", "deny", async (t) => {
+          await sw(t, "admin"); await grant(t); await sw(t, "manager");
+          return t`select id from public.activity_log where action::text = 'project_access_granted'`;
+        });
+        await as("server", "0018: removing the manager from the workspace removes their grants", 0, async (t) => {
+          await sw(t, "admin"); await grant(t); await sw(t, "server");
+          await t`delete from public.workspace_members where workspace_id = ${wsA.id} and user_id = ${U.manager}`;
+          return t`select project_id from public.project_access`;
+        });
+
+        // Departments change visibility at once
+        await as("manager", "0018: moving a manager to Design shows Design's tasks", 2, async (t) => {
+          await sw(t, "admin"); await t`update public.workspace_members set department_id = ${deptDes.id} where workspace_id = ${wsA.id} and user_id = ${U.manager}`; await sw(t, "manager");
+          return t`select id from public.tasks where project_id = ${projDes.id}`;
+        });
+        await as("manager", "0018: ...and hides Engineering's", "deny", async (t) => {
+          await sw(t, "admin"); await t`update public.workspace_members set department_id = ${deptDes.id} where workspace_id = ${wsA.id} and user_id = ${U.manager}`; await sw(t, "manager");
+          return t`select id from public.tasks where id = ${tEng2.id}`;
+        });
+        await as("manager", "0018: deleting a department leaves its projects to owners/admins", "deny", async (t) => {
+          await sw(t, "admin"); await t`delete from public.departments where id = ${deptA.id}`; await sw(t, "manager");
+          return t`select id from public.projects where id = ${projEng.id}`;
+        });
+        await as("admin", "0018: changing a project's department is recorded", 1, async (t) => {
+          await t`update public.projects set department_id = ${deptDes.id} where id = ${projA.id}`;
+          return t`select id from public.activity_log where project_id = ${projA.id} and action::text = 'project_department_changed'`;
+        });
+        await code("manager", "0018: only owners/admins set a project's department", "42501", async (t) => {
+          const r = await t`update public.projects set department_id = ${deptA.id} where id = ${projDes.id} returning id`;
+          if (r.length === 0) throw Object.assign(new Error("no rows"), { code: "42501" });
+        });
+        await as("admin", "0018: an admin creates a task and gets it back (RETURNING)", 1, (t) => t`insert into public.tasks (project_id, title, reporter_id) values (${projEng.id}, 'New', ${U.admin}) returning id`);
+
+        // Approved (Done) work is locked
+        const approveEng = async (t) => {
+          await sw(t, "server"); await t`update public.tasks set status = 'in_review' where id = ${tEng1.id}`;
+          await sw(t, "admin"); await t`insert into public.task_reviews (task_id, decision) values (${tEng1.id}, 'approved')`;
+        };
+        await as("employee", "0018: on a Done task, the assignee can't edit their comment", "deny", async (t) => { await approveEng(t); await sw(t, "employee"); return t`update public.task_comments set body = 'changed' where id = ${cEng.id}`; });
+        await as("employee", "0018: ...nor delete it", "deny", async (t) => { await approveEng(t); await sw(t, "employee"); return t`delete from public.task_comments where id = ${cEng.id}`; });
+        await as("admin", "0018: ...nor can an admin delete it", "deny", async (t) => { await approveEng(t); return t`delete from public.task_comments where id = ${cEng.id}`; });
+        await as("employee", "0018: new comments are still allowed on a Done task", 1, async (t) => { await approveEng(t); await sw(t, "employee"); return t`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.employee}, 'Thanks')`; });
+        await as("employee", "0018: checklist ticks are locked on a Done task", "deny", async (t) => { await approveEng(t); await sw(t, "employee"); return t`update public.task_checklist_items set is_done = true where id = ${ciEng.id}`; });
+        await as("admin", "0018: ...and the admin can't change the checklist either", "deny", async (t) => { await approveEng(t); return t`delete from public.task_checklist_items where id = ${ciEng.id}`; });
+        await code("employee", "0018: no new files on a Done task", "42501", async (t) => { await approveEng(t); await sw(t, "employee"); await t`insert into public.task_attachments (task_id, file_name, content_type, size_bytes, uploaded_by) values (${tEng1.id}, 'late.pdf', 'application/pdf', 10, ${U.employee})`; });
+        await as("employee", "0018: files of a Done task can't be deleted", "deny", async (t) => { await approveEng(t); await sw(t, "employee"); return t`delete from public.task_attachments where id = ${aEng.id}`; });
+        await as("admin", "0018: ...not even from storage by an admin", "deny", async (t) => { await approveEng(t); return t`delete from storage.objects where name = ${aEng.object_path}`; });
+        await as("employee", "0018: reopening unlocks the work", 1, async (t) => {
+          await approveEng(t); await t`insert into public.task_reviews (task_id, decision, note) values (${tEng1.id}, 'reopened', 'One more fix')`;
+          await sw(t, "employee"); return t`update public.task_comments set body = 'Updated' where id = ${cEng.id}`;
+        });
+        await as("employee", "0018: after changes are requested, the assignee updates and resubmits", 1, async (t) => {
+          await sw(t, "server"); await t`update public.tasks set status = 'in_review' where id = ${tEng1.id}`;
+          await sw(t, "admin"); await t`insert into public.task_reviews (task_id, decision, note) values (${tEng1.id}, 'rejected', 'Add the test results')`;
+          await sw(t, "employee");
+          await t`update public.task_checklist_items set is_done = true where id = ${ciEng.id}`;
+          await t`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.employee}, 'Results attached')`;
+          return t`update public.tasks set status = 'in_review' where id = ${tEng1.id} returning id`;
+        });
+        await as("employee", "0018: ...but still can't change the task's details", "deny", async (t) => {
+          await sw(t, "server"); await t`update public.tasks set status = 'in_progress' where id = ${tEng1.id}`; await sw(t, "employee");
+          return t`update public.tasks set due_date = '2030-01-01', title = 'Mine now' where id = ${tEng1.id} returning id`;
+        });
+      } else {
+        console.log("(0018 department visibility not present: its cases are skipped)\n");
       }
 
       throw ROLLBACK; // always discard everything

@@ -81,8 +81,8 @@ afterAll(async () => {
 });
 
 describe("directory queries", () => {
-  it("lists active members A-Z; employees never see suspended ones", async () => {
-    const { rows, total } = await as("ada", (tx) => listMembers(tx, wsA, q({ status: "all" }), { includeSuspended: false }));
+  it("lists active members A-Z; suspended ones only when asked for", async () => {
+    const { rows, total } = await as("owner", (tx) => listMembers(tx, wsA, q({ status: "all" }), { includeSuspended: false }));
     expect(total).toBe(5);
     expect(rows.map((r) => r.name)).toEqual(["Ada Lovelace", "Adam Admin", "Grace Hopper", "Mona Manager", "Olivia Owner"]);
   });
@@ -93,27 +93,47 @@ describe("directory queries", () => {
   });
 
   it("searches name, email and job title, case-insensitively", async () => {
-    const byName = await as("ada", (tx) => listMembers(tx, wsA, q({ q: "hopper" }), { includeSuspended: false }));
+    const byName = await as("owner", (tx) => listMembers(tx, wsA, q({ q: "hopper" }), { includeSuspended: false }));
     expect(byName.rows.map((r) => r.name)).toEqual(["Grace Hopper"]);
-    const byTitle = await as("ada", (tx) => listMembers(tx, wsA, q({ q: "staff eng" }), { includeSuspended: false }));
+    const byTitle = await as("owner", (tx) => listMembers(tx, wsA, q({ q: "staff eng" }), { includeSuspended: false }));
     expect(byTitle.rows.map((r) => r.name)).toEqual(["Ada Lovelace"]);
-    const byEmail = await as("ada", (tx) => listMembers(tx, wsA, q({ q: U.grace.slice(0, 8) }), { includeSuspended: false }));
+    const byEmail = await as("owner", (tx) => listMembers(tx, wsA, q({ q: U.grace.slice(0, 8) }), { includeSuspended: false }));
     expect(byEmail.rows.map((r) => r.name)).toEqual(["Grace Hopper"]);
   });
 
   it("treats LIKE wildcards literally", async () => {
-    const { total } = await as("ada", (tx) => listMembers(tx, wsA, q({ q: "%" }), { includeSuspended: false }));
+    const { total } = await as("owner", (tx) => listMembers(tx, wsA, q({ q: "%" }), { includeSuspended: false }));
     expect(total).toBe(0);
   });
 
   it("filters by department and role", async () => {
-    const eng = await as("ada", (tx) => listMembers(tx, wsA, q({ department: deptEng }), { includeSuspended: false }));
+    const eng = await as("owner", (tx) => listMembers(tx, wsA, q({ department: deptEng }), { includeSuspended: false }));
     expect(eng.rows.map((r) => r.name)).toEqual(["Ada Lovelace"]);
     expect(eng.rows[0]).toMatchObject({ departmentName: "Engineering", jobTitle: "Staff Engineer" });
-    const none = await as("ada", (tx) => listMembers(tx, wsA, q({ department: "none" }), { includeSuspended: false }));
+    const none = await as("owner", (tx) => listMembers(tx, wsA, q({ department: "none" }), { includeSuspended: false }));
     expect(none.total).toBe(4);
-    const managers = await as("ada", (tx) => listMembers(tx, wsA, q({ role: "manager" }), { includeSuspended: false }));
+    const managers = await as("owner", (tx) => listMembers(tx, wsA, q({ role: "manager" }), { includeSuspended: false }));
     expect(managers.rows.map((r) => r.name)).toEqual(["Mona Manager"]);
+  });
+
+  it("phase 3: employees see only themselves; managers their department and the owners/admins; emails only for owners/admins", async () => {
+    const ada = await as("ada", (tx) => listMembers(tx, wsA, q({ status: "all" }), { includeSuspended: false }));
+    expect(ada.rows.map((r) => r.name)).toEqual(["Ada Lovelace"]);
+    expect(ada.rows[0].email).toBe(`${U.ada}@itest.workpilot.test`); // your own email
+    expect(await as("ada", (tx) => getMember(tx, wsA, U.grace))).toBeNull();
+    // Put the manager in Engineering (Ada's department).
+    await db.update(workspaceMembers).set({ departmentId: deptEng }).where(and(eq(workspaceMembers.workspaceId, wsA), eq(workspaceMembers.userId, U.manager)));
+    try {
+      const mona = await as("manager", (tx) => listMembers(tx, wsA, q({ status: "all" }), { includeSuspended: false }));
+      expect(mona.rows.map((r) => r.name)).toEqual(["Ada Lovelace", "Adam Admin", "Mona Manager", "Olivia Owner"]); // not Grace (no department)
+      expect(mona.rows.find((r) => r.name === "Ada Lovelace")?.email).toBeNull(); // managers don't get emails
+      const byEmail = await as("manager", (tx) => listMembers(tx, wsA, q({ q: U.ada.slice(0, 8) }), { includeSuspended: false }));
+      expect(byEmail.total).toBe(0); // and can't search by them
+      const owner = await as("owner", (tx) => listMembers(tx, wsA, q({ q: "lovelace" }), { includeSuspended: false }));
+      expect(owner.rows[0].email).toBe(`${U.ada}@itest.workpilot.test`);
+    } finally {
+      await db.update(workspaceMembers).set({ departmentId: null }).where(and(eq(workspaceMembers.workspaceId, wsA), eq(workspaceMembers.userId, U.manager)));
+    }
   });
 
   it("never returns another workspace's people", async () => {
@@ -123,23 +143,26 @@ describe("directory queries", () => {
   });
 
   it("department list with active member counts", async () => {
-    const list = await as("ada", (tx) => listDepartments(tx, wsA));
+    const list = await as("owner", (tx) => listDepartments(tx, wsA));
     expect(list).toEqual([{ id: deptEng, name: "Engineering", memberCount: 1 }]);
   });
 
   it("counts active owners", async () => {
-    expect(await as("ada", (tx) => countActiveOwners(tx, wsA))).toBe(1);
+    expect(await as("owner", (tx) => countActiveOwners(tx, wsA))).toBe(1);
   });
 });
 
 describe("member mutations", () => {
   it("admin sets department and title; manager can't", async () => {
     await as("admin", (tx) => updateMemberProfile(tx, actor("admin"), wsA, { userId: U.grace, departmentId: deptEng, jobTitle: "Rear Admiral" }));
-    const m = await as("ada", (tx) => getMember(tx, wsA, U.grace));
+    const m = await as("owner", (tx) => getMember(tx, wsA, U.grace));
     expect(m).toMatchObject({ departmentName: "Engineering", jobTitle: "Rear Admiral" });
     await expect(
       as("manager", (tx) => updateMemberProfile(tx, actor("manager"), wsA, { userId: U.grace, departmentId: null, jobTitle: null })),
-    ).rejects.toBeInstanceOf(PermissionError);
+    ).rejects.toThrow(); // outside their department: not even visible (phase 3)
+    await expect(
+      as("manager", (tx) => updateMemberProfile(tx, actor("manager"), wsA, { userId: U.owner, departmentId: null, jobTitle: null })),
+    ).rejects.toBeInstanceOf(PermissionError); // visible (an owner), still not theirs to edit
   });
 
   it("another workspace's department is rejected with a clear message", async () => {
@@ -150,20 +173,21 @@ describe("member mutations", () => {
 
   it("admin promotes an employee to manager", async () => {
     await as("admin", (tx) => changeMemberRole(tx, actor("admin"), wsA, { userId: U.grace, role: "manager" }));
-    expect((await as("ada", (tx) => getMember(tx, wsA, U.grace)))?.role).toBe("manager");
+    expect((await as("owner", (tx) => getMember(tx, wsA, U.grace)))?.role).toBe("manager");
   });
 
   it("blocks escalation: admin -> owner, self-changes, employee changing roles", async () => {
     await expect(as("admin", (tx) => changeMemberRole(tx, actor("admin"), wsA, { userId: U.ada, role: "owner" }))).rejects.toThrow(/Only an owner/);
     await expect(as("admin", (tx) => changeMemberRole(tx, actor("admin"), wsA, { userId: U.admin, role: "owner" }))).rejects.toThrow(/your own role/);
-    await expect(as("ada", (tx) => changeMemberRole(tx, actor("ada"), wsA, { userId: U.grace, role: "admin" }))).rejects.toBeInstanceOf(PermissionError);
+    // An employee can't even see Grace's membership (phase 3), let alone change it.
+    await expect(as("ada", (tx) => changeMemberRole(tx, actor("ada"), wsA, { userId: U.grace, role: "admin" }))).rejects.toThrow();
     await expect(as("owner", (tx) => changeMemberRole(tx, actor("owner"), wsA, { userId: U.owner, role: "member" }))).rejects.toThrow(/your own role/);
   });
 
   it("a forged actor role is still stopped by RLS", async () => {
     // Pretend the app thought Ada was an admin: the database still refuses.
     const forged: Actor = { userId: U.ada, role: "admin" };
-    await expect(as("ada", (tx) => changeMemberRole(tx, forged, wsA, { userId: U.grace, role: "admin" }))).rejects.toBeInstanceOf(PermissionError);
+    await expect(as("ada", (tx) => changeMemberRole(tx, forged, wsA, { userId: U.grace, role: "admin" }))).rejects.toThrow();
     const [m] = await db.select({ role: workspaceMembers.role }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, wsA), eq(workspaceMembers.userId, U.grace)));
     expect(m.role).not.toBe("admin");
   });

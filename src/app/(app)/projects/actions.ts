@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withRls } from "@/db/rls";
@@ -7,6 +8,7 @@ import { sweepWorkspaceFiles } from "@/lib/attachments/attachments";
 import { PermissionError } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { UserFacingError } from "@/lib/people/mutations";
+import { grantProjectAccess, revokeProjectAccess } from "@/lib/projects/access";
 import { FieldError, createProject, deleteProject, updateProject } from "@/lib/projects/mutations";
 import { fieldErrors, projectInputSchema } from "@/lib/projects/schemas";
 import { createClient } from "@/lib/supabase/server";
@@ -20,7 +22,7 @@ export type ProjectFormState =
     }
   | undefined;
 
-const FIELDS = ["name", "key", "description", "status", "ownerId", "startDate", "dueDate"] as const;
+const FIELDS = ["name", "key", "description", "status", "ownerId", "startDate", "dueDate", "departmentId"] as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readForm(fd: FormData) {
@@ -63,6 +65,42 @@ export async function updateProjectAction(_prev: ProjectFormState, fd: FormData)
     return toState(error, values);
   }
   redirect(`/projects/${projectId}`);
+}
+
+export type AccessState = { ok?: boolean; error?: string; message?: string } | undefined;
+
+/** Give a manager from another department access to one project (owners/admins). */
+export async function grantProjectAccessAction(_prev: AccessState, fd: FormData): Promise<AccessState> {
+  const projectId = String(fd.get("projectId") ?? "");
+  const userId = String(fd.get("userId") ?? "");
+  if (!UUID_RE.test(projectId)) return { error: "Invalid request." };
+  if (!UUID_RE.test(userId)) return { error: "Choose a manager." };
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  try {
+    await withRls(user, (tx) => grantProjectAccess(tx, actor, workspace.id, projectId, userId));
+  } catch (error) {
+    if (error instanceof PermissionError || error instanceof UserFacingError) return { error: error.message };
+    console.error("grant access failed", error);
+    return { error: "Something went wrong. Please try again." };
+  }
+  refresh();
+  return { ok: true, message: "Access given." };
+}
+
+export async function revokeProjectAccessAction(_prev: AccessState, fd: FormData): Promise<AccessState> {
+  const projectId = String(fd.get("projectId") ?? "");
+  const userId = String(fd.get("userId") ?? "");
+  if (!UUID_RE.test(projectId) || !UUID_RE.test(userId)) return { error: "Invalid request." };
+  const { user, actor, workspace } = await requireActiveWorkspace();
+  try {
+    await withRls(user, (tx) => revokeProjectAccess(tx, actor, workspace.id, projectId, userId));
+  } catch (error) {
+    if (error instanceof PermissionError || error instanceof UserFacingError) return { error: error.message };
+    console.error("revoke access failed", error);
+    return { error: "Something went wrong. Please try again." };
+  }
+  refresh();
+  return { ok: true, message: "Access removed." };
 }
 
 export async function deleteProjectAction(_prev: ProjectFormState, fd: FormData): Promise<ProjectFormState> {

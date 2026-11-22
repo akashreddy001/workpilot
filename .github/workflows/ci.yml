@@ -33,6 +33,13 @@ jobs:
       - name: Install
         run: npm ci
 
+      # PageProps/LayoutProps are global types that Next.js generates into
+      # .next/types and next-env.d.ts (both git-ignored). Locally `next dev`
+      # or `next build` creates them; a fresh CI checkout has neither, so
+      # generate them first (Next.js docs: CLI, "next typegen").
+      - name: Generate Next.js route types
+        run: npx next typegen
+
       - name: Type check
         run: npx tsc --noEmit
 

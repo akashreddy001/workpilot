@@ -69,7 +69,7 @@ jobs:
           # Integrity check: each archive is readable and holds the expected tables.
           $PG/pg_restore --list plain/app.dump > plain/app.toc
           # Every public table (keep in step with migrations; checked by scripts/ci/check-backup-tables.mjs).
-          for t in activity_log admin_audit_log departments labels notifications platform_admins projects                    task_attachments task_checklist_items task_comments task_labels tasks users                    workspace_invites workspace_members workspaces; do
+          for t in activity_log admin_audit_log departments labels notifications platform_admins project_access projects                    task_attachments task_checklist_items task_comments task_labels task_reviews tasks users                    workspace_invites workspace_members workspaces; do
             grep -q "TABLE DATA public $t " plain/app.toc || { echo "::error::$t missing from dump"; exit 1; }
           done
           $PG/pg_restore --list plain/auth-data.dump | grep -q "TABLE DATA auth users " || { echo "::error::auth.users missing"; exit 1; }

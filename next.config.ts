@@ -17,6 +17,12 @@ if (existsSync(path.join(process.cwd(), ".env.production.local"))) {
 }
 
 const nextConfig: NextConfig = {
+  // Version-skew protection on redeploys (Phase 5): a page left open from the
+  // previous deployment does a full reload on its next navigation instead of
+  // mixing old and new code. Railway sets the commit SHA at build time; unset
+  // locally and in tests, where it changes nothing. Pair it with a fixed
+  // NEXT_SERVER_ACTIONS_ENCRYPTION_KEY on Railway (runbook, section 1).
+  deploymentId: process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
   cacheComponents: true,
   partialPrefetching: true,
   // Don't advertise the framework in every response.

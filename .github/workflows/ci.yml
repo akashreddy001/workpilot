@@ -1,0 +1,60 @@
+# Checks on every push and pull request (Phase 5). No secrets and no
+# database: the build uses placeholder public settings, and nothing connects
+# anywhere. The database suites (integration, RLS, races) and the browser
+# suite run locally against the development project (runbook, section 7).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Backup job covers every table
+        run: node scripts/ci/check-backup-tables.mjs
+
+      - name: Production dependencies have no high or critical advisories
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Production build
+        env:
+          # Placeholders: the build must not need real credentials. The
+          # database client connects lazily, and no page queries it at build time.
+          DATABASE_URL: postgresql://ci:ci@127.0.0.1:5432/ci
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ci_placeholder
+          NEXT_PUBLIC_SITE_URL: https://ci.invalid
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build

@@ -41,6 +41,18 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# Secrets and backups that must never be committed (Phase 5): private keys
+# (e.g. the age backup key from docs/backup-plan.md), decrypted or encrypted
+# database dumps, and logs that may contain request details.
+*.key
+*.age
+*.dump
+*.log
+/plain/
+
+# Local Claude Code settings (per person; may hold local permissions)
+.claude/settings.local.json
+
 # Playwright end-to-end runs
 /test-results/
 /playwright-report/

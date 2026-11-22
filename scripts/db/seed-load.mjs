@@ -10,7 +10,9 @@
 // Volume (per run): 50 members (1 owner, 2 admins, 7 managers, 40 employees),
 // 20 projects, 5,000 tasks, ~10,000 checklist items, 100 labels, ~15,000 task
 // labels, 20,000 comments. Database triggers add the activity history and
-// notifications, as they would in real use.
+// notifications, as they would in real use. Phase 3: each project belongs to
+// one of the 5 departments (4 projects each), and one manager is granted a
+// project of another department.
 //
 // The owner's sign-in details go to node_modules/.cache/load-test.json (never
 // committed) for the timing run.
@@ -67,8 +69,9 @@ async function seed() {
     const members = await tx`select user_id from public.workspace_members where workspace_id = ${ws.id} order by user_id`;
     const ids = members.map((m) => m.user_id);
     await tx.unsafe(`
-      insert into public.projects (workspace_id, key, name, owner_id, due_date)
-      select $1, 'P' || g, 'Project ' || g, ($2::uuid[])[1 + (g % 10)], current_date + (g * 7)
+      insert into public.projects (workspace_id, key, name, owner_id, due_date, department_id)
+      select $1, 'P' || g, 'Project ' || g, ($2::uuid[])[1 + (g % 10)], current_date + (g * 7),
+             (select id from public.departments d where d.workspace_id = $1 order by d.name offset (g % 5) limit 1)
       from generate_series(1, 20) g`, [ws.id, ids]);
     // 5,000 tasks: a realistic mix of statuses, due dates and assignees.
     await tx.unsafe(`
@@ -126,7 +129,12 @@ async function seed() {
     join public.workspaces w on w.id = m.workspace_id where w.slug = ${`load-${tag}`} and m.role = 'member' order by u.email limit 1`;
   const [task] = await sql`select t.id from public.tasks t join public.projects p on p.id = t.project_id join public.workspaces w on w.id = p.workspace_id
     where w.slug = ${`load-${tag}`} order by t.number desc limit 1`;
-  writeFileSync(OUT, JSON.stringify({ tag, password, owner, employee, taskId: task.id }));
+  // A manager with a department, plus one grant of another department's project.
+  const [manager] = await sql`select u.email, u.id, m.department_id from auth.users u join public.workspace_members m on m.user_id = u.id
+    join public.workspaces w on w.id = m.workspace_id where w.slug = ${`load-${tag}`} and m.role = 'manager' and m.department_id is not null order by u.email limit 1`;
+  const [other] = await sql`select p.id from public.projects p where p.workspace_id = ${wsId} and p.department_id is distinct from ${manager.department_id} order by p.key limit 1`;
+  await sql`insert into public.project_access (project_id, user_id) values (${other.id}, ${manager.id})`;
+  writeFileSync(OUT, JSON.stringify({ tag, password, owner, employee, manager: { email: manager.email, id: manager.id }, taskId: task.id }));
   console.log(`seeded load-${tag} in ${((Date.now() - t0) / 1000).toFixed(1)}s`, JSON.stringify(counts));
 }
 

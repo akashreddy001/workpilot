@@ -12,7 +12,7 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 //   node scripts/db/seed-load.mjs --cleanup
 
 const FILE = "node_modules/.cache/load-test.json";
-type Load = { password: string; owner: { email: string }; employee: { email: string }; taskId: string };
+type Load = { password: string; owner: { email: string }; employee: { email: string }; manager?: { email: string }; taskId: string };
 const load = (): Load | null => (existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : null);
 
 test.skip(!load(), "no load-test data (run scripts/db/seed-load.mjs)");
@@ -42,13 +42,17 @@ const ownerPages = (l: Load) => [
   "/projects", "/people", "/people?q=person", "/labels", "/notifications", "/activity",
   "/reports", "/reports?period=26w", "/tasks/export", "/reports/export?period=26w", "/people/export",
 ];
-const employeePages = ["/dashboard", "/my-week", "/tasks", "/tasks?view=all&layout=board", "/notifications"];
+const employeePages = ["/dashboard", "/my-week", "/tasks", "/tasks?view=all&layout=board", "/projects", "/notifications"];
+// Phase 4.2: managers see their department (and a granted project).
+const managerPages = ["/dashboard", "/my-week", "/tasks?view=all", "/tasks?view=all&layout=board", "/projects", "/people", "/activity", "/reports", "/notifications"];
 
-for (const role of ["owner", "employee"] as const) {
+for (const role of ["owner", "manager", "employee"] as const) {
   test(`page timings as the ${role}`, async ({ page }) => {
     const l = load()!;
-    await signIn(page, l[role].email, l.password);
-    const paths = role === "owner" ? ownerPages(l) : employeePages;
+    const who = l[role];
+    test.skip(!who, `no ${role} in the load-test data (re-run scripts/db/seed-load.mjs)`);
+    await signIn(page, who!.email, l.password);
+    const paths = role === "owner" ? ownerPages(l) : role === "manager" ? managerPages : employeePages;
     const rows: string[] = [];
     for (const path of paths) {
       await time(page.request, path); // warm-up (compiles nothing in production, but primes connections)

@@ -137,14 +137,6 @@ export async function assignTaskAction(_prev: TaskActionState, fd: FormData): Pr
     withRls(user, (tx) => assignTask(tx, actor, workspace.id, taskId, assignee.data)));
 }
 
-/** "Take this task": assign it to yourself (employees may do this for unassigned tasks). */
-export async function claimTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
-  const taskId = str(fd, "taskId");
-  if (!UUID_RE.test(taskId)) return { error: "Invalid request." };
-  return run("The task is yours.", ({ user, actor, workspace }) =>
-    withRls(user, (tx) => assignTask(tx, actor, workspace.id, taskId, user.id)));
-}
-
 export async function deleteTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
   const taskId = str(fd, "taskId");
   const projectId = str(fd, "projectId");

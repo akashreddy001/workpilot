@@ -118,6 +118,26 @@ export async function countUnread(tx: RlsTx, userId: string, workspaceId: string
   return row?.n ?? 0;
 }
 
+/**
+ * Your notifications about tasks you can no longer see (reassigned, deleted
+ * from your view, or moved to another department). They're left out of the
+ * list and the unread count; this says how many, so nothing vanishes
+ * silently. Runs under RLS: the task check uses what you may see.
+ */
+export async function countHidden(tx: RlsTx, userId: string, workspaceId: string): Promise<number> {
+  const [row] = await tx
+    .select({ n: count() })
+    .from(notifications)
+    .where(
+      and(
+        eq(notifications.recipientId, userId),
+        eq(notifications.workspaceId, workspaceId),
+        sql`not exists (select 1 from public.tasks t where t.id = ${notifications.taskId})`,
+      ),
+    );
+  return row?.n ?? 0;
+}
+
 /** Mark some (ids) or all of the caller's unread notifications as read. RLS limits it to their own. */
 export async function markRead(tx: RlsTx, userId: string, workspaceId: string, ids?: string[]): Promise<number> {
   if (ids && ids.length === 0) return 0;

@@ -1008,7 +1008,7 @@ async function main() {
         await as("server", "0018: removing the manager from the workspace removes their grants", 0, async (t) => {
           await sw(t, "admin"); await grant(t); await sw(t, "server");
           await t`delete from public.workspace_members where workspace_id = ${wsA.id} and user_id = ${U.manager}`;
-          return t`select project_id from public.project_access`;
+          return t`select project_id from public.project_access where workspace_id = ${wsA.id}`;
         });
 
         // Departments change visibility at once

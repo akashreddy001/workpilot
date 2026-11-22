@@ -11,7 +11,7 @@ import type { Actor } from "@/lib/auth/permissions";
 import { addComment, assignTask, createTask, reviewTask, setTaskStatus } from "@/lib/tasks/mutations";
 
 import { mentionToken } from "./mentions";
-import { countUnread, listNotificationTarget, listNotifications, markRead, syncDueSoon } from "./queries";
+import { countHidden, countUnread, listNotificationTarget, listNotifications, markRead, syncDueSoon } from "./queries";
 
 // Fixtures: one workspace, a manager and two employees, and an outsider in a
 // second workspace. Everything is deleted afterwards (by id).
@@ -85,6 +85,23 @@ describe("created by the app's own task and comment code", () => {
     expect((await mine("emp2")).filter((x) => x.taskId === t.id && x.type === "mention")).toHaveLength(0);
     const outsider = await withRls(session(U.outsider), (tx) => listNotifications(tx, U.outsider, wsOther));
     expect(outsider).toHaveLength(0);
+  });
+});
+
+describe("notifications about tasks you can no longer see (phase 4.1)", () => {
+  it("are left out of the list and the unread count, and counted as hidden", async () => {
+    const t = await newTask("Moved on", U.emp2);
+    const before = await withRls(session(U.emp2), (tx) => countHidden(tx, U.emp2, ws));
+    expect((await mine("emp2")).some((x) => x.taskId === t.id)).toBe(true); // "assigned to you"
+    const unreadBefore = await withRls(session(U.emp2), (tx) => countUnread(tx, U.emp2, ws));
+    // Reassigned to someone else: emp2 no longer sees the task.
+    await asMgr((tx) => assignTask(tx, actor(U.mgr, "owner"), ws, t.id, U.emp));
+    expect((await mine("emp2")).some((x) => x.taskId === t.id)).toBe(false);
+    expect(await withRls(session(U.emp2), (tx) => countHidden(tx, U.emp2, ws))).toBe(before + 1);
+    expect(await withRls(session(U.emp2), (tx) => countUnread(tx, U.emp2, ws))).toBe(unreadBefore - 1);
+    // Opening it leads nowhere (the route then explains it on the list).
+    const [n] = await db.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.taskId, t.id), eq(notifications.recipientId, U.emp2)));
+    expect(await withRls(session(U.emp2), (tx) => listNotificationTarget(tx, U.emp2, ws, n.id))).toBeNull();
   });
 });
 

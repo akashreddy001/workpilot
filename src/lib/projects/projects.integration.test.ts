@@ -176,4 +176,16 @@ describe("phase 3: who sees which project", () => {
     await expect(as("manager", (tx) => updateProject(tx, actor("manager"), wsA, id, input({ key: "FLD", name: "Field work", departmentId: "" })))).rejects.toBeInstanceOf(PermissionError);
     expect((await as("admin", (tx) => getProject(tx, wsA, id, TODAY)))?.departmentId).toBe(dept.id);
   });
+
+  it("the projects list filters by department, or by no department (phase 4.1)", async () => {
+    const field = (await db.select({ id: departments.id }).from(departments).where(and(eq(departments.workspaceId, wsA), eq(departments.name, "Field"))))[0].id;
+    const keys = async (o: Record<string, string>) => (await as("admin", (tx) => listProjects(tx, wsA, U.admin, q({ status: "all", ...o }), TODAY))).map((r) => r.key).sort();
+    expect(await keys({ department: field })).toEqual(["FLD"]);
+    const none = await keys({ department: "none" });
+    expect(none).not.toContain("FLD");
+    expect(none).toEqual(expect.arrayContaining(["LATE", "OK", "DONE"]));
+    expect(await keys({ department: "not-a-uuid" })).toEqual(await keys({})); // ignored, not an error
+    // The filter narrows what you may see; it never widens it.
+    expect((await as("emp", (tx) => listProjects(tx, wsA, U.emp, q({ status: "all", department: field }), TODAY))).map((r) => r.key)).toEqual(["FLD"]); // holds Eve's task
+  });
 });

@@ -7,7 +7,14 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { Input, Select } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 
-export function ProjectFilters({ members }: { members: { userId: string; name: string }[] }) {
+export function ProjectFilters({
+  members,
+  departments,
+}: {
+  members: { userId: string; name: string }[];
+  /** Empty for employees: the filter isn't shown. */
+  departments: { id: string; name: string }[];
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -72,6 +79,18 @@ export function ProjectFilters({ members }: { members: { userId: string; name: s
             <option key={m.userId} value={m.userId}>{m.name}</option>
           ))}
         </Select>
+        {departments.length > 0 && (
+          <>
+            <label htmlFor="filter-department" className="sr-only">Department</label>
+            <Select id="filter-department" value={params.get("department") ?? ""} onChange={(e) => update({ department: e.target.value })} className="sm:w-44">
+              <option value="">Any department</option>
+              <option value="none">No department</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </Select>
+          </>
+        )}
         <button
           type="button"
           aria-pressed={overdue}

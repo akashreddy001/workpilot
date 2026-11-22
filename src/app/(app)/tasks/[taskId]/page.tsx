@@ -182,7 +182,6 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
   const canEditList = canEditChecklist(actor, ref);
   const canTick = canTickChecklist(actor, ref);
   const canAssignAny = canAssignTask(actor);
-  const canClaim = false;
   const isAssignee = task.assigneeId === user.id;
   const allowed = allowedStatuses(actor, ref, task.status);
   const progress = statusChoices(task.status, allowed, isAdmin(actor), isAssignee);
@@ -318,7 +317,7 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
               <Row icon={UserRound} label="Assignee">
                 <Person id={task.assigneeId} name={task.assigneeName} link={canViewMembers(actor) || task.assigneeId === user.id} />
               </Row>
-              {(canAssignAny || canClaim) && (
+              {canAssignAny && (
                 // A <dl> may only hold dt/dd groups: the control is the "dd" of a hidden label.
                 <div className="py-3">
                   <dt className="sr-only">Change assignee</dt>
@@ -327,8 +326,6 @@ async function TaskView({ params }: { params: Promise<{ taskId: string }> }) {
                     taskId={task.id}
                     assigneeId={task.assigneeId}
                     members={memberOptions}
-                    canAssignAny={canAssignAny}
-                    canClaim={canClaim}
                   />
                   </dd>
                 </div>

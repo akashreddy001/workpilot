@@ -9,13 +9,13 @@ import { Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display"
 import { withRls } from "@/db/rls";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { cn } from "@/lib/cn";
-import { PAGE_SIZE, countUnread, listNotifications, syncDueSoon } from "@/lib/notifications/queries";
+import { PAGE_SIZE, countHidden, countUnread, listNotifications, syncDueSoon } from "@/lib/notifications/queries";
 
 import { markAllReadFormAction } from "./actions";
 
 export const metadata: Metadata = { title: "Notifications · WorkPilot" };
 
-type Search = Promise<{ filter?: string; before?: string }>;
+type Search = Promise<{ filter?: string; before?: string; gone?: string }>;
 
 async function Notifications({ searchParams }: { searchParams: Search }) {
   const sp = await searchParams;
@@ -25,12 +25,13 @@ async function Notifications({ searchParams }: { searchParams: Search }) {
 
   const { user, workspace } = await requireActiveWorkspace();
   await syncDueSoon(user.id, workspace.id);
-  const { items, unread } = await withRls(user, async (tx) => {
-    const [items, unread] = await Promise.all([
+  const { items, unread, hidden } = await withRls(user, async (tx) => {
+    const [items, unread, hidden] = await Promise.all([
       listNotifications(tx, user.id, workspace.id, { limit: PAGE_SIZE + 1, before, unreadOnly }),
       countUnread(tx, user.id, workspace.id),
+      countHidden(tx, user.id, workspace.id),
     ]);
-    return { items, unread };
+    return { items, unread, hidden };
   });
   const hasMore = items.length > PAGE_SIZE;
   const shown = items.slice(0, PAGE_SIZE);
@@ -50,6 +51,13 @@ async function Notifications({ searchParams }: { searchParams: Search }) {
           </form>
         }
       />
+
+      {sp.gone === "1" && (
+        <p role="status" className="rounded-lg bg-surface-2 px-3 py-2 text-sm text-fg">
+          That notification is about a task you no longer have access to. It may have been reassigned, or moved to
+          another department.
+        </p>
+      )}
 
       <nav aria-label="Filter notifications" className="flex gap-1">
         {[
@@ -100,6 +108,12 @@ async function Notifications({ searchParams }: { searchParams: Search }) {
             </Link>
           )}
         </div>
+      )}
+      {hidden > 0 && (
+        <p className="text-xs text-muted">
+          {hidden} {hidden === 1 ? "notification is" : "notifications are"} hidden because {hidden === 1 ? "it's" : "they're"} about tasks you no longer have
+          access to.
+        </p>
       )}
     </div>
   );

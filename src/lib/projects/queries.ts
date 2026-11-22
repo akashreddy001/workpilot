@@ -83,6 +83,12 @@ export async function listProjects(
         : query.owner
           ? eq(projects.ownerId, query.owner)
           : undefined;
+  const departmentFilter =
+    query.department === "none"
+      ? isNull(projects.departmentId)
+      : query.department
+        ? eq(projects.departmentId, query.department)
+        : undefined;
 
   const rows = await tx
     .select(listColumns(today))
@@ -94,6 +100,7 @@ export async function listProjects(
         eq(projects.workspaceId, workspaceId),
         statusFilter,
         ownerFilter,
+        departmentFilter,
         term ? or(ilike(projects.name, term), ilike(projects.key, term)) : undefined,
       ),
     )

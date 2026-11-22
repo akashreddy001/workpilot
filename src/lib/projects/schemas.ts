@@ -77,6 +77,8 @@ export const projectListQuerySchema = z.object({
   q: z.string().trim().max(100).catch(""),
   status: z.enum(["open", ...PROJECT_STATUSES, "all"]).catch("open"),
   owner: z.union([uuid, z.literal("me"), z.literal("none")]).optional().catch(undefined),
+  // Phase 4.1: a department id, or "none" for projects without one.
+  department: z.union([uuid, z.literal("none")]).optional().catch(undefined),
   overdue: z
     .enum(["1"])
     .optional()

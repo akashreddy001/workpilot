@@ -6,9 +6,10 @@ import { ProjectCard } from "@/components/app/project-card";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { canCreateProject } from "@/lib/auth/permissions";
+import { canCreateProject, hasRole } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { todayIso } from "@/lib/dashboard/logic";
+import { listDepartments } from "@/lib/people/queries";
 import { listActiveMemberOptions, listProjects } from "@/lib/projects/queries";
 import { projectListQuerySchema } from "@/lib/projects/schemas";
 
@@ -23,15 +24,18 @@ async function Projects({ searchParams }: { searchParams: Promise<Record<string,
   );
   const { user, actor, workspace } = await requireActiveWorkspace();
   const today = todayIso();
-  const { rows, members } = await withRls(user, async (tx) => {
-    const [rows, members] = await Promise.all([
+  // Departments filter: owners, admins and managers (employees only see the projects holding their tasks).
+  const showDepartments = hasRole(actor, "manager");
+  const { rows, members, departments } = await withRls(user, async (tx) => {
+    const [rows, members, departments] = await Promise.all([
       listProjects(tx, workspace.id, user.id, query, today),
       listActiveMemberOptions(tx, workspace.id),
+      showDepartments ? listDepartments(tx, workspace.id) : Promise.resolve([]),
     ]);
-    return { rows, members };
+    return { rows, members, departments };
   });
   const canCreate = canCreateProject(actor);
-  const filtered = Boolean(query.q || query.owner || query.overdue || query.status !== "open");
+  const filtered = Boolean(query.q || query.owner || query.department || query.overdue || query.status !== "open");
 
   return (
     <div className="space-y-6">
@@ -50,7 +54,7 @@ async function Projects({ searchParams }: { searchParams: Promise<Record<string,
           ) : undefined
         }
       />
-      <ProjectFilters members={members} />
+      <ProjectFilters members={members} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />
       {rows.length === 0 ? (
         <Card>
           {filtered ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Hand, Pencil, Trash2 } from "lucide-react";
+import { ArrowRight, Pencil, Trash2 } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -10,7 +10,6 @@ import { Field, Input, Select, Textarea } from "@/components/ui/field";
 
 import {
   assignTaskAction,
-  claimTaskAction,
   deleteTaskAction,
   setTaskStatusAction,
   updateTaskDetailsAction,
@@ -92,46 +91,31 @@ export function StatusControl({
 
 // ---------- Assignee ----------
 
+/** Assign, reassign or unassign. Shown to owners and admins only (permission model v2). */
 export function AssigneeControl({
   taskId,
   assigneeId,
   members,
-  canAssignAny,
-  canClaim,
 }: {
   taskId: string;
   assigneeId: string | null;
   members: { userId: string; name: string }[];
-  canAssignAny: boolean;
-  canClaim: boolean;
 }) {
   const [assignState, assign, assigning] = useActionState(assignTaskAction, undefined);
-  const [claimState, claim, claiming] = useActionState(claimTaskAction, undefined);
   return (
     <div className="space-y-2">
-      {canAssignAny && (
-        <form key={assigneeId ?? "none"} action={assign} className="flex gap-2">
-          <input type="hidden" name="taskId" value={taskId} />
-          <label htmlFor="assignee-select" className="sr-only">Assignee</label>
-          <Select id="assignee-select" name="assigneeId" defaultValue={assigneeId ?? ""}>
-            <option value="">Unassigned</option>
-            {members.map((m) => (
-              <option key={m.userId} value={m.userId}>{m.name}</option>
-            ))}
-          </Select>
-          <Button type="submit" variant="secondary" disabled={assigning}>Assign</Button>
-        </form>
-      )}
-      {canClaim && (
-        <form action={claim}>
-          <input type="hidden" name="taskId" value={taskId} />
-          <Button type="submit" variant="secondary" className="w-full" disabled={claiming}>
-            <Hand aria-hidden />
-            {claiming ? "Taking…" : "Take this task"}
-          </Button>
-        </form>
-      )}
-      <ActionMessage state={assignState?.error ? assignState : claimState?.error ? claimState : undefined} />
+      <form key={assigneeId ?? "none"} action={assign} className="flex gap-2">
+        <input type="hidden" name="taskId" value={taskId} />
+        <label htmlFor="assignee-select" className="sr-only">Assignee</label>
+        <Select id="assignee-select" name="assigneeId" defaultValue={assigneeId ?? ""}>
+          <option value="">Unassigned</option>
+          {members.map((m) => (
+            <option key={m.userId} value={m.userId}>{m.name}</option>
+          ))}
+        </Select>
+        <Button type="submit" variant="secondary" disabled={assigning}>Assign</Button>
+      </form>
+      <ActionMessage state={assignState?.error ? assignState : undefined} />
     </div>
   );
 }

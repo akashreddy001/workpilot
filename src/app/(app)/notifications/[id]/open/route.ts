@@ -18,5 +18,6 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     if (target) await markRead(tx, user.id, workspace.id, [id]);
     return target;
   });
-  redirect(taskId ? `/tasks/${taskId}` : "/notifications");
+  // A task you can no longer see: back to the list, which explains why.
+  redirect(taskId ? `/tasks/${taskId}` : "/notifications?gone=1");
 }

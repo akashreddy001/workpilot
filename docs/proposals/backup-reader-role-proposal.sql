@@ -1,3 +1,7 @@
+-- SUPERSEDED (2026-12-01) by backup-reader-role-b-proposal.sql (design B):
+-- pg_read_all_data also reads auth.refresh_tokens / auth.sessions and
+-- pg_authid. Kept for the record; do not run.
+--
 -- Proposal: a read-only login role for automated backups (PRODUCTION project only).
 -- Status: PROPOSED, not applied. Needs the owner's approval, and runs only on
 -- the new production project (the development database stays unchanged).

@@ -4,8 +4,10 @@
 #
 # Inactive until the repository is on GitHub and these are set
 # (Settings -> Secrets and variables -> Actions):
-#   secrets.BACKUP_DATABASE_URL      production session-pooler URL (port 5432)
-#                                    for the read-only backup_reader role
+#   secrets.BACKUP_DATABASE_URL      production session-pooler URL (port 5432,
+#                                    ?sslmode=require) for the read-only
+#                                    backup_reader role (design B:
+#                                    docs/proposals/backup-reader-role-b-proposal.sql)
 #   vars.BACKUP_AGE_RECIPIENT        the owner's age PUBLIC key (age1...)
 #   Optional, for Storage files (Supabase S3 access keys):
 #   secrets.BACKUP_S3_ACCESS_KEY_ID, secrets.BACKUP_S3_SECRET_ACCESS_KEY
@@ -62,17 +64,22 @@ jobs:
           $PG/pg_dump "$DB_URL" --format=custom --no-owner --no-privileges \
             --schema=public --schema=private --schema=drizzle \
             --file=plain/app.dump
-          # Accounts: data only (Supabase owns the auth schema's structure).
-          $PG/pg_dump "$DB_URL" --format=custom --data-only \
-            --table=auth.users --table=auth.identities \
-            --file=plain/auth-data.dump
+          # Accounts: auth.users and auth.identities, data only (Supabase owns
+          # the auth schema's structure). backup_reader can't enter the auth
+          # schema; it reads them through two postgres-owned views in
+          # backup_export. CSV with a header row; restore: backup-plan.md.
+          $PG/psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 \
+            -c "\copy (select * from backup_export.auth_users) to 'plain/auth-users.csv' with (format csv, header)" \
+            -c "\copy (select * from backup_export.auth_identities) to 'plain/auth-identities.csv' with (format csv, header)"
           # Integrity check: each archive is readable and holds the expected tables.
           $PG/pg_restore --list plain/app.dump > plain/app.toc
           # Every public table (keep in step with migrations; checked by scripts/ci/check-backup-tables.mjs).
           for t in activity_log admin_audit_log departments labels notifications platform_admins project_access projects                    task_attachments task_checklist_items task_comments task_labels task_reviews tasks users                    workspace_invites workspace_members workspaces; do
             grep -q "TABLE DATA public $t " plain/app.toc || { echo "::error::$t missing from dump"; exit 1; }
           done
-          $PG/pg_restore --list plain/auth-data.dump | grep -q "TABLE DATA auth users " || { echo "::error::auth.users missing"; exit 1; }
+          head -1 plain/auth-users.csv | tr ',' '\n' | grep -qx id || { echo "::error::auth users export has no header"; exit 1; }
+          head -1 plain/auth-identities.csv | tr ',' '\n' | grep -qx user_id || { echo "::error::auth identities export has no header"; exit 1; }
+          echo "accounts: $(($(wc -l < plain/auth-users.csv) - 1)) users, $(($(wc -l < plain/auth-identities.csv) - 1)) identities (lines; JSON fields may span lines)"
           ls -l plain
 
       - name: Copy Storage files
@@ -92,12 +99,12 @@ jobs:
       - name: Encrypt
         run: |
           set -euo pipefail
-          for f in plain/app.dump plain/auth-data.dump plain/files.tar.gz; do
+          for f in plain/app.dump plain/auth-users.csv plain/auth-identities.csv plain/files.tar.gz; do
             [ -f "$f" ] || continue
             age --encrypt -r "$AGE_RECIPIENT" -o "out/$(basename "$f").age" "$f"
           done
           (cd out && sha256sum *.age > SHA256SUMS)
-          shred -u plain/*.dump plain/*.toc 2>/dev/null || true
+          shred -u plain/*.dump plain/*.toc plain/*.csv 2>/dev/null || true
           rm -rf plain
           ls -l out
 

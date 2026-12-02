@@ -42,6 +42,14 @@ jobs:
       - name: Check configuration
         run: |
           test -n "$DB_URL" || { echo "::error::BACKUP_DATABASE_URL secret is not set"; exit 1; }
+          # Format checks: pattern comparisons only, the value is never printed.
+          # pg_dump/psql treat the argument as a connection URL only if it starts
+          # with postgresql:// (otherwise: a local database name, i.e. a socket).
+          case "$DB_URL" in postgresql://*|postgres://*) ;; *) echo "::error::BACKUP_DATABASE_URL must start with postgresql:// (no quotes, spaces or NAME= prefix)"; exit 1;; esac
+          [[ "$DB_URL" != *[[:space:]]* ]]               || { echo "::error::BACKUP_DATABASE_URL contains a space or line break"; exit 1; }
+          [[ "$DB_URL" == postgres*://backup_reader.* ]] || { echo "::error::BACKUP_DATABASE_URL must use the backup_reader login"; exit 1; }
+          [[ "$DB_URL" == *":5432/"* ]]                  || { echo "::error::BACKUP_DATABASE_URL must use the session pooler (port 5432)"; exit 1; }
+          [[ "$DB_URL" == *"sslmode=require"* ]]         || { echo "::error::BACKUP_DATABASE_URL must end with ?sslmode=require"; exit 1; }
           [[ "$AGE_RECIPIENT" == age1* ]] || { echo "::error::BACKUP_AGE_RECIPIENT variable is not an age public key"; exit 1; }
 
       - name: Install PostgreSQL 17 client and age

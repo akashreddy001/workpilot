@@ -48,6 +48,9 @@ jobs:
           case "$DB_URL" in postgresql://*|postgres://*) ;; *) echo "::error::BACKUP_DATABASE_URL must start with postgresql:// (no quotes, spaces or NAME= prefix)"; exit 1;; esac
           [[ "$DB_URL" != *[[:space:]]* ]]               || { echo "::error::BACKUP_DATABASE_URL contains a space or line break"; exit 1; }
           [[ "$DB_URL" == postgres*://backup_reader.* ]] || { echo "::error::BACKUP_DATABASE_URL must use the backup_reader login"; exit 1; }
+          # Production's project ref (public: it's in the Supabase URL). The pooler
+          # finds the project by it; update this line if the project is recreated.
+          [[ "$DB_URL" == postgresql://backup_reader.pzninbmsvaofleikyvfz:* ]] || { echo "::error::BACKUP_DATABASE_URL must use user backup_reader.pzninbmsvaofleikyvfz (production)"; exit 1; }
           [[ "$DB_URL" == *":5432/"* ]]                  || { echo "::error::BACKUP_DATABASE_URL must use the session pooler (port 5432)"; exit 1; }
           [[ "$DB_URL" == *"sslmode=require"* ]]         || { echo "::error::BACKUP_DATABASE_URL must end with ?sslmode=require"; exit 1; }
           [[ "$AGE_RECIPIENT" == age1* ]] || { echo "::error::BACKUP_AGE_RECIPIENT variable is not an age public key"; exit 1; }

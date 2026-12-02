@@ -120,7 +120,7 @@ jobs:
           ls -l out
 
       - name: Keep encrypted backup (30 days)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: workpilot-backup-${{ env.STAMP }}
           path: out/

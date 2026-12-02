@@ -66,7 +66,7 @@ accounts for every role. See [docs/demo-guide.md](docs/demo-guide.md).
 |---|---|
 | `npm test` | Unit tests |
 | `npm run test:integration` | Integration tests against the development database (marked fixtures, removed afterwards) |
-| `npm run db:test-rls` | Database security: 251 RLS cases, always rolled back |
+| `npm run db:test-rls` | Database security: 414 RLS cases, always rolled back |
 | `npm run db:audit` | Schema audit (RLS on every table, grants, functions, indexes) |
 | `npm run test:e2e` | Browser tests with Playwright and Microsoft Edge, including accessibility and layout |
 | `npx tsc --noEmit` and `npm run lint` | Types and lint |

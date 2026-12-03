@@ -39,7 +39,7 @@ const listColumns = (today: string) => ({
   startDate: projects.startDate,
   dueDate: projects.dueDate,
   ownerId: projects.ownerId,
-  ownerName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
+  ownerName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), case when ${projects.ownerId} is not null then 'Unnamed member' end)`,
   departmentId: projects.departmentId,
   departmentName: sql<string | null>`(select d.name from public.departments d where d.id = ${projects.departmentId})`,
   total: sql<number>`count(${tasks.id})`,
@@ -179,7 +179,7 @@ export async function listProjectTasks(
       dueDate: tasks.dueDate,
       projectKey: projects.key,
       projectName: projects.name,
-      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
+      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), case when ${users.id} is not null then 'Unnamed member' end)`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))

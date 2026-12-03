@@ -62,7 +62,7 @@ export function ProjectFilters({
       </div>
       <div className="grid grid-cols-2 gap-3 sm:flex">
         <label htmlFor="filter-status" className="sr-only">Status</label>
-        <Select id="filter-status" value={params.get("status") ?? "open"} onChange={(e) => update({ status: e.target.value === "open" ? "" : e.target.value })} className="sm:w-40">
+        <Select id="filter-status" value={params.get("status") ?? "open"} onChange={(e) => update({ status: e.target.value === "open" ? "" : e.target.value })} className="sm:w-44">
           <option value="open">Active &amp; on hold</option>
           <option value="active">Active</option>
           <option value="on_hold">On hold</option>

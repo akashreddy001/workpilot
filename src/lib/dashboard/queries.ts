@@ -137,7 +137,7 @@ export async function getProjectHealth(
       name: projects.name,
       status: projects.status,
       dueDate: projects.dueDate,
-      ownerName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
+      ownerName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), case when ${projects.ownerId} is not null then 'Unnamed member' end)`,
       total: sql<number>`count(${tasks.id})`,
       done: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done')`,
       cancelled: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'cancelled')`,
@@ -222,7 +222,7 @@ export async function listOpenTasks(
       dueDate: tasks.dueDate,
       projectKey: projects.key,
       projectName: projects.name,
-      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`,
+      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), case when ${users.id} is not null then 'Unnamed member' end)`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))

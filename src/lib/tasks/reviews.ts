@@ -12,7 +12,7 @@ import type { TaskPriority, TaskStatus } from "@/lib/dashboard/logic";
 
 const reviewer = aliasedTable(users, "reviewer");
 const assignee = aliasedTable(users, "assignee");
-const displayName = (u: typeof users) => sql<string | null>`coalesce(nullif(btrim(${u.name}), ''), 'Unnamed member')`;
+const displayName = (u: typeof users) => sql<string | null>`coalesce(nullif(btrim(${u.name}), ''), case when ${u.id} is not null then 'Unnamed member' end)`;
 
 export type TaskReviewView = {
   id: string;

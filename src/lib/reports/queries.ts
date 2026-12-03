@@ -110,7 +110,7 @@ export async function getProjectProgress(
     : sql``;
   const rows = await tx.execute<ProjectHealth>(sql`
     select p.id, p.key, p.name, p.status, p.due_date::text as "dueDate",
-           coalesce(nullif(btrim(u.name), ''), 'Unnamed member') as "ownerName",
+           coalesce(nullif(btrim(u.name), ''), case when p.owner_id is not null then 'Unnamed member' end) as "ownerName",
            count(t.id)::int as "total",
            count(t.id) filter (where t.status = 'done')::int as "done",
            count(t.id) filter (where t.status = 'cancelled')::int as "cancelled",
@@ -135,7 +135,7 @@ export async function listOverdueTasks(
     tx.execute<TaskSummary>(sql`
       select t.id, t.number, t.title, t.status, t.priority, t.due_date::text as "dueDate",
              p.key as "projectKey", p.name as "projectName",
-             coalesce(nullif(btrim(a.name), ''), 'Unnamed member') as "assigneeName"
+             coalesce(nullif(btrim(a.name), ''), case when a.id is not null then 'Unnamed member' end) as "assigneeName"
       from public.tasks t
       join public.projects p on p.id = t.project_id
       left join public.users a on a.id = t.assignee_id

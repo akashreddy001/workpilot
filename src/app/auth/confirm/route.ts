@@ -10,10 +10,10 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const result = await resolveEmailLink(request.nextUrl.searchParams, supabase.auth);
 
-  // result.path is a same-site path (safeNext), so resolving it against this
-  // site's origin can't leave the site; query and fragment are kept as written.
-  const target = result.ok
-    ? new URL(result.path, request.nextUrl.origin)
-    : new URL(`/auth/error?reason=${result.reason}`, request.nextUrl.origin);
-  return NextResponse.redirect(target);
+  // result.path is a same-site path (safeNext). Redirect with the path alone:
+  // behind a proxy request.nextUrl.origin is the internal address (on Railway
+  // https://localhost:8080), so the browser must resolve it against the public
+  // URL it is on. NextResponse.redirect only accepts absolute URLs.
+  const target = result.ok ? result.path : `/auth/error?reason=${result.reason}`;
+  return new NextResponse(null, { status: 307, headers: { Location: target } });
 }

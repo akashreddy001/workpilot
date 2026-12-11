@@ -410,7 +410,9 @@ async function phaseRestore(cfg) {
 }
 
 async function phaseAuthRoundtrip(cfg) {
-  const yml = readFileSync(path.join(REPO, ".github", "workflows", "backup.yml"), "utf8");
+  // The backup job lives in the private backup-only repository, checked out
+  // next to this one (or set BACKUP_WORKFLOW to its backup.yml).
+  const yml = readFileSync(process.env.BACKUP_WORKFLOW ?? path.join(REPO, "..", "workpilot-backups", ".github", "workflows", "backup.yml"), "utf8");
   const cmds = [...yml.matchAll(/-c "(\\copy \(select \* from backup_export\.auth_(?:users|identities)\) to 'plain\/auth-(?:users|identities)\.csv' with \(format csv, header\))"/g)].map((m) => m[1]);
   if (cmds.length !== 2) throw new Error("couldn't find the workflow's two \\copy commands in backup.yml");
   const admin = await connect(cfg, "postgres");

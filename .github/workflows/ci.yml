@@ -49,9 +49,6 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      - name: Backup job covers every table
-        run: node scripts/ci/check-backup-tables.mjs
-
       - name: Production dependencies have no high or critical advisories
         run: npm audit --omit=dev --audit-level=high
 

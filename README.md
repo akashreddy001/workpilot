@@ -2,8 +2,8 @@
 
 A task and project tool for one company's team: about 10–15 people now, with
 room for 30–50. People sign in, see their own work, and managers see the
-whole team's progress. Built for Filesie; not yet launched (see
-[docs/completion-audit-and-roadmap.md](docs/completion-audit-and-roadmap.md)).
+whole team's progress. Open source under [Apache-2.0](LICENSE); contributions
+welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## What it does
 
@@ -31,7 +31,7 @@ whole team's progress. Built for Filesie; not yet launched (see
 | Sign-in | Supabase Auth (email and password, PKCE, `token_hash` email links) |
 | Files | Supabase Storage, private bucket, short-lived signed URLs |
 | Email | Resend (prepared; off until `EMAIL_PROVIDER=resend`) |
-| Hosting | Railway (prepared in `railway.json`; not deployed) |
+| Hosting | Railway (`railway.json`) |
 
 **Security model:**
 - **Two layers:** every rule is enforced twice, by the app
@@ -58,7 +58,7 @@ whole team's progress. Built for Filesie; not yet launched (see
 node scripts/db/seed-demo.mjs --reset
 ```
 This creates the fictional "Larkspur Document Services" workspace, with
-accounts for every role. See [docs/demo-guide.md](docs/demo-guide.md).
+accounts for every role.
 
 ## Tests and checks
 
@@ -75,14 +75,9 @@ accounts for every role. See [docs/demo-guide.md](docs/demo-guide.md).
 
 Migrations live in `drizzle/`. Each one has a proposal and a rollback in
 `docs/proposals/`, is rehearsed in a rolled-back transaction, and is applied
-only with the owner's explicit approval. The operations
-[runbook](docs/runbook.md) covers migrations, backups, restores and
-incidents.
+only with the maintainers' explicit approval.
 
 ## Documents
 
 - [Roles and permissions](docs/roles-and-permissions.md)
-- [Completion audit and roadmap](docs/completion-audit-and-roadmap.md)
-- [Demo guide](docs/demo-guide.md)
-- [Production readiness](docs/production-readiness.md)
-- [Runbook](docs/runbook.md) and [backup plan](docs/backup-plan.md)
+- [Contributing](CONTRIBUTING.md) and [security policy](SECURITY.md)

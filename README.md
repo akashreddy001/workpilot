@@ -11,7 +11,7 @@ welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
   platform Super Admin. Exact rules:
   [docs/roles-and-permissions.md](docs/roles-and-permissions.md).
 - **Projects and tasks:**
-  - status, priority, assignee, due dates
+  - task status, priority, assigned team member, and due dates
   - list and board views
   - checklists, labels, comments with @mentions, file attachments
 - **For each person:** a dashboard for their role, My week, notifications.

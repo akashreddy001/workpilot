@@ -8,7 +8,13 @@ import { Dialog } from "@/components/ui/dialog";
 import { ActionMessage } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/field";
 
-import { changePasswordAction, signOutEverywhereAction, signOutOthersAction, updateNameAction } from "./actions";
+import {
+  changePasswordAction,
+  setEmailNotificationsAction,
+  signOutEverywhereAction,
+  signOutOthersAction,
+  updateNameAction,
+} from "./actions";
 
 export function NameForm({ name }: { name: string }) {
   const [state, action, pending] = useActionState(updateNameAction, undefined);
@@ -23,6 +29,35 @@ export function NameForm({ name }: { name: string }) {
       <ActionMessage state={state?.ok || state?.error ? state : undefined} />
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save name"}</Button>
+      </div>
+    </form>
+  );
+}
+
+export function EmailNotificationsForm({ on }: { on: boolean }) {
+  const [state, action, pending] = useActionState(setEmailNotificationsAction, undefined);
+  return (
+    <form key={String(on)} action={action} className="space-y-4">
+      <label htmlFor="email-notifications" className="flex items-start gap-3 text-sm text-fg">
+        <input
+          id="email-notifications"
+          name="emailNotifications"
+          type="checkbox"
+          defaultChecked={on}
+          className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+          aria-describedby="email-notifications-hint"
+        />
+        <span>
+          Email me about my tasks
+          <span id="email-notifications-hint" className="mt-0.5 block text-xs text-muted">
+            When a task is assigned to you, you&apos;re mentioned, work is submitted for your review, or your work is
+            approved, sent back or reopened. Comments and due dates stay in WorkPilot.
+          </span>
+        </span>
+      </label>
+      <ActionMessage state={state?.ok || state?.error ? state : undefined} />
+      <div className="flex justify-end">
+        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save email setting"}</Button>
       </div>
     </form>
   );

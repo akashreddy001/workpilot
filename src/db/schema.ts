@@ -11,6 +11,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   unique,
@@ -128,6 +129,9 @@ export const users = pgTable("users", {
   // Platform-wide suspension, set only by Super Admins (server-side).
   suspendedAt: timestamp("suspended_at", { withTimezone: true }),
   suspendedReason: text("suspended_reason"),
+  // Email me about my tasks (migration 0022). The person can change only this
+  // and their name/avatar.
+  emailNotifications: boolean("email_notifications").default(true).notNull(),
   ...timestamps,
 }).enableRLS();
 
@@ -378,6 +382,9 @@ export const taskReviews = pgTable(
   ],
 ).enableRLS();
 
+export const NOTIFICATION_EMAIL_STATUSES = ["pending", "sent", "skipped", "failed"] as const;
+export type NotificationEmailStatus = (typeof NOTIFICATION_EMAIL_STATUSES)[number];
+
 export const notifications = pgTable(
   "notifications",
   {
@@ -401,8 +408,23 @@ export const notifications = pgTable(
     readAt: timestamp("read_at", { withTimezone: true }),
     // Set by the database (trigger private.set_created_at).
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    // Email delivery (migration 0022), written only by the server's sender
+    // (src/lib/notifications/email.ts). Rows that existed before 0022 are
+    // 'skipped'; new rows start 'pending'.
+    emailStatus: text("email_status").$type<NotificationEmailStatus>().default("pending").notNull(),
+    emailAttempts: smallint("email_attempts").default(0).notNull(),
+    emailNextAttemptAt: timestamp("email_next_attempt_at", { withTimezone: true }),
+    emailSentAt: timestamp("email_sent_at", { withTimezone: true }),
+    emailLastError: text("email_last_error"),
   },
   (t) => [
+    index("notifications_email_pending_idx")
+      .on(t.emailNextAttemptAt.asc().nullsFirst(), t.createdAt)
+      .where(sql`${t.emailStatus} = 'pending'`),
+    check("notifications_email_status", sql`${t.emailStatus} IN ('pending', 'sent', 'skipped', 'failed')`),
+    check("notifications_email_attempts", sql`${t.emailAttempts} BETWEEN 0 AND 10`),
+    check("notifications_email_sent_at", sql`(${t.emailStatus} = 'sent') = (${t.emailSentAt} IS NOT NULL)`),
+    check("notifications_email_last_error", sql`${t.emailLastError} IS NULL OR ${t.emailLastError} ~ '^[a-z0-9_]{1,64}$'`),
     index("notifications_recipient_created_idx").on(t.recipientId, t.createdAt.desc()),
     index("notifications_recipient_unread_idx").on(t.recipientId).where(sql`${t.readAt} IS NULL`),
     index("notifications_task_idx").on(t.taskId),

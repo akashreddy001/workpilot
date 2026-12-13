@@ -14,6 +14,22 @@ export async function updateOwnName(tx: RlsTx, userId: string, name: string): Pr
   if (rows.length !== 1) throw new Error("Profile not found.");
 }
 
+/** Turn your own task emails on or off. Runs under RLS (users_update_self; column grant from 0022). */
+export async function setOwnEmailNotifications(tx: RlsTx, userId: string, on: boolean): Promise<void> {
+  const rows = await tx.update(users).set({ emailNotifications: on }).where(eq(users.id, userId)).returning({ id: users.id });
+  if (rows.length !== 1) throw new Error("Profile not found.");
+}
+
+/**
+ * Whether you get task emails. The column isn't readable through RLS (users
+ * columns are granted one by one, and colleagues needn't see this), so it's
+ * read on the server connection, for the signed-in user's own id only.
+ */
+export async function getOwnEmailNotifications(userId: string, conn: typeof db = db): Promise<boolean> {
+  const [row] = await conn.select({ on: users.emailNotifications }).from(users).where(eq(users.id, userId)).limit(1);
+  return row?.on ?? true;
+}
+
 /** Your own profile row (under RLS). */
 export async function getOwnProfile(tx: RlsTx, userId: string) {
   const [row] = await tx

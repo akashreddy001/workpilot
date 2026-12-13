@@ -8,6 +8,7 @@ import { sweepWorkspaceFiles, taskObjectPaths } from "@/lib/attachments/attachme
 import { BUCKET } from "@/lib/attachments/rules";
 import { PermissionError } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { scheduleNotificationEmails } from "@/lib/notifications/email";
 import { UserFacingError } from "@/lib/people/mutations";
 import { FieldError } from "@/lib/projects/mutations";
 import { fieldErrors } from "@/lib/projects/schemas";
@@ -53,7 +54,10 @@ function failure(error: unknown, values?: Record<string, string>): TaskActionSta
   return { error: "Something went wrong. Please try again.", values };
 }
 
-/** Run a mutation as the user (RLS), refresh the page on success. */
+/**
+ * Run a mutation as the user (RLS), refresh the page on success. Any
+ * notifications the change created are emailed after the response.
+ */
 async function run(
   message: string,
   fn: (ctx: Ctx) => Promise<unknown>,
@@ -65,6 +69,7 @@ async function run(
   } catch (error) {
     return failure(error, values);
   }
+  scheduleNotificationEmails();
   refresh();
   return { ok: true, message };
 }
@@ -82,6 +87,7 @@ export async function createTaskAction(_prev: TaskActionState, fd: FormData): Pr
   } catch (error) {
     return failure(error, values);
   }
+  scheduleNotificationEmails();
   redirect(`/tasks/${id}`);
 }
 
@@ -198,7 +204,10 @@ export async function bulkUpdateTasksAction(input: unknown): Promise<BulkActionR
     if (error || (data?.length ?? 0) < result.filePaths.length) console.error("removing deleted tasks' files was incomplete", error?.message);
     await sweepWorkspaceFiles(supabase, workspace.id).catch((e) => console.error("attachment sweep failed", e));
   }
-  if (result.updated.length > 0) refresh();
+  if (result.updated.length > 0) {
+    scheduleNotificationEmails();
+    refresh();
+  }
   const n = result.updated.length;
   const verb = change.field === "delete" ? "deleted" : "updated";
   const message = `${n} ${n === 1 ? "task" : "tasks"} ${verb}${result.skipped.length ? `, ${result.skipped.length} skipped` : ""}.`;

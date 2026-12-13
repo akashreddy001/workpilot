@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withRls } from "@/db/rls";
-import { updateOwnName, verifyPassword } from "@/lib/account/account";
+import { setOwnEmailNotifications, updateOwnName, verifyPassword } from "@/lib/account/account";
 import { displayNameSchema, passwordChangeSchema } from "@/lib/account/schemas";
 import { requireUser } from "@/lib/auth/dal";
 import { fieldErrors } from "@/lib/projects/schemas";
@@ -27,6 +27,19 @@ export async function updateNameAction(_prev: AccountState, fd: FormData): Promi
   }
   refresh();
   return { ok: true, message: "Name updated." };
+}
+
+export async function setEmailNotificationsAction(_prev: AccountState, fd: FormData): Promise<AccountState> {
+  const on = fd.get("emailNotifications") === "on";
+  const user = await requireUser();
+  try {
+    await withRls(user, (tx) => setOwnEmailNotifications(tx, user.id, on));
+  } catch (error) {
+    console.error("update email preference failed", error);
+    return { error: "Couldn't save your email setting. Please try again." };
+  }
+  refresh();
+  return { ok: true, message: on ? "Task emails are on." : "Task emails are off." };
 }
 
 export async function changePasswordAction(_prev: AccountState, fd: FormData): Promise<AccountState> {

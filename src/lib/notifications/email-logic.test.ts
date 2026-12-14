@@ -8,9 +8,9 @@ const NOW = new Date("2026-12-13T22:30:00Z");
 const fail = (code?: string, extra: object = {}) => ({ sent: false as const, reason: "x", ...(code ? { code } : {}), ...extra });
 
 describe("which notifications are emailed", () => {
-  it("assignment, mention and review steps; not comments or due dates", () => {
+  it("assignment, mention, review steps and due reminders; not comments", () => {
     expect([...EMAILED_TYPES].sort()).toEqual(
-      ["mention", "task_approved", "task_assigned", "task_rejected", "task_reopened", "task_submitted"].sort(),
+      ["mention", "task_approved", "task_assigned", "task_due_soon", "task_rejected", "task_reopened", "task_submitted"].sort(),
     );
   });
 });
@@ -79,6 +79,15 @@ describe("email wording", () => {
   it("uses 'Someone' when the actor is unknown", () => {
     expect(composeEmail({ type: "task_submitted", actorName: null, taskKey: "A-1", taskTitle: "T", workspaceName: "W", taskUrl: "u", accountUrl: "a" }).subject)
       .toBe("Someone submitted A-1 T for review");
+  });
+
+  it("due reminders say tomorrow or today, and point to the reminder switch", () => {
+    const base = { type: "task_due_soon" as const, actorName: null, taskKey: "A-1", taskTitle: "Ship", workspaceName: "W", taskUrl: "u", accountUrl: "a", today: "2026-12-14" };
+    expect(composeEmail({ ...base, dueDate: "2026-12-15" }).subject).toBe("A-1 Ship is due tomorrow");
+    const sameDay = composeEmail({ ...base, dueDate: "2026-12-14" });
+    expect(sameDay.subject).toBe("A-1 Ship is due today");
+    expect(sameDay.text).toContain("due-date reminders are on");
+    expect(composeEmail({ ...base, type: "task_assigned" }).text).toContain("task activity emails are on");
   });
 });
 

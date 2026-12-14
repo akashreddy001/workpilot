@@ -19,17 +19,20 @@ import type { NotificationType } from "./queries";
 
 // Emails for task notifications (migration 0022).
 //
-// The database triggers create notifications as before; each new row starts
-// with email_status 'pending'. After a task change, the server action calls
+// The database triggers create notifications as before (and the hourly job in
+// ./scheduler.ts creates due-soon reminders); each new row starts with
+// email_status 'pending'. After a task change, the server action calls
 // scheduleNotificationEmails(), which (after the response is sent) runs
 // sendPendingNotificationEmails() until the queue is empty (at most 5 passes
 // of 20, so a bulk edit of 100 tasks goes out at once). Each pass:
 //
 //   1. skip  pending rows that must never be emailed: a type that isn't
-//            emailed, older than 24 h, recipient turned emails off, or the
-//            recipient can no longer see the task (private.can_see_task: not
-//            an active member, suspended, or the task is outside their view).
-//   2. cap   stop if today's (UTC) notification emails reached
+//            emailed, older than 24 h, recipient turned that kind of email off
+//            (task activity / due reminders), a reminder that's no longer true
+//            (task finished or submitted, reassigned, re-dated, or the date passed), or
+//            the recipient can no longer see the task (private.can_see_task:
+//            not an active member, suspended, or outside their view).
+//   2. cap   stop if today's (UTC) notification and digest emails reached
 //            NOTIFICATION_EMAIL_DAILY_LIMIT (default 80; Resend's free plan
 //            allows 100 a day, shared with invitations and sign-up emails).
 //   3. claim up to 20 due rows with FOR UPDATE SKIP LOCKED: the attempt is
@@ -59,6 +62,7 @@ type Claimed = {
   email: string;
   actorName: string | null;
   taskId: string;
+  dueDate: string | null;
   taskKey: string;
   taskTitle: string;
   workspaceName: string;
@@ -78,6 +82,18 @@ export type PassSummary = {
 const MAX_PASSES = 5;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Notification and digest emails sent since midnight UTC. Both count toward
+ * NOTIFICATION_EMAIL_DAILY_LIMIT, so together they stay inside Resend's quota.
+ */
+export async function emailsSentTodayUtc(): Promise<number> {
+  const [{ n }] = (await db.execute(sql`
+    with since as (select date_trunc('day', now() at time zone 'utc') at time zone 'utc' as t)
+    select ((select count(*) from public.notifications, since where email_status = 'sent' and email_sent_at >= since.t)
+          + (select count(*) from public.notification_digests, since where status = 'sent' and sent_at >= since.t))::int as n`)) as unknown as { n: number }[];
+  return n;
+}
 
 /** One pass of the queue. Never throws for a single email; returns counts. */
 export async function sendPendingNotificationEmails(opts: {
@@ -105,7 +121,16 @@ export async function sendPendingNotificationEmails(opts: {
       ${opts.workspaceId ? sql`and n.workspace_id = ${opts.workspaceId}` : sql``}
       and (n.type::text not in (${emailedTypes})
         or n.created_at < now() - interval '24 hours'
-        or not u.email_notifications
+        -- Each kind follows its own switch on the Account page.
+        or (n.type = 'task_due_soon' and not u.email_due_reminders)
+        or (n.type <> 'task_due_soon' and not u.email_notifications)
+        -- A reminder is only worth sending while it's still true: the task is
+        -- still theirs to do (not finished, not already submitted for review),
+        -- still due on that date, and the date hasn't passed. (The in-app
+        -- reminder stays either way.)
+        or (n.type = 'task_due_soon' and (n.due_date < current_date or not exists (
+              select 1 from public.tasks t where t.id = n.task_id and t.assignee_id = n.recipient_id
+                and t.due_date = n.due_date and t.status in ('todo', 'in_progress'))))
         -- Same rule as the in-app list: the recipient must still be able to
         -- see the task (active member, nobody suspended, and the task visible
         -- to their role). A mention of someone who can't see the task is
@@ -115,12 +140,7 @@ export async function sendPendingNotificationEmails(opts: {
 
   // 2. Daily cap.
   const limit = opts.limit ?? dailyLimit(process.env.NOTIFICATION_EMAIL_DAILY_LIMIT);
-  const [{ today }] = (await db.execute(sql`
-    select count(*)::int as today from public.notifications
-    where email_status = 'sent' and email_sent_at >= (date_trunc('day', now() at time zone 'utc') at time zone 'utc')`)) as unknown as {
-    today: number;
-  }[];
-  const room = Math.min(BATCH_SIZE, limit - today);
+  const room = Math.min(BATCH_SIZE, limit - (await emailsSentTodayUtc()));
   if (room <= 0) {
     summary.capped = true;
     return summary;
@@ -139,11 +159,11 @@ export async function sendPendingNotificationEmails(opts: {
       set email_attempts = n.email_attempts + 1,
           email_next_attempt_at = now() + make_interval(secs => ${LEASE_SECONDS})
       from due where n.id = due.id
-      returning n.id, n.email_attempts, n.type, n.recipient_id, n.actor_id, n.task_id, n.workspace_id, n.created_at
+      returning n.id, n.email_attempts, n.type, n.recipient_id, n.actor_id, n.task_id, n.workspace_id, n.due_date, n.created_at
     )
     select l.id, l.email_attempts as attempts, l.type, r.email,
            nullif(btrim(a.name), '') as "actorName",
-           t.id as "taskId", p.key || '-' || t.number as "taskKey", t.title as "taskTitle", w.name as "workspaceName"
+           t.id as "taskId", to_char(l.due_date, 'YYYY-MM-DD') as "dueDate", p.key || '-' || t.number as "taskKey", t.title as "taskTitle", w.name as "workspaceName"
     from leased l
     join public.users r on r.id = l.recipient_id
     left join public.users a on a.id = l.actor_id
@@ -155,6 +175,7 @@ export async function sendPendingNotificationEmails(opts: {
 
   // 4–5. Send and record.
   const origin = opts.origin.replace(/\/+$/, "");
+  const todayUtc = new Date().toISOString().slice(0, 10); // like due dates
   for (let i = 0; i < claimed.length; i++) {
     const n = claimed[i];
     const message = composeEmail({
@@ -165,6 +186,8 @@ export async function sendPendingNotificationEmails(opts: {
       workspaceName: n.workspaceName,
       taskUrl: `${origin}/tasks/${n.taskId}`,
       accountUrl: `${origin}/account`,
+      dueDate: n.dueDate,
+      today: todayUtc,
     });
     let result;
     try {
@@ -211,35 +234,53 @@ export async function sendPendingNotificationEmails(opts: {
   return summary;
 }
 
+/** Whether an email provider is configured (EMAIL_PROVIDER set and not "disabled"). */
+export function emailConfigured(): boolean {
+  return Boolean(process.env.EMAIL_PROVIDER) && process.env.EMAIL_PROVIDER !== "disabled";
+}
+
 let running: Promise<unknown> | null = null;
 
 /**
- * Call from a server action after a task change. Runs one pass after the
- * response is sent; never throws into the action. Skips if a pass is already
- * running in this process (rows it didn't take wait for the next pass).
+ * Passes until the queue is empty (at most 5), so a bulk edit isn't left
+ * waiting. If a drain is already running in this process, waits for it
+ * instead of starting another (rows it didn't take wait for the next one).
+ * Never throws.
+ */
+export async function drainNotificationEmails(origin: string): Promise<void> {
+  if (running) {
+    await running;
+    return;
+  }
+  const drain = async () => {
+    for (let i = 0; i < MAX_PASSES; i++) {
+      const pass = await sendPendingNotificationEmails({ origin });
+      if (pass.claimed < BATCH_SIZE || pass.capped || pass.stopped) return;
+    }
+  };
+  try {
+    running = drain();
+    await running;
+  } catch (error) {
+    console.error(JSON.stringify({ level: "error", event: "notification_emails_failed", error: error instanceof Error ? error.name : "unknown" }));
+  } finally {
+    running = null;
+  }
+}
+
+/**
+ * Call from a server action after a task change. Drains the queue after the
+ * response is sent; never throws into the action.
  */
 export function scheduleNotificationEmails() {
-  if (!process.env.EMAIL_PROVIDER || process.env.EMAIL_PROVIDER === "disabled") return;
+  if (!emailConfigured()) return;
   after(async () => {
-    if (running) return;
     try {
       const configured = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/+$/, "");
       const origin = configured || (await headers()).get("origin");
-      if (!origin) return;
-      // Keep going while full batches come back, so a bulk edit isn't left
-      // waiting for the next task change.
-      const drain = async () => {
-        for (let i = 0; i < MAX_PASSES; i++) {
-          const pass = await sendPendingNotificationEmails({ origin });
-          if (pass.claimed < BATCH_SIZE || pass.capped || pass.stopped) return;
-        }
-      };
-      running = drain();
-      await running;
+      if (origin) await drainNotificationEmails(origin);
     } catch (error) {
       console.error(JSON.stringify({ level: "error", event: "notification_emails_failed", error: error instanceof Error ? error.name : "unknown" }));
-    } finally {
-      running = null;
     }
   });
 }

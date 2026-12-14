@@ -10,7 +10,7 @@ import { Field, Input } from "@/components/ui/field";
 
 import {
   changePasswordAction,
-  setEmailNotificationsAction,
+  setEmailPreferencesAction,
   signOutEverywhereAction,
   signOutOthersAction,
   updateNameAction,
@@ -34,30 +34,52 @@ export function NameForm({ name }: { name: string }) {
   );
 }
 
-export function EmailNotificationsForm({ on }: { on: boolean }) {
-  const [state, action, pending] = useActionState(setEmailNotificationsAction, undefined);
+const EMAIL_OPTIONS = [
+  {
+    name: "taskActivity",
+    label: "Task activity",
+    hint: "When a task is assigned to you, you're mentioned, work is submitted for your review, or your work is approved, sent back or reopened. Comments stay in WorkPilot.",
+  },
+  {
+    name: "dueReminders",
+    label: "Due-date reminders",
+    hint: "The day before one of your open tasks is due, or on the day if it's set at short notice. Not for work that's finished or submitted for review.",
+  },
+  {
+    name: "digest",
+    label: "Daily digest",
+    hint: "One email a day with your overdue tasks, what's due today and this week, and anything waiting for your review. Not sent on days with nothing to report.",
+  },
+] as const;
+
+export function EmailPreferencesForm({ prefs }: { prefs: Record<(typeof EMAIL_OPTIONS)[number]["name"], boolean> }) {
+  const [state, action, pending] = useActionState(setEmailPreferencesAction, undefined);
   return (
-    <form key={String(on)} action={action} className="space-y-4">
-      <label htmlFor="email-notifications" className="flex items-start gap-3 text-sm text-fg">
-        <input
-          id="email-notifications"
-          name="emailNotifications"
-          type="checkbox"
-          defaultChecked={on}
-          className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
-          aria-describedby="email-notifications-hint"
-        />
-        <span>
-          Email me about my tasks
-          <span id="email-notifications-hint" className="mt-0.5 block text-xs text-muted">
-            When a task is assigned to you, you&apos;re mentioned, work is submitted for your review, or your work is
-            approved, sent back or reopened. Comments and due dates stay in WorkPilot.
-          </span>
-        </span>
-      </label>
+    <form key={JSON.stringify(prefs)} action={action} className="space-y-4">
+      <fieldset className="space-y-4">
+        <legend className="sr-only">Email me about</legend>
+        {EMAIL_OPTIONS.map((o) => (
+          <label key={o.name} htmlFor={`email-${o.name}`} className="flex items-start gap-3 text-sm text-fg">
+            <input
+              id={`email-${o.name}`}
+              name={o.name}
+              type="checkbox"
+              defaultChecked={prefs[o.name]}
+              className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+              aria-describedby={`email-${o.name}-hint`}
+            />
+            <span>
+              {o.label}
+              <span id={`email-${o.name}-hint`} className="mt-0.5 block text-xs text-muted">
+                {o.hint}
+              </span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <ActionMessage state={state?.ok || state?.error ? state : undefined} />
       <div className="flex justify-end">
-        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save email setting"}</Button>
+        <Button type="submit" variant="secondary" disabled={pending}>{pending ? "Saving…" : "Save email settings"}</Button>
       </div>
     </form>
   );

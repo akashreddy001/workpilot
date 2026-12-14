@@ -4,12 +4,12 @@ import { Suspense } from "react";
 import { ROLE_LABEL } from "@/components/app/nav";
 import { Avatar, Badge, Card, CardHeader, PageHeader, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
-import { countLiveSessions, getOwnEmailNotifications, getOwnProfile } from "@/lib/account/account";
+import { countLiveSessions, getOwnEmailPreferences, getOwnProfile } from "@/lib/account/account";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
 import { canLeaveWorkspace, canStepDown } from "@/lib/auth/permissions";
 import { getMember, listOtherActiveOwners } from "@/lib/people/queries";
 
-import { EmailNotificationsForm, NameForm, PasswordForm, SessionControls } from "./account-forms";
+import { EmailPreferencesForm, NameForm, PasswordForm, SessionControls } from "./account-forms";
 import { LeaveWorkspace, OwnershipHandover } from "./membership";
 
 export const metadata: Metadata = { title: "Your account · WorkPilot" };
@@ -25,7 +25,7 @@ async function Account({ searchParams }: { searchParams: Promise<{ notice?: stri
   const noticeText = typeof notice === "string" ? NOTICES[notice] : undefined;
   const { user, actor, workspace } = await requireActiveWorkspace();
   const isOwner = actor.role === "owner";
-  const [{ profile, member, otherOwners }, sessions, emailOn] = await Promise.all([
+  const [{ profile, member, otherOwners }, sessions, emailPrefs] = await Promise.all([
     withRls(user, async (tx) => {
       const [profile, member, otherOwners] = await Promise.all([
         getOwnProfile(tx, user.id),
@@ -35,7 +35,7 @@ async function Account({ searchParams }: { searchParams: Promise<{ notice?: stri
       return { profile, member, otherOwners };
     }),
     countLiveSessions(user.id),
-    getOwnEmailNotifications(user.id),
+    getOwnEmailPreferences(user.id),
   ]);
   const displayName = profile?.name || profile?.email || user.email || "You";
 
@@ -85,7 +85,7 @@ async function Account({ searchParams }: { searchParams: Promise<{ notice?: stri
       <Card>
         <CardHeader title="Email notifications" description="Sent to the address you sign in with." />
         <div className="p-5 sm:p-6">
-          <EmailNotificationsForm on={emailOn} />
+          <EmailPreferencesForm prefs={emailPrefs} />
         </div>
       </Card>
 

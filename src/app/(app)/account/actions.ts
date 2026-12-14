@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { withRls } from "@/db/rls";
-import { setOwnEmailNotifications, updateOwnName, verifyPassword } from "@/lib/account/account";
+import { setOwnEmailPreferences, updateOwnName, verifyPassword } from "@/lib/account/account";
 import { displayNameSchema, passwordChangeSchema } from "@/lib/account/schemas";
 import { requireUser } from "@/lib/auth/dal";
 import { fieldErrors } from "@/lib/projects/schemas";
@@ -29,17 +29,23 @@ export async function updateNameAction(_prev: AccountState, fd: FormData): Promi
   return { ok: true, message: "Name updated." };
 }
 
-export async function setEmailNotificationsAction(_prev: AccountState, fd: FormData): Promise<AccountState> {
-  const on = fd.get("emailNotifications") === "on";
+export async function setEmailPreferencesAction(_prev: AccountState, fd: FormData): Promise<AccountState> {
+  // Unchecked boxes aren't sent, so absent means off.
+  const prefs = {
+    taskActivity: fd.get("taskActivity") === "on",
+    dueReminders: fd.get("dueReminders") === "on",
+    digest: fd.get("digest") === "on",
+  };
   const user = await requireUser();
   try {
-    await withRls(user, (tx) => setOwnEmailNotifications(tx, user.id, on));
+    await withRls(user, (tx) => setOwnEmailPreferences(tx, user.id, prefs));
   } catch (error) {
-    console.error("update email preference failed", error);
-    return { error: "Couldn't save your email setting. Please try again." };
+    console.error("update email preferences failed", error);
+    return { error: "Couldn't save your email settings. Please try again." };
   }
   refresh();
-  return { ok: true, message: on ? "Task emails are on." : "Task emails are off." };
+  const on = Object.values(prefs).some(Boolean);
+  return { ok: true, message: on ? "Email settings saved." : "Email settings saved. You won't get any emails about your work." };
 }
 
 export async function changePasswordAction(_prev: AccountState, fd: FormData): Promise<AccountState> {

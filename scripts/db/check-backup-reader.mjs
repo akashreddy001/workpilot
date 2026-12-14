@@ -40,7 +40,7 @@ if (ref !== expectRef || supabaseRef !== expectRef) {
 }
 
 const PROPOSAL = "docs/proposals/backup-reader-role-b-proposal.sql";
-const APP_TABLES = 18; // public tables after migration 0020
+const APP_TABLES = 19; // public tables after migration 0023 (notification_digests)
 
 function throwawayVerifier() {
   const salt = randomBytes(16);

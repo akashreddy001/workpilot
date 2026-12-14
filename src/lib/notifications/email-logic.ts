@@ -6,8 +6,12 @@ import type { EmailResult } from "@/lib/email";
 import { describeNotification } from "./format";
 import type { NotificationType } from "./queries";
 
-/** Types that are emailed. Comments and due-date reminders stay in-app only. */
+/**
+ * Types that are emailed. Comments stay in-app only. task_due_soon follows
+ * the person's due-reminder switch; the others their task-activity switch.
+ */
 export const EMAILED_TYPES = [
+  "task_due_soon",
   "task_assigned",
   "mention",
   "task_submitted",
@@ -78,6 +82,10 @@ export type EmailInput = {
   workspaceName: string;
   taskUrl: string;
   accountUrl: string;
+  /** task_due_soon only: the due date (YYYY-MM-DD). */
+  dueDate?: string | null;
+  /** Today in UTC (YYYY-MM-DD), for "due today" vs "due tomorrow". */
+  today?: string;
 };
 
 /**
@@ -86,8 +94,8 @@ export type EmailInput = {
  */
 export function composeEmail(n: EmailInput): { subject: string; text: string } {
   const { headline } = describeNotification(
-    { type: n.type, actorName: n.actorName, taskKey: n.taskKey, taskTitle: n.taskTitle, dueDate: null, preview: null },
-    "",
+    { type: n.type, actorName: n.actorName, taskKey: n.taskKey, taskTitle: n.taskTitle, dueDate: n.dueDate ?? null, preview: null },
+    n.today ?? "",
   );
   const subject = headline.replace(/[\r\n]+/g, " ").slice(0, 200);
   const text = [
@@ -98,7 +106,9 @@ export function composeEmail(n: EmailInput): { subject: string; text: string } {
     `Workspace: ${n.workspaceName}`,
     "",
     "--",
-    "You're getting this because email notifications are on for your WorkPilot account.",
+    n.type === "task_due_soon"
+      ? "You're getting this because due-date reminders are on for your WorkPilot account."
+      : "You're getting this because task activity emails are on for your WorkPilot account.",
     `Turn them off: ${n.accountUrl}`,
   ].join("\n");
   return { subject, text };

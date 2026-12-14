@@ -132,6 +132,10 @@ export const users = pgTable("users", {
   // Email me about my tasks (migration 0022). The person can change only this
   // and their name/avatar.
   emailNotifications: boolean("email_notifications").default(true).notNull(),
+  // Due-date reminder emails (on) and one digest email a day (opt-in),
+  // migration 0023. Also changeable by the person themselves.
+  emailDueReminders: boolean("email_due_reminders").default(true).notNull(),
+  emailDigest: boolean("email_digest").default(false).notNull(),
   ...timestamps,
 }).enableRLS();
 
@@ -444,6 +448,35 @@ export const notifications = pgTable(
       "notifications_review_types",
       sql`(${t.type}::text IN ('task_approved', 'task_rejected', 'task_reopened')) = (${t.reviewId} IS NOT NULL)`,
     ),
+  ],
+).enableRLS();
+
+// One digest email per person per UTC day and its delivery state (migration
+// 0023). Server-only: RLS on, no policies, no grants to API roles.
+export const notificationDigests = pgTable(
+  "notification_digests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    digestDate: date("digest_date").notNull(),
+    status: text("status").$type<NotificationEmailStatus>().default("pending").notNull(),
+    attempts: smallint("attempts").default(0).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("notification_digests_user_date_idx").on(t.userId, t.digestDate),
+    index("notification_digests_pending_idx")
+      .on(t.nextAttemptAt.asc().nullsFirst(), t.createdAt)
+      .where(sql`${t.status} = 'pending'`),
+    check("notification_digests_status", sql`${t.status} IN ('pending', 'sent', 'skipped', 'failed')`),
+    check("notification_digests_attempts", sql`${t.attempts} BETWEEN 0 AND 10`),
+    check("notification_digests_sent_at", sql`(${t.status} = 'sent') = (${t.sentAt} IS NOT NULL)`),
+    check("notification_digests_last_error", sql`${t.lastError} IS NULL OR ${t.lastError} ~ '^[a-z0-9_]{1,64}$'`),
   ],
 ).enableRLS();
 

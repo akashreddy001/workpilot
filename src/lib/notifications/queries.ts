@@ -179,6 +179,30 @@ export async function syncDueSoon(userId: string, workspaceId: string, conn: typ
   return rows.length;
 }
 
+/**
+ * The hourly job's version of syncDueSoon, for everyone at once: a due-soon
+ * reminder for every open task due today or tomorrow (UTC), for its assignee,
+ * if they can still see it (private.can_see_task: active member, not
+ * suspended, task within their view). Idempotent through the same unique
+ * index, so it never duplicates what syncDueSoon already created.
+ */
+export async function syncAllDueSoon(opts: { workspaceId?: string; conn?: typeof db } = {}): Promise<number> {
+  const conn = opts.conn ?? db;
+  const rows = await conn.execute(sql`
+    insert into public.notifications (workspace_id, recipient_id, type, task_id, due_date)
+    select p.workspace_id, t.assignee_id, 'task_due_soon', t.id, t.due_date
+    from public.tasks t
+    join public.projects p on p.id = t.project_id
+    where t.assignee_id is not null
+      and t.status in ('todo', 'in_progress', 'in_review')
+      and t.due_date between current_date and current_date + 1
+      ${opts.workspaceId ? sql`and p.workspace_id = ${opts.workspaceId}::uuid` : sql``}
+      and private.can_see_task(t.id, t.assignee_id)
+    on conflict (recipient_id, task_id, due_date) where type = 'task_due_soon' do nothing
+    returning id`);
+  return rows.length;
+}
+
 /** The task a notification points to, if the caller owns the notification and can still see the task. */
 export async function listNotificationTarget(tx: RlsTx, userId: string, workspaceId: string, id: string): Promise<string | null> {
   const [row] = await tx

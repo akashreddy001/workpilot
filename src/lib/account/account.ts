@@ -14,20 +14,40 @@ export async function updateOwnName(tx: RlsTx, userId: string, name: string): Pr
   if (rows.length !== 1) throw new Error("Profile not found.");
 }
 
-/** Turn your own task emails on or off. Runs under RLS (users_update_self; column grant from 0022). */
-export async function setOwnEmailNotifications(tx: RlsTx, userId: string, on: boolean): Promise<void> {
-  const rows = await tx.update(users).set({ emailNotifications: on }).where(eq(users.id, userId)).returning({ id: users.id });
+/** Which emails a person gets. */
+export type EmailPreferences = {
+  /** Assignments, mentions and review steps (users.email_notifications, 0022). */
+  taskActivity: boolean;
+  /** "Due tomorrow / due today" reminders (users.email_due_reminders, 0023). */
+  dueReminders: boolean;
+  /** One summary email a day (users.email_digest, 0023; opt-in). */
+  digest: boolean;
+};
+
+export const DEFAULT_EMAIL_PREFERENCES: EmailPreferences = { taskActivity: true, dueReminders: true, digest: false };
+
+/** Set your own email preferences. Runs under RLS (users_update_self; column grants from 0022 and 0023). */
+export async function setOwnEmailPreferences(tx: RlsTx, userId: string, prefs: EmailPreferences): Promise<void> {
+  const rows = await tx
+    .update(users)
+    .set({ emailNotifications: prefs.taskActivity, emailDueReminders: prefs.dueReminders, emailDigest: prefs.digest })
+    .where(eq(users.id, userId))
+    .returning({ id: users.id });
   if (rows.length !== 1) throw new Error("Profile not found.");
 }
 
 /**
- * Whether you get task emails. The column isn't readable through RLS (users
- * columns are granted one by one, and colleagues needn't see this), so it's
+ * Your email preferences. These columns aren't readable through RLS (users
+ * columns are granted one by one, and colleagues needn't see them), so they're
  * read on the server connection, for the signed-in user's own id only.
  */
-export async function getOwnEmailNotifications(userId: string, conn: typeof db = db): Promise<boolean> {
-  const [row] = await conn.select({ on: users.emailNotifications }).from(users).where(eq(users.id, userId)).limit(1);
-  return row?.on ?? true;
+export async function getOwnEmailPreferences(userId: string, conn: typeof db = db): Promise<EmailPreferences> {
+  const [row] = await conn
+    .select({ taskActivity: users.emailNotifications, dueReminders: users.emailDueReminders, digest: users.emailDigest })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  return row ?? DEFAULT_EMAIL_PREFERENCES;
 }
 
 /** Your own profile row (under RLS). */

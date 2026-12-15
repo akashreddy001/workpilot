@@ -9,7 +9,7 @@ export function SwitchAuthLink({ href, children }: { href: "/login" | "/signup";
   return (
     <Link
       href={next ? `${href}?next=${encodeURIComponent(next)}` : href}
-      className="font-medium text-zinc-900 underline dark:text-zinc-50"
+      className="font-medium text-accent underline underline-offset-2 hover:text-accent-hover"
     >
       {children}
     </Link>

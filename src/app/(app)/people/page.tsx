@@ -1,22 +1,26 @@
-import { Building2, ChevronLeft, ChevronRight, Download, MailPlus, SearchX, Users } from "lucide-react";
+import { MoreHorizontal } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ROLE_LABEL } from "@/components/app/nav";
-import { ButtonLink, buttonClass } from "@/components/ui/button";
-import { Avatar, Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
+import { Avatar, Skeleton } from "@/components/ui/display";
+import { Menu, menuItemClass } from "@/components/ui/menu";
 import { withRls } from "@/db/rls";
 import { canInviteMembers, canManageDepartments, canViewMembers, isAdmin } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
-import { cn } from "@/lib/cn";
-import { PAGE_SIZE, listDepartments, listMembers, type MemberRow } from "@/lib/people/queries";
+import { todayIso } from "@/lib/dashboard/logic";
+import { getProfile } from "@/lib/dashboard/today-queries";
+import { PAGE_SIZE, listDepartments, listMembers } from "@/lib/people/queries";
 import { directoryQuerySchema } from "@/lib/people/schemas";
+import { listWorkload } from "@/lib/projects/board";
 
 import { DirectoryFilters } from "./directory-filters";
+import "../dashboard/today.css";
+import "../projects/projects.css";
 
-export const metadata: Metadata = { title: "People · WorkPilot" };
+export const metadata: Metadata = { title: "Team · WorkPilot" };
 
 function pageHref(params: Record<string, string | undefined>, page: number) {
   const qs = new URLSearchParams();
@@ -24,10 +28,6 @@ function pageHref(params: Record<string, string | undefined>, page: number) {
   if (page > 1) qs.set("page", String(page));
   const s = qs.toString();
   return s ? `/people?${s}` : "/people";
-}
-
-function RoleBadge({ role }: { role: MemberRow["role"] }) {
-  return <Badge tone={role === "owner" || role === "admin" ? "accent" : "neutral"}>{ROLE_LABEL[role]}</Badge>;
 }
 
 async function Directory({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -39,157 +39,85 @@ async function Directory({ searchParams }: { searchParams: Promise<Record<string
   if (!canViewMembers(actor)) notFound();
   const admin = isAdmin(actor);
 
-  const { result, depts } = await withRls(user, async (tx) => {
-    const [result, depts] = await Promise.all([
+  const { result, depts, work, department } = await withRls(user, async (tx) => {
+    const [result, depts, work, profile] = await Promise.all([
       listMembers(tx, workspace.id, query, { includeSuspended: admin }),
       listDepartments(tx, workspace.id),
+      listWorkload(tx, workspace.id, todayIso()),
+      getProfile(tx, workspace.id, user.id),
     ]);
-    return { result, depts };
+    return { result, depts, work, department: profile.department };
   });
 
   const pages = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
-  const filtered = Boolean(query.q || query.department || query.role || (admin && query.status !== "active"));
+  const filters = [query.q, query.department, query.role, admin && query.status !== "active"].filter(Boolean).length;
   const from = result.total === 0 ? 0 : (query.page - 1) * PAGE_SIZE + 1;
   const to = Math.min(query.page * PAGE_SIZE, result.total);
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="People"
-        description={admin ? `Everyone in ${workspace.name}.` : "Your department, and the workspace's owners and admins."}
-        actions={
-          <>
-            {isAdmin(actor) && (
-              // A plain <a download>: the route checks the role again and returns a file.
-              <a href="/people/export" download className={buttonClass("secondary")}>
-                <Download aria-hidden /> Export CSV
-              </a>
-            )}
-            <ButtonLink href="/people/departments" variant="secondary">
-              <Building2 aria-hidden />
-              {canManageDepartments(actor) ? "Manage departments" : "Departments"}
-            </ButtonLink>
-            {canInviteMembers(actor) && (
-              <ButtonLink href="/people/invites">
-                <MailPlus aria-hidden />
-                Invite people
-              </ButtonLink>
-            )}
-          </>
-        }
-      />
+    <>
+      <div className="td-head">
+        <div>
+          <h1>Team</h1>
+          {/* Managers also see the owners and admins, so they know who to turn to. */}
+          <p className="td-lead">{admin ? workspace.name : `${department ?? "No department"}, with the workspace’s owners and admins`}</p>
+        </div>
+        <div className="pj-acts">
+          <DirectoryFilters departments={depts.map((d) => ({ value: d.id, label: d.name }))} showStatus={admin} active={filters} />
+          {canInviteMembers(actor) && <Link href="/people/invites" className="td-btn sec">Invite<span className="sr-only"> people</span></Link>}
+          <Menu label="More" trigger={<span className="wp-more"><MoreHorizontal aria-hidden /></span>}>
+            <Link href="/people/departments" role="menuitem" className={menuItemClass}>{canManageDepartments(actor) ? "Manage departments" : "Departments"}</Link>
+            {/* A plain <a download>: the route checks the role again and returns a file. */}
+            {admin && <a href="/people/export" download role="menuitem" className={menuItemClass}>Export CSV</a>}
+          </Menu>
+        </div>
+      </div>
 
-      <DirectoryFilters
-        departments={depts.map((d) => ({ value: d.id, label: d.name }))}
-        showStatus={admin}
-      />
+      {result.rows.length === 0 ? (
+        <div className="pj-empty">
+          {filters > 0 ? <><b>No one matches</b>Try a different search or clear the filters.</> : <b>No members yet</b>}
+        </div>
+      ) : (
+        <ul className="td-list" aria-label="Team members">
+          {result.rows.map((m) => {
+            const { open, late } = work.byUser[m.userId] ?? { open: 0, late: 0 };
+            return (
+              <li key={m.userId} className="td-row tm-row">
+                <Avatar name={m.name} seed={m.userId} className="size-9!" />
+                <div className="td-main">
+                  <Link href={`/people/${m.userId}`} className="td-t">{m.name}</Link>
+                  <p className="td-m">
+                    <span>
+                      {[ROLE_LABEL[m.role], m.status === "suspended" && "Suspended", `${open} open`].filter(Boolean).join(" · ")}
+                      {late > 0 && <span className="tm-late">· {late} past due</span>}
+                    </span>
+                  </p>
+                </div>
+                <div className="td-r"><span className="td-bar" aria-hidden><i style={{ width: `${(open / work.busiest) * 100}%` }} /></span></div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      <Card className="overflow-hidden">
-        {result.rows.length === 0 ? (
-          filtered ? (
-            <EmptyState icon={SearchX} title="No one matches" description="Try a different search or clear the filters." />
-          ) : (
-            <EmptyState icon={Users} title="No members yet" />
-          )
-        ) : (
-          <>
-            {/* Table from md up */}
-            <table className="hidden w-full text-left text-sm md:table">
-              <caption className="sr-only">Workspace members</caption>
-              <thead className="border-b border-line bg-surface-2/60 text-xs font-medium text-muted">
-                <tr>
-                  <th scope="col" className="px-5 py-3 font-medium">Name</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Department</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Role</th>
-                  <th scope="col" className="px-5 py-3 font-medium">Joined</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {result.rows.map((m) => (
-                  <tr key={m.userId} className="group relative transition-colors hover:bg-surface-hover/60">
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-3">
-                        <Avatar name={m.name} seed={m.userId} />
-                        <div className="min-w-0">
-                          <Link
-                            href={`/people/${m.userId}`}
-                            className="font-medium text-fg after:absolute after:inset-0 focus-visible:outline-none group-focus-within:underline"
-                          >
-                            {m.name}
-                          </Link>
-                          <p className="truncate text-xs text-muted">{m.jobTitle ?? m.email ?? m.departmentName ?? ""}</p>
-                        </div>
-                        {m.status === "suspended" && <Badge tone="danger">Suspended</Badge>}
-                      </div>
-                    </td>
-                    <td className={cn("px-5 py-3", m.departmentName ? "text-fg" : "text-subtle")}>
-                      {m.departmentName ?? "—"}
-                    </td>
-                    <td className="px-5 py-3"><RoleBadge role={m.role} /></td>
-                    <td className="px-5 py-3 text-muted tabular-nums">
-                      {m.joinedAt.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            {/* Cards below md */}
-            <ul className="divide-y divide-line md:hidden">
-              {result.rows.map((m) => (
-                <li key={m.userId}>
-                  <Link href={`/people/${m.userId}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-hover/60">
-                    <Avatar name={m.name} seed={m.userId} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-fg">{m.name}</p>
-                      <p className="truncate text-xs text-muted">
-                        {[m.jobTitle, m.departmentName].filter(Boolean).join(" · ") || m.email || ""}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      <RoleBadge role={m.role} />
-                      {m.status === "suspended" && <Badge tone="danger">Suspended</Badge>}
-                    </div>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </Card>
-
-      {result.total > 0 && (
-        <nav aria-label="Pagination" className="flex items-center justify-between text-sm text-muted">
-          <p>
-            Showing <span className="font-medium text-fg">{from}–{to}</span> of{" "}
-            <span className="font-medium text-fg">{result.total}</span>
-          </p>
-          {pages > 1 && (
-            <div className="flex gap-2">
-              {query.page > 1 ? (
-                <ButtonLink href={pageHref(flat, query.page - 1)} variant="secondary" size="sm">
-                  <ChevronLeft aria-hidden /> Previous
-                </ButtonLink>
-              ) : null}
-              {query.page < pages ? (
-                <ButtonLink href={pageHref(flat, query.page + 1)} variant="secondary" size="sm">
-                  Next <ChevronRight aria-hidden />
-                </ButtonLink>
-              ) : null}
-            </div>
-          )}
+      {pages > 1 && (
+        <nav aria-label="Pagination" className="tm-pages">
+          <p>{from}–{to} of {result.total}</p>
+          <div className="pj-acts">
+            {query.page > 1 && <Link href={pageHref(flat, query.page - 1)} className="td-btn sec sm">Previous</Link>}
+            {query.page < pages && <Link href={pageHref(flat, query.page + 1)} className="td-btn sec sm">Next</Link>}
+          </div>
         </nav>
       )}
-    </div>
+    </>
   );
 }
 
 function DirectorySkeleton() {
   return (
-    <div className="space-y-6">
-      <Skeleton className="h-8 w-40" />
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-96 w-full rounded-xl" />
+    <div aria-busy="true" aria-label="Loading the team">
+      <div className="space-y-2.5 pb-6 pt-2"><Skeleton className="h-9 w-32" /><Skeleton className="h-5 w-48" /></div>
+      <Skeleton className="h-96 w-full rounded-2xl" />
     </div>
   );
 }

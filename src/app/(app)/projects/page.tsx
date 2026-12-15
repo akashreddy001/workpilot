@@ -1,19 +1,21 @@
-import { FolderKanban, Plus, SearchX } from "lucide-react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Suspense } from "react";
 
-import { ProjectCard } from "@/components/app/project-card";
-import { ButtonLink } from "@/components/ui/button";
-import { Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
+import { Avatar, Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
 import { canCreateProject, hasRole } from "@/lib/auth/permissions";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
-import { todayIso } from "@/lib/dashboard/logic";
+import { progressPercent, todayIso } from "@/lib/dashboard/logic";
 import { listDepartments } from "@/lib/people/queries";
-import { listActiveMemberOptions, listProjects } from "@/lib/projects/queries";
-import { projectListQuerySchema } from "@/lib/projects/schemas";
+import { projectCardExtras, type CardExtras } from "@/lib/projects/board";
+import { listActiveMemberOptions, listProjects, type ProjectListItem } from "@/lib/projects/queries";
+import { PROJECT_STATUS_LABEL, projectListQuerySchema } from "@/lib/projects/schemas";
 
 import { ProjectFilters } from "./project-filters";
+import { ProjectGlyph, StatusBar, StatusLegend, countsOf } from "./status-bar";
+import "../dashboard/today.css";
+import "./projects.css";
 
 export const metadata: Metadata = { title: "Projects · WorkPilot" };
 
@@ -23,67 +25,88 @@ async function Projects({ searchParams }: { searchParams: Promise<Record<string,
     Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])),
   );
   const { user, actor, workspace } = await requireActiveWorkspace();
-  const today = todayIso();
-  // Departments filter: owners, admins and managers (employees only see the projects holding their tasks).
-  const showDepartments = hasRole(actor, "manager");
-  const { rows, members, departments } = await withRls(user, async (tx) => {
+  // Owners, admins and managers; employees only see the projects holding their tasks.
+  const wide = hasRole(actor, "manager");
+  const { rows, extras, members, departments } = await withRls(user, async (tx) => {
     const [rows, members, departments] = await Promise.all([
-      listProjects(tx, workspace.id, user.id, query, today),
+      listProjects(tx, workspace.id, user.id, query, todayIso()),
       listActiveMemberOptions(tx, workspace.id),
-      showDepartments ? listDepartments(tx, workspace.id) : Promise.resolve([]),
+      wide ? listDepartments(tx, workspace.id) : Promise.resolve([]),
     ]);
-    return { rows, members, departments };
+    return { rows, members, departments, extras: await projectCardExtras(tx, rows.map((r) => r.id)) };
   });
   const canCreate = canCreateProject(actor);
-  const filtered = Boolean(query.q || query.owner || query.department || query.overdue || query.status !== "open");
+  const filters = [query.q, query.owner, query.department, query.overdue, query.status !== "open"].filter(Boolean).length;
+  const onHold = rows.filter((r) => r.status === "on_hold").length;
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Projects"
-        description={
-          filtered
-            ? `${rows.length} ${rows.length === 1 ? "project matches" : "projects match"} your filters.`
-            : `${rows.length} ${rows.length === 1 ? "project" : "projects"} in ${workspace.name}.`
-        }
-        actions={
-          canCreate ? (
-            <ButtonLink href="/projects/new">
-              <Plus aria-hidden /> New project
-            </ButtonLink>
-          ) : undefined
-        }
-      />
-      <ProjectFilters members={members} departments={departments.map((d) => ({ id: d.id, name: d.name }))} />
+    <>
+      <div className="td-head">
+        <div>
+          <h1>Projects</h1>
+          <p className="td-lead">
+            {filters > 0
+              ? `${rows.length} ${rows.length === 1 ? "matches" : "match"} your filters`
+              : wide
+                ? `${rows.length - onHold} active${onHold ? ` · ${onHold} on hold` : ""}`
+                : "Your tasks, by project"}
+          </p>
+        </div>
+        <div className="pj-acts">
+          <ProjectFilters members={members} departments={departments.map((d) => ({ id: d.id, name: d.name }))} active={filters} />
+          {canCreate && <Link href="/projects/new" className="td-btn sec">New project</Link>}
+        </div>
+      </div>
       {rows.length === 0 ? (
-        <Card>
-          {filtered ? (
-            <EmptyState icon={SearchX} title="No projects match" description="Try a different search or clear the filters." />
+        <div className="pj-empty">
+          {filters > 0 ? (
+            <><b>No projects match</b>Try a different search or clear the filters.</>
           ) : (
-            <EmptyState
-              icon={FolderKanban}
-              title="No projects yet"
-              description={canCreate ? "Create the first project to start organising tasks." : "Managers and admins can create projects."}
-              action={
-                canCreate ? (
-                  <ButtonLink href="/projects/new">
-                    <Plus aria-hidden /> New project
-                  </ButtonLink>
-                ) : undefined
-              }
-            />
+            <>
+              <b>No projects yet</b>
+              {canCreate ? "Create the first project to start organising tasks." : wide ? "Projects of your department appear here." : "Projects appear here once a task is assigned to you."}
+            </>
           )}
-        </Card>
+        </div>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {rows.map((p) => (
-            <li key={p.id}>
-              <ProjectCard project={p} today={today} />
+        <ul className="pj-grid">
+          {rows.map((p, i) => (
+            <li key={p.id} style={{ "--i": i } as React.CSSProperties}>
+              <ProjectCard project={p} extras={extras[p.id]} wide={wide} />
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </>
+  );
+}
+
+function ProjectCard({ project: p, extras, wide }: { project: ProjectListItem; extras?: CardExtras; wide: boolean }) {
+  const counts = countsOf(p);
+  const about = [p.departmentName, p.status !== "active" && PROJECT_STATUS_LABEL[p.status]].filter(Boolean).join(" · ");
+  return (
+    <Link href={`/projects/${p.id}`} className="pj-card">
+      <div className="pj-top">
+        <ProjectGlyph projectKey={p.key} />
+        <div>
+          <h2>{p.name}</h2>
+          <p>{about || p.key}</p>
+        </div>
+      </div>
+      <p className="pj-fig">
+        <b>{progressPercent(p.done, p.total, p.cancelled)}%</b>
+        <span>complete</span>
+        <span>{p.done} of {p.total - p.cancelled}{wide ? "" : " yours"}</span>
+      </p>
+      <StatusBar counts={counts} />
+      <StatusLegend counts={counts} />
+      <div className="pj-foot">
+        {wide && extras && extras.people.length > 0 && (
+          <span className="pj-stack">{extras.people.map((m) => <Avatar key={m.id} name={m.name} seed={m.id} size="sm" />)}</span>
+        )}
+        <span>{extras?.next ? <>Next · <b>{extras.next}</b></> : "Nothing scheduled"}</span>
+      </div>
+    </Link>
   );
 }
 
@@ -91,12 +114,9 @@ export default function ProjectsPage(props: PageProps<"/projects">) {
   return (
     <Suspense
       fallback={
-        <div className="space-y-6">
-          <Skeleton className="h-8 w-40" />
-          <Skeleton className="h-10 w-full" />
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-56 rounded-xl" />)}
-          </div>
+        <div aria-busy="true" aria-label="Loading projects">
+          <div className="space-y-2.5 pb-6 pt-2"><Skeleton className="h-9 w-44" /><Skeleton className="h-5 w-24" /></div>
+          <div className="pj-grid">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-56 rounded-[20px]" />)}</div>
         </div>
       }
     >

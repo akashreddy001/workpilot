@@ -15,7 +15,8 @@ export const TASK_PAGE_SIZE = 25;
 
 /**
  * The list's view tabs. "review": submitted work this person can review (In
- * review, assigned, not assigned to them: nobody reviews their own task).
+ * review, assigned, never their own; managers: their department's). The
+ * database decides (private.my_reviewable_task_ids, migration 0024).
  */
 function viewFilter(view: TaskListQuery["view"], userId: string) {
   switch (view) {
@@ -26,7 +27,7 @@ function viewFilter(view: TaskListQuery["view"], userId: string) {
     case "unassigned":
       return isNull(tasks.assigneeId);
     case "review":
-      return and(eq(tasks.status, "in_review"), sql`${tasks.assigneeId} is not null and ${tasks.assigneeId} <> ${userId}`);
+      return sql`${tasks.id} in (select private.my_reviewable_task_ids())`;
     default:
       return undefined;
   }
@@ -54,6 +55,10 @@ export type TaskDetail = {
   assigneeName: string | null;
   reporterId: string | null;
   reporterName: string | null;
+  /** The viewer reviews this department's work (managers; migration 0024). */
+  departmentReviewer: boolean;
+  /** The viewer is a manager of this project's own department (0025). */
+  managesDepartment: boolean;
 };
 
 export async function getTask(tx: RlsTx, workspaceId: string, taskId: string): Promise<TaskDetail | null> {
@@ -76,6 +81,8 @@ export async function getTask(tx: RlsTx, workspaceId: string, taskId: string): P
       assigneeName: displayName(assignee),
       reporterId: tasks.reporterId,
       reporterName: displayName(reporter),
+      departmentReviewer: sql<boolean>`private.reviews_task_department(${tasks.id})`,
+      managesDepartment: sql<boolean>`private.manages_project(${projects.id})`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))

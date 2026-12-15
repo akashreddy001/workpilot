@@ -50,17 +50,31 @@ describe("types and limits", () => {
 describe("permissions", () => {
   const me = "u1";
   it("only owners, admins and the task's assignee attach (0013)", () => {
-    expect(canAttach({ userId: me, role: "member" }, { assigneeId: me })).toBe(true);
-    expect(canAttach({ userId: me, role: "member" }, { assigneeId: "someone-else" })).toBe(false);
-    expect(canAttach({ userId: me, role: "member" }, { assigneeId: null })).toBe(false);
-    expect(canAttach({ userId: me, role: "manager" }, { assigneeId: "someone-else" })).toBe(false);
-    expect(canAttach({ userId: me, role: "admin" }, { assigneeId: "someone-else" })).toBe(true);
+    expect(canAttach({ userId: me, role: "member" }, { assigneeId: me, status: "in_progress" })).toBe(true);
+    expect(canAttach({ userId: me, role: "member" }, { assigneeId: "someone-else", status: "in_progress" })).toBe(false);
+    expect(canAttach({ userId: me, role: "member" }, { assigneeId: null, status: "in_progress" })).toBe(false);
+    expect(canAttach({ userId: me, role: "manager" }, { assigneeId: "someone-else", status: "in_progress" })).toBe(false);
+    expect(canAttach({ userId: me, role: "admin" }, { assigneeId: "someone-else", status: "in_progress" })).toBe(true);
   });
   it("uploader or admin+ can delete", () => {
-    expect(canDeleteAttachment({ userId: me, role: "member" }, { uploadedBy: me })).toBe(true);
-    expect(canDeleteAttachment({ userId: me, role: "member" }, { uploadedBy: "u2" })).toBe(false);
-    expect(canDeleteAttachment({ userId: me, role: "manager" }, { uploadedBy: "u2" })).toBe(false);
-    expect(canDeleteAttachment({ userId: me, role: "admin" }, { uploadedBy: "u2" })).toBe(true);
-    expect(canDeleteAttachment({ userId: me, role: "admin" }, { uploadedBy: null })).toBe(true);
+    expect(canDeleteAttachment({ userId: me, role: "member" }, { uploadedBy: me }, { status: "in_progress" })).toBe(true);
+    expect(canDeleteAttachment({ userId: me, role: "member" }, { uploadedBy: "u2" }, { status: "in_progress" })).toBe(false);
+    expect(canDeleteAttachment({ userId: me, role: "manager" }, { uploadedBy: "u2" }, { status: "in_progress" })).toBe(false);
+    expect(canDeleteAttachment({ userId: me, role: "admin" }, { uploadedBy: "u2" }, { status: "in_progress" })).toBe(true);
+    expect(canDeleteAttachment({ userId: me, role: "admin" }, { uploadedBy: null }, { status: "in_progress" })).toBe(true);
+  });
+  it("files are locked while the task is in review, except for owners and admins (0024)", () => {
+    for (const role of ["member", "manager"] as const) {
+      expect(canAttach({ userId: me, role }, { assigneeId: me, status: "in_review" })).toBe(false);
+      expect(canDeleteAttachment({ userId: me, role }, { uploadedBy: me }, { status: "in_review" })).toBe(false);
+      for (const status of ["todo", "in_progress"] as const) {
+        expect(canAttach({ userId: me, role }, { assigneeId: me, status })).toBe(true);
+        expect(canDeleteAttachment({ userId: me, role }, { uploadedBy: me }, { status })).toBe(true);
+      }
+    }
+    for (const role of ["owner", "admin"] as const) {
+      expect(canAttach({ userId: me, role }, { assigneeId: "u2", status: "in_review" })).toBe(true);
+      expect(canDeleteAttachment({ userId: me, role }, { uploadedBy: "u2" }, { status: "in_review" })).toBe(true);
+    }
   });
 });

@@ -5,19 +5,23 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
 import { Input, Select } from "@/components/ui/field";
+import { Popover } from "@/components/ui/popover";
 
 type Option = { value: string; label: string };
 
 /**
- * Search + filters, kept in the URL (?q=&department=&role=&status=) so results
+ * Search + filters behind one button, kept in the URL (?q=&department=&role=&status=) so results
  * are shareable and the back button works. Search waits for a pause in typing.
  */
 export function DirectoryFilters({
   departments,
   showStatus,
+  active,
 }: {
   departments: Option[];
   showStatus: boolean;
+  /** How many filters are on. */
+  active: number;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -48,8 +52,15 @@ export function DirectoryFilters({
   };
 
   return (
-    <div className="flex flex-col gap-3 xl:flex-row xl:items-center" role="search">
-      <div className="relative flex-1">
+    <Popover
+      role="dialog"
+      name="Filter people"
+      triggerClassName="td-btn sec"
+      trigger={<>Filter{active > 0 && <span className="pj-count">{active}<span className="sr-only"> on</span></span>}</>}
+    >
+      {() => (
+    <div className="pj-filters" role="search">
+      <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle" aria-hidden />
         <label htmlFor="people-search" className="sr-only">
           Search people
@@ -59,7 +70,7 @@ export function DirectoryFilters({
           type="search"
           value={q}
           onChange={(e) => onSearch(e.target.value)}
-          placeholder="Search by name, email or job title"
+          placeholder="Name, email or job title"
           className="pl-9 pr-9"
           autoComplete="off"
         />
@@ -77,51 +88,61 @@ export function DirectoryFilters({
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:flex">
-        <label className="sr-only" htmlFor="filter-department">Department</label>
+        <div><label htmlFor="filter-department">Department</label>
         <Select
           id="filter-department"
           value={params.get("department") ?? ""}
           onChange={(e) => update({ department: e.target.value })}
-          className="sm:w-44"
         >
           <option value="">All departments</option>
           {departments.map((d) => (
             <option key={d.value} value={d.value}>{d.label}</option>
           ))}
           <option value="none">No department</option>
-        </Select>
+        </Select></div>
 
-        <label className="sr-only" htmlFor="filter-role">Role</label>
+        <div><label htmlFor="filter-role">Role</label>
         <Select
           id="filter-role"
           value={params.get("role") ?? ""}
           onChange={(e) => update({ role: e.target.value })}
-          className="sm:w-36"
         >
           <option value="">All roles</option>
           <option value="owner">Owner</option>
           <option value="admin">Admin</option>
           <option value="manager">Manager</option>
           <option value="member">Employee</option>
-        </Select>
+        </Select></div>
 
         {showStatus && (
           <>
-            <label className="sr-only" htmlFor="filter-status">Status</label>
+            <div><label htmlFor="filter-status">Status</label>
             <Select
               id="filter-status"
               value={params.get("status") ?? "active"}
               onChange={(e) => update({ status: e.target.value === "active" ? "" : e.target.value })}
-              className="col-span-2 sm:w-36"
             >
               <option value="active">Active</option>
               <option value="suspended">Suspended</option>
               <option value="all">Everyone</option>
-            </Select>
+            </Select></div>
           </>
         )}
-      </div>
+        {active > 0 && (
+          <button
+            type="button"
+            className="td-tbtn justify-center"
+            onClick={() => {
+              if (timer.current) clearTimeout(timer.current);
+              setQ("");
+              startTransition(() => router.replace(pathname, { scroll: false }));
+            }}
+          >
+            Clear filters
+          </button>
+        )}
     </div>
+      )}
+    </Popover>
   );
 }

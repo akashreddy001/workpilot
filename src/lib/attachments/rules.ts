@@ -2,7 +2,7 @@
 // and the server, unit tested. The database (migration 0008) and the Storage
 // bucket enforce the same limits independently.
 
-import { hasRole, type Actor } from "@/lib/auth/permissions";
+import { hasRole, isSubmissionLocked, type Actor, type TaskStatusValue } from "@/lib/auth/permissions";
 
 export const BUCKET = "task-attachments";
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -66,18 +66,18 @@ export function checkFile(file: { name: string; size: number }): FileCheck {
   return { ok: true, name, contentType };
 }
 
-/** Any active member can attach (as with comments). */
 /**
  * Add a file to a task: owners, admins and the task's assignee (migration
- * 0013). Everyone who can see the task can download its files.
+ * 0013), the assignee not while it's submitted for review (0024). Everyone
+ * who can see the task can download its files.
  */
-export function canAttach(actor: Actor, task: { assigneeId: string | null }): boolean {
-  return hasRole(actor, "admin") || (task.assigneeId !== null && task.assigneeId === actor.userId);
+export function canAttach(actor: Actor, task: { assigneeId: string | null; status: TaskStatusValue }): boolean {
+  return hasRole(actor, "admin") || (task.assigneeId !== null && task.assigneeId === actor.userId && !isSubmissionLocked(actor, task));
 }
 
-/** The uploader, or admins and owners. */
-export function canDeleteAttachment(actor: Actor, attachment: { uploadedBy: string | null }): boolean {
-  return attachment.uploadedBy === actor.userId || hasRole(actor, "admin");
+/** The uploader (not while the task is submitted for review), or admins and owners. */
+export function canDeleteAttachment(actor: Actor, attachment: { uploadedBy: string | null }, task: { status: TaskStatusValue }): boolean {
+  return hasRole(actor, "admin") || (attachment.uploadedBy === actor.userId && !isSubmissionLocked(actor, task));
 }
 
 export function formatBytes(n: number): string {

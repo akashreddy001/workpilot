@@ -78,7 +78,7 @@ export function composeDigest(input: {
 
   const text = [
     ...lines,
-    `Open WorkPilot: ${input.origin}/my-week`,
+    `Open WorkPilot: ${input.origin}/dashboard`,
     "",
     "--",
     "You're getting this because the daily digest is on for your WorkPilot account.",

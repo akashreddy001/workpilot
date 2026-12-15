@@ -108,8 +108,8 @@ describe("board", () => {
     // The assignee can't move their own task to Done: submitting is theirs, approving isn't.
     const emp2: Actor = { userId: ids.emp2, role: "member" };
     await expect(as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "done"))).rejects.toThrow(/approve your own task/);
-    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_progress"));
-    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_review"));
+    // Nor take it back: submitted work is locked until a reviewer responds (0024).
+    await expect(as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_progress"))).rejects.toThrow(/locked/);
     const owner: Actor = { userId: ids.owner, role: "owner" };
     // Nobody drops it on Done, not even the owner: it's completed by approving it (0015).
     await expect(as("owner", (tx) => setTaskStatus(tx, owner, ws, id, "done"))).rejects.toThrow(/approving/);

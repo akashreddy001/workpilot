@@ -8,12 +8,12 @@ import { cn } from "@/lib/cn";
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
 
 const toneClass: Record<Tone, string> = {
-  neutral: "bg-surface-2 text-muted ring-line",
-  accent: "bg-accent-soft text-accent-soft-fg ring-accent/20",
-  success: "bg-success-soft text-success ring-success/20",
-  warning: "bg-warning-soft text-warning ring-warning/20",
-  danger: "bg-danger-soft text-danger ring-danger/20",
-  info: "bg-info-soft text-info ring-info/20",
+  neutral: "bg-surface-2 text-muted",
+  accent: "bg-accent-soft text-accent-soft-fg",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
+  info: "bg-info-soft text-info",
 };
 
 export function Badge({
@@ -28,7 +28,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset [&_svg]:size-3",
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium [&_svg]:size-3",
         toneClass[tone],
         className,
       )}
@@ -50,7 +50,7 @@ function initials(name: string) {
 
 // Stable colour per person, from a small accessible palette.
 const avatarTones = [
-  "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200",
+  "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-200",
   "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-200",
   "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200",
   "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-200",
@@ -97,7 +97,7 @@ export function Card({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "rounded-xl border border-line bg-surface shadow-sm",
+        "rounded-2xl border border-line bg-surface",
         className,
       )}
       {...props}
@@ -124,7 +124,7 @@ export function CardHeader({
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        <h2 className="text-[15px] font-semibold tracking-tight text-fg">{title}</h2>
         {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -153,14 +153,14 @@ export function Stat({
         <p className="text-sm font-medium text-muted">{label}</p>
         <span
           className={cn(
-            "inline-flex size-8 items-center justify-center rounded-lg ring-1 ring-inset [&_svg]:size-4",
+            "inline-flex size-8 items-center justify-center rounded-full [&_svg]:size-4",
             toneClass[tone],
           )}
         >
           <Icon aria-hidden />
         </span>
       </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-fg tabular-nums">
+      <p className="mt-3 text-3xl font-semibold tracking-tight text-fg tabular-nums">
         {value}
       </p>
       {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
@@ -190,10 +190,10 @@ export function EmptyState({
         className,
       )}
     >
-      <span className="inline-flex size-11 items-center justify-center rounded-xl bg-surface-2 text-muted ring-1 ring-inset ring-line [&_svg]:size-5">
+      <span className="inline-flex size-12 items-center justify-center rounded-full bg-surface-2 text-muted [&_svg]:size-5">
         <Icon aria-hidden />
       </span>
-      <h3 className="mt-4 text-sm font-semibold text-fg">{title}</h3>
+      <h3 className="mt-4 text-[15px] font-semibold text-fg">{title}</h3>
       {description && (
         <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>
       )}
@@ -208,7 +208,7 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden
-      className={cn("animate-pulse rounded-md bg-surface-2", className)}
+      className={cn("animate-pulse rounded-lg bg-surface-2", className)}
     />
   );
 }
@@ -230,9 +230,9 @@ export function PageHeader({
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0">
         {eyebrow && <div className="mb-2">{eyebrow}</div>}
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
+        <h1 className="text-[28px] font-semibold leading-tight tracking-[-0.02em] text-fg sm:text-[32px]">{title}</h1>
         {description && (
-          <p className="mt-1 text-sm text-muted">{description}</p>
+          <p className="mt-1.5 text-[15px] text-muted">{description}</p>
         )}
       </div>
       {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}

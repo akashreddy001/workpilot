@@ -43,13 +43,14 @@ assigned to them. Who can *see* what is unchanged until phase 3. Plan:
 | Step down from owner to admin (0010) | only while another active owner remains | – | – | – |
 | Leave the workspace | step down first | ✓ | ✓ | ✓ |
 | Create, edit and delete projects | ✓ | ✓ | – | – |
-| Create tasks | ✓ | ✓ | – | – |
+| Create tasks | ✓ | ✓ | in projects of **their own department** (0025) | – |
 | Edit a task's definition (title, description, priority, due date) | ✓ | ✓ | – | – |
-| Assign or reassign tasks (no "take it yourself") | ✓ | ✓ | – | – |
+| Assign or reassign tasks (no "take it yourself") | ✓ | ✓ | in projects of **their own department**, to its people, until the work is submitted (0025) | – |
 | Delete tasks | ✓ | ✓ | – | – |
-| Move a task along the work steps (To do → In progress → submit for review, and back one step) | any | any | tasks assigned to them | tasks assigned to them |
-| **Approve** submitted work (In review → Done), with an optional note | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | – | – |
-| **Request changes** (In review → In progress), feedback required | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | – | – |
+| Move a task along the work steps (To do → In progress → submit for review, or In progress back to To do) | any | any | tasks assigned to them | tasks assigned to them |
+| **Approve** submitted work (In review → Done), with an optional note | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | projects of **their own department**, never a task assigned to or submitted by themselves | – |
+| Change the status of **submitted** work without a review (withdraw, cancel) | cancel any; withdraw their own | cancel any; withdraw their own | – (locked) | – (locked) |
+| **Request changes** (In review → In progress, or To do if chosen), feedback required | any **except tasks assigned to themselves** | any **except tasks assigned to themselves** | as for approving | – |
 | **Reopen** a completed task (Done → In progress), with an optional reason | ✓ | ✓ | – | – |
 | Cancel a task, or restore a cancelled one | ✓ | ✓ | – | – |
 | See a task's review history and feedback | ✓ | ✓ | ✓ | ✓ |
@@ -59,26 +60,35 @@ assigned to them. Who can *see* what is unchanged until phase 3. Plan:
 | Comment / edit own comments | ✓ | ✓ | ✓ | ✓ |
 | Delete other people's comments | ✓ | ✓ | – | – |
 | Shape a task's checklist (add, rename, reorder, delete items) | ✓ | ✓ | – | – |
-| Tick checklist items | any | any | tasks assigned to them | tasks assigned to them |
+| Tick checklist items | any | any | tasks assigned to them, not while in review | tasks assigned to them, not while in review |
 | Put labels on tasks / take them off | ✓ | ✓ | – | – |
 | Create, rename, recolour and delete workspace labels | ✓ | ✓ | – | – |
-| Attach files (evidence) to a task | any | any | tasks assigned to them | tasks assigned to them |
-| Delete a file | any | any | own uploads | own uploads |
+| Attach files (evidence) to a task | any | any | tasks assigned to them, not while in review | tasks assigned to them, not while in review |
+| Delete a file | any | any | own uploads, not while in review | own uploads, not while in review |
 | Workspace activity feed (`/activity`) | ✓ | ✓ | their department's | – (their own tasks' history: ✓) |
 | Reports (`/reports`) | whole workspace | whole workspace | their department's | – |
 | Change comments, files or checklists of an approved (Done) task | – (reopen first) | – (reopen first) | – | – |
 | Comment on an approved (Done) task | ✓ | ✓ | ✓ (if they see it) | ✓ (their own) |
 | CSV downloads (tasks, people, workload report) | ✓ | ✓ | – | – |
 
-**Review workflow (migrations 0015, 0016):** a task is completed only by an
+**Review workflow (migrations 0015, 0016, 0024, 0026):** a task is completed only by an
 approval, one task at a time. Setting Done directly, leaving Done directly and
 sending submitted work back without feedback are refused everywhere: the task
 page, the board, bulk edit and the database (`private.enforce_task_work_rules`,
 `public.task_reviews` and its triggers). **Nobody approves their own work:** a
-task assigned to an owner or admin is reviewed by another owner or admin.
+task assigned to an owner, admin or manager is reviewed by someone else.
+**Managers** review submitted work in projects of their own department only
+(`private.is_department_reviewer`): access granted to another department's
+project lets them see its tasks, not approve or reject them, and a project
+without a department is reviewed by owners and admins. **A task assigned to an
+owner or admin is reviewed by owners and admins only**, never by a manager,
+even in their own department. **Submitted work is
+locked** for its assignee (status, checklist, files; comments stay open) until
+a reviewer sends it back.
 Every submission, approval, request for changes and reopening is in the task's
 history and notifies the people concerned (submissions: the task's reporter if
-they're an owner or admin, otherwise every owner and admin; decisions: the
+they're an owner or admin, otherwise every owner and admin, plus the
+department's managers unless the assignee is an owner or admin; decisions: the
 assignee). Reviews can't be edited or deleted; they're removed only with their
 task or workspace.
 

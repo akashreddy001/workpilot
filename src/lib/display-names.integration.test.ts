@@ -180,7 +180,7 @@ describe("display names: null when nobody is there, 'Unnamed member' for a namel
   });
 
   it("review queues: a nameless assignee shows 'Unnamed member'", async () => {
-    const awaiting = await as("owner", (tx) => listAwaitingReview(tx, ws, ids.owner));
+    const awaiting = await as("owner", (tx) => listAwaitingReview(tx, ws));
     expect(byTitle(awaiting.items, "Nameless in review").assigneeName).toBe(UNNAMED);
     const sentBack = await as("nameless", (tx) => listChangesRequested(tx, ws, ids.nameless));
     expect(byTitle(sentBack, "Nameless sent back").assigneeName).toBe(UNNAMED);

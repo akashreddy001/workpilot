@@ -2,32 +2,30 @@
 
 import {
   BarChart3,
-  CalendarDays,
-  ChevronsUpDown,
   FolderKanban,
   History,
   LayoutDashboard,
   ListChecks,
   LogOut,
-  Menu as MenuIcon,
   Settings,
   ShieldCheck,
   UserRound,
   Users,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 
 import { signOut } from "@/app/(auth)/actions";
-import { Avatar, Badge } from "@/components/ui/display";
+import { Avatar } from "@/components/ui/display";
 import { Menu, MenuLabel, MenuSeparator, menuItemClass } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
 
-import type { NavIcon, NavItem } from "./nav";
-import { NotificationBell, useUnreadCount } from "./notification-bell";
+import { Launcher, NewTaskButton, SearchButton } from "./launcher";
+import type { NavIcon, NavItem, NavTab } from "./nav";
+import { ToastHost, ToastProvider } from "./toast";
+import { NavTabs } from "./nav-tabs";
+import { useUnreadCount } from "./use-unread-count";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -36,7 +34,6 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   people: Users,
   settings: Settings,
   activity: History,
-  week: CalendarDays,
   reports: BarChart3,
   admin: ShieldCheck,
 };
@@ -44,8 +41,14 @@ const ICONS: Record<NavIcon, LucideIcon> = {
 export type FrameProps = {
   workspace: { name: string; roleLabel: string };
   user: { id: string; name: string; email: string };
+  tabs: NavTab[];
+  /** Pages outside the tabs, for the account menu. */
   nav: { workspace: NavItem[]; platform: NavItem[] };
   unread: number;
+  /** May add tasks to at least one project. */
+  canCreate: boolean;
+  /** A task opened over the page. */
+  panel: ReactNode;
   children: ReactNode;
 };
 
@@ -60,161 +63,23 @@ function Logo() {
   );
 }
 
-function NavLinks({
-  items,
-  pathname,
-  onNavigate,
-}: {
-  items: NavItem[];
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  return (
-    <ul className="space-y-0.5">
-      {items.map((item) => {
-        const Icon = ICONS[item.icon];
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
-          <li key={item.href}>
-            <Link
-              href={item.href}
-              onClick={onNavigate}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "group flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150",
-                active
-                  ? "bg-surface text-fg shadow-sm ring-1 ring-line"
-                  : "text-muted hover:bg-surface-hover hover:text-fg",
-              )}
-            >
-              <Icon
-                aria-hidden
-                className={cn(
-                  "size-4 shrink-0 transition-colors",
-                  active ? "text-accent" : "text-subtle group-hover:text-fg",
-                )}
-              />
-              {item.label}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function Sidebar({
-  workspace,
-  user,
-  nav,
-  pathname,
-  onNavigate,
-  unread,
-  setUnread,
-  inDrawer = false,
-}: Omit<FrameProps, "children"> & {
-  pathname: string;
-  setUnread: (n: number) => void;
-  onNavigate?: () => void;
-  inDrawer?: boolean;
-}) {
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex h-14 items-center justify-between px-4">
-        <Link href="/dashboard" onClick={onNavigate}>
-          <Logo />
-          <span className="sr-only">, dashboard</span>
-        </Link>
-        {/* In the mobile drawer the bell lives in the top bar instead. */}
-        {!inDrawer && <NotificationBell unread={unread} setUnread={setUnread} />}
-      </div>
-
-      <div className="px-3">
-        <div className="flex items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2.5 shadow-sm">
-          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-accent-soft text-sm font-semibold text-accent-soft-fg">
-            {workspace.name.charAt(0).toUpperCase()}
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-fg">{workspace.name}</p>
-            <p className="text-xs text-muted">{workspace.roleLabel}</p>
-          </div>
-        </div>
-      </div>
-
-      <nav aria-label="Main" className="mt-5 flex-1 space-y-6 overflow-y-auto px-3">
-        <NavLinks items={nav.workspace} pathname={pathname} onNavigate={onNavigate} />
-        {nav.platform.length > 0 && (
-          <div>
-            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">
-              Platform
-            </p>
-            <NavLinks items={nav.platform} pathname={pathname} onNavigate={onNavigate} />
-          </div>
-        )}
-      </nav>
-
-      <div className="border-t border-line p-3">
-        {/* No separate label: the visible name and email name the button. */}
-        <Menu
-          align="start"
-          side="top"
-          className="w-full"
-          trigger={
-            <span className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-surface-hover">
-              <Avatar name={user.name} seed={user.id} />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium text-fg">{user.name}</span>
-                <span className="block truncate text-xs text-muted" title={user.email}>{user.email}</span>
-              </span>
-              <ChevronsUpDown className="size-4 text-subtle" aria-hidden />
-            </span>
-          }
-        >
-          <MenuLabel>
-            Signed in as <span className="font-medium wrap-anywhere text-fg">{user.email}</span>
-          </MenuLabel>
-          <MenuSeparator />
-          <Link href="/account" role="menuitem" className={menuItemClass} onClick={onNavigate}>
-            <UserRound aria-hidden />
-            Your account
-          </Link>
-          <form action={signOut}>
-            <button type="submit" role="menuitem" className={menuItemClass}>
-              <LogOut aria-hidden />
-              Sign out
-            </button>
-          </form>
-        </Menu>
-      </div>
-    </div>
-  );
-}
-
 /**
- * Responsive app layout: fixed sidebar from lg (1024px) up; below that a top
- * bar with a slide-out drawer.
+ * The app layout: a top bar with the main tabs and the account menu. On
+ * phones the tabs float at the bottom. Pages outside the tabs are in the menu.
  */
-export function AppFrame({ workspace, user, nav, unread, children }: FrameProps) {
-  const pathname = usePathname();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+export function AppFrame({ workspace, user, tabs, nav, unread, canCreate, panel, children }: FrameProps) {
+  const liveUnread = useUnreadCount(unread);
+  const [scrolled, setScrolled] = useState(false);
 
-  // Close the drawer on Escape; lock page scroll while it's open.
   useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
-    document.addEventListener("keydown", onKey);
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = prev;
-    };
-  }, [drawerOpen]);
-
-  const [liveUnread, setUnread] = useUnreadCount(unread);
-  const sidebarProps = { workspace, user, nav, unread: liveUnread, setUnread, pathname };
+    const onScroll = () => setScrolled(window.scrollY > 4);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   return (
+    <ToastProvider>
+    <Launcher tabs={tabs} canCreate={canCreate}>
     <div className="min-h-dvh bg-bg">
       <a
         href="#main"
@@ -223,60 +88,68 @@ export function AppFrame({ workspace, user, nav, unread, children }: FrameProps)
         Skip to content
       </a>
 
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-line bg-surface-2/60 backdrop-blur lg:block">
-        <Sidebar {...sidebarProps} />
-      </aside>
-
-      {/* Mobile / tablet top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/85 px-4 backdrop-blur lg:hidden">
-        <button
-          type="button"
-          onClick={() => setDrawerOpen(true)}
-          aria-label="Open navigation"
-          aria-expanded={drawerOpen}
-          className="-ml-2 inline-flex size-9 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
-        >
-          <MenuIcon className="size-5" aria-hidden />
-        </button>
-        <Link href="/dashboard">
+      <header className={cn("wp-top", scrolled && "scrolled")}>
+        <Link href="/dashboard" className="flex min-h-11 items-center justify-self-start">
           <Logo />
-          <span className="sr-only">, dashboard</span>
+          <span className="sr-only">, go to Today</span>
         </Link>
-        <div className="-mr-2 flex items-center gap-1">
-          <span className="hidden min-[400px]:contents"><Badge tone="accent">{workspace.roleLabel}</Badge></span>
-          <NotificationBell unread={liveUnread} setUnread={setUnread} align="end" />
+        <NavTabs tabs={tabs} unread={liveUnread} placement="top" />
+        <div className="flex items-center gap-2 justify-self-end">
+          <SearchButton />
+          <NewTaskButton className="wp-newb" />
+          <Menu
+            align="end"
+            trigger={
+              <span className="flex h-11 items-center gap-2 rounded-full pl-3 pr-1 text-[13px] font-medium text-fg hover:bg-surface-hover">
+                <span className="hidden max-w-40 truncate lg:inline">{user.name}</span>
+                <span className="hidden font-normal text-muted lg:inline">{workspace.roleLabel}</span>
+                <span className="sr-only">, account menu</span>
+                <Avatar name={user.name} seed={user.id} />
+              </span>
+            }
+          >
+            <MenuLabel>
+              <span className="block font-medium text-fg">{workspace.name} · {workspace.roleLabel}</span>
+              <span className="wrap-anywhere">{user.email}</span>
+            </MenuLabel>
+            <MenuSeparator />
+            {[...nav.workspace, ...nav.platform].map((item) => {
+              const Icon = ICONS[item.icon];
+              return (
+                <Link key={item.href} href={item.href} role="menuitem" className={menuItemClass}>
+                  <Icon aria-hidden />
+                  {item.label}
+                </Link>
+              );
+            })}
+            <MenuSeparator />
+            <Link href="/account" role="menuitem" className={menuItemClass}>
+              <UserRound aria-hidden />
+              Your account
+            </Link>
+            <form action={signOut}>
+              <button type="submit" role="menuitem" className={menuItemClass}>
+                <LogOut aria-hidden />
+                Sign out
+              </button>
+            </form>
+          </Menu>
         </div>
       </header>
 
-      {/* Mobile / tablet drawer */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
-          <div
-            className="absolute inset-0 bg-black/40 backdrop-blur-[2px] animate-fade-in"
-            onClick={() => setDrawerOpen(false)}
-            aria-hidden
-          />
-          <div className="absolute inset-y-0 left-0 w-[min(18rem,85vw)] border-r border-line bg-surface-2 shadow-lg animate-slide-in-left">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              aria-label="Close navigation"
-              className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
-            >
-              <X className="size-4" aria-hidden />
-            </button>
-            <Sidebar {...sidebarProps} inDrawer onNavigate={() => setDrawerOpen(false)} />
-          </div>
-        </div>
-      )}
-
       {/* tabIndex -1: the skip link can move focus here (not a tab stop itself). */}
-      <main id="main" tabIndex={-1} className="lg:pl-64 focus:outline-none">
-        <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
-          {children}
-        </div>
+      <main id="main" tabIndex={-1} className="focus:outline-none">
+        <div className="mx-auto w-full max-w-6xl px-4 pb-28 pt-6 sm:px-6 md:pb-12 lg:px-8">{children}</div>
       </main>
+
+      <div className="wp-tabwrap">
+        <NavTabs tabs={tabs} unread={liveUnread} placement="bottom" />
+        <NewTaskButton plus />
+      </div>
+      <Suspense fallback={null}>{panel}</Suspense>
+      <ToastHost />
     </div>
+    </Launcher>
+    </ToastProvider>
   );
 }

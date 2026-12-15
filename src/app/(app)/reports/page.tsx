@@ -90,7 +90,7 @@ async function Report({ searchParams }: { searchParams: Search }) {
           <EmptyState
             icon={Lock}
             title="Only managers, admins and owners can see reports"
-            description="Your own tasks and deadlines are on My week and your dashboard."
+            description="Your own tasks and deadlines are on Today."
           />
         </Card>
       </div>

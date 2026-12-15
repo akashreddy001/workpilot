@@ -17,7 +17,7 @@ async function signIn(page: Page, email: string) {
 }
 
 const pages = () => [
-  "/dashboard", "/my-week", "/tasks", "/tasks?view=all&layout=board", `/tasks/${f().taskId}`,
+  "/dashboard", "/tasks", "/tasks?view=all&layout=board", `/tasks/${f().taskId}`,
   "/projects", `/projects/${f().projectId}`, "/projects/new", "/people", `/people/${f().longmail.id}`,
   "/people/departments", "/people/invites", "/labels", "/notifications", "/account", "/reports",
   "/reports?period=26w", "/activity", "/settings",

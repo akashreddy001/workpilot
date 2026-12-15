@@ -109,6 +109,9 @@ async function main() {
       // 0018: department visibility, hidden emails/descriptions, Done lock.
       const [{ v5 }] = await tx`select to_regclass('public.project_access') is not null as v5`;
       const V5 = (before, after) => (v5 ? after : before);
+      // 0024: the department's managers review; submitted work is locked.
+      const [{ v6 }] = await tx`select to_regprocedure('private.my_reviewable_task_ids()') is not null as v6`;
+      const V6 = (before, after) => (v6 ? after : before);
 
       // ---------- Helpers ----------
       // Run `fn` as an API caller. expect: "allow" | "deny" | number (rows affected/returned).
@@ -402,7 +405,7 @@ async function main() {
         const [taskRep] = await tx`insert into public.tasks (project_id, title, assignee_id, reporter_id) values (${projA.id}, 'Reported by employee', ${U.employee2}, ${U.employee}) returning id`;
         const set = (t, id, status) => t`update public.tasks set status = ${status} where id = ${id} returning id`;
         await as("employee", "0013: the assignee submits for review (To do > In progress > In review)", 1, async (t) => { await set(t, taskMine.id, "in_progress"); return set(t, taskMine.id, "in_review"); });
-        await as("employee", "0013: the assignee can withdraw a submission (In review > In progress)", 1, async (t) => { await set(t, taskMine.id, "in_progress"); await set(t, taskMine.id, "in_review"); return set(t, taskMine.id, "in_progress"); });
+        await as("employee", V6("0013: the assignee can withdraw a submission (In review > In progress)", "0024: the assignee can't withdraw a submission"), V6(1, "deny"), async (t) => { await set(t, taskMine.id, "in_progress"); await set(t, taskMine.id, "in_review"); return set(t, taskMine.id, "in_progress"); });
         await as("employee", "0013: the assignee can go back from In progress to To do", 1, async (t) => { await set(t, taskMine.id, "in_progress"); return set(t, taskMine.id, "todo"); });
         await as("employee", "0013: the assignee can't complete their own task", "deny", (t) => set(t, taskMine.id, "done"));
         await as("employee", "0013: the assignee can't complete it from In review either", "deny", async (t) => { await set(t, taskMine.id, "in_progress"); await set(t, taskMine.id, "in_review"); return set(t, taskMine.id, "done"); });
@@ -463,7 +466,7 @@ async function main() {
           await as("admin", "0015: an admin can still cancel a submitted task", 1, (t) => set(t, taskOwner.id, "cancelled"));
           await as("admin", "0015: an admin can move someone's task into review (D1)", 1, (t) => set(t, taskOthers.id, "in_review"));
           await as("admin", "0015: the assignee (an admin) can still withdraw their own submission", 1, (t) => set(t, taskAdmin.id, "in_progress"));
-          await as("employee", "0015: the assignee can still withdraw their own submission", 1, async (t) => { await set(t, taskMine.id, "in_progress"); await set(t, taskMine.id, "in_review"); return set(t, taskMine.id, "in_progress"); });
+          await as("employee", V6("0015: the assignee can still withdraw their own submission", "0024: nor withdraw it to resubmit"), V6(1, "deny"), async (t) => { await set(t, taskMine.id, "in_progress"); await set(t, taskMine.id, "in_review"); return set(t, taskMine.id, "in_progress"); });
           await as("admin", "0015: reopening a completed task goes through a review", 1, async (t) => {
             await review(t, taskOwner.id, "approved");
             await review(t, taskOwner.id, "reopened", "Client asked for one more change");
@@ -932,7 +935,7 @@ async function main() {
         await as("manager", "0018: a manager comments on a department task", 1, (t) => t`insert into public.task_comments (task_id, author_id, body) values (${tEng1.id}, ${U.manager}, 'Looks good')`);
         await as("manager", "0018: a manager can't comment on another department's task", "deny", (t) => t`insert into public.task_comments (task_id, author_id, body) values (${tDes1.id}, ${U.manager}, 'Hi')`);
         await as("manager", "0018: a manager can't edit a department task's details", "deny", (t) => t`update public.tasks set title = 'Managed' where id = ${tEng1.id}`);
-        await code("manager", "0018: a manager can't approve a department task", "42501", async (t) => { await sw(t, "server"); await t`update public.tasks set status = 'in_review' where id = ${tEng1.id}`; await sw(t, "manager"); await t`insert into public.task_reviews (task_id, decision) values (${tEng1.id}, 'approved')`; });
+        await code("manager", V6("0018: a manager can't approve a department task", "0024: a manager approves their department's submitted task"), V6("42501", "ok"), async (t) => { await sw(t, "server"); await t`update public.tasks set status = 'in_review' where id = ${tEng1.id}`; await sw(t, "manager"); await t`insert into public.task_reviews (task_id, decision) values (${tEng1.id}, 'approved')`; });
         await as("manager", "0018: a manager sees their department's members", 1, (t) => t`select user_id from public.workspace_members where workspace_id = ${wsA.id} and user_id = ${U.employee}`);
         await as("manager", "0018: a manager doesn't see another department's members", "deny", (t) => t`select user_id from public.workspace_members where user_id in (${U.employee2}, ${U.manager2})`);
         await as("manager", "0018: a manager sees the department's task history", "allow", (t) => t`select id from public.activity_log where task_id = ${tEng1.id}`);
@@ -1064,6 +1067,164 @@ async function main() {
           await sw(t, "server"); await t`update public.tasks set status = 'in_progress' where id = ${tEng1.id}`; await sw(t, "employee");
           return t`update public.tasks set due_date = '2030-01-01', title = 'Mine now' where id = ${tEng1.id} returning id`;
         });
+
+        // ---------- 0024: managers review their department; submitted work is locked ----------
+        if (v6) {
+          // Submitted by the assignee (as the app does it), then act as `who`.
+          const submitted = async (t, id, assignee, who) => {
+            await sw(t, "server"); await t`update public.tasks set status = 'in_progress' where id = ${id} and status <> 'in_progress'`;
+            await sw(t, assignee); await t`update public.tasks set status = 'in_review' where id = ${id}`;
+            await sw(t, who);
+          };
+          const decide = (t, id, decision, note = null, to = null) =>
+            t`insert into public.task_reviews (task_id, decision, note, return_to) values (${id}, ${decision}, ${note}, ${to}) returning id`;
+          const status = (t, id) => t`select status, completed_at from public.tasks where id = ${id}`;
+          const is = async (t, id, want) => { const [r] = await status(t, id); if (r?.status !== want) throw new Error(`status is ${r?.status}, wanted ${want}`); return { count: 1 }; };
+          const E = tEng1.id;
+
+          // Approve and send back
+          await as("manager", "0024: approving moves the task to Done with a completion time", 1, async (t) => {
+            await submitted(t, E, "employee", "manager"); await decide(t, E, "approved", "Good");
+            return t`select id from public.tasks where id = ${E} and status = 'done' and completed_at is not null`;
+          });
+          await as("manager", "0024: requesting changes returns it to In progress by default", 1, async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "Add the results"); return is(t, E, "in_progress"); });
+          await as("manager", "0024: ...or to In progress when chosen", 1, async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "Add the results", "in_progress"); return is(t, E, "in_progress"); });
+          await as("manager", "0024: ...or to To do when chosen", 1, async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "Start again", "todo"); return is(t, E, "todo"); });
+          await as("admin", "0024: an admin can return it to To do as well", 1, async (t) => { await submitted(t, E, "employee", "admin"); await decide(t, E, "rejected", "Start again", "todo"); return is(t, E, "todo"); });
+          await as("owner", "0024: the owner too", 1, async (t) => { await submitted(t, E, "employee", "owner"); await decide(t, E, "rejected", "Start again", "todo"); return is(t, E, "todo"); });
+          await code("manager", "0024: a manager's feedback is required", "23514", async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected"); });
+          await code("manager", "0024: work can't be returned to another status", "23514", async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "No good", "cancelled"); });
+          await code("manager", "0024: an approval can't carry a return status", "23514", async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "approved", null, "todo"); });
+          await code("manager", "0024: only submitted work can be approved", "23514", (t) => decide(t, E, "approved"));
+          await code("manager", "0024: a second decision is refused", "23514", async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "approved"); await decide(t, E, "rejected", "Changed my mind"); });
+          await as("employee", "0024: the assignee is told who decided, with the feedback", 1, async (t) => {
+            await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "Add the results"); await sw(t, "employee");
+            return t`select n.id from public.notifications n join public.task_reviews r on r.id = n.review_id
+                     where n.recipient_id = ${U.employee} and n.task_id = ${E} and n.type::text = 'task_rejected' and n.actor_id = ${U.manager} and r.note = 'Add the results'`;
+          });
+
+          // Where a manager's authority ends
+          await code("manager", "0024: a manager can't review another department's task", "23503", async (t) => { await submitted(t, tDes1.id, "employee2", "manager"); await decide(t, tDes1.id, "approved"); });
+          await as("manager", "0024: a manager with access to another department's project sees its submitted task", 1, async (t) => { await sw(t, "admin"); await grant(t); await submitted(t, tDes1.id, "employee2", "manager"); return t`select id from public.tasks where id = ${tDes1.id}`; });
+          await code("manager", "0024: ...but can't approve it", "42501", async (t) => { await sw(t, "admin"); await grant(t); await submitted(t, tDes1.id, "employee2", "manager"); await decide(t, tDes1.id, "approved"); });
+          await code("manager", "0024: ...nor send it back", "42501", async (t) => { await sw(t, "admin"); await grant(t); await submitted(t, tDes1.id, "employee2", "manager"); await decide(t, tDes1.id, "rejected", "Not mine to judge"); });
+          await as("manager", "0024: ...and it isn't in their review queue", "deny", async (t) => { await sw(t, "admin"); await grant(t); await submitted(t, tDes1.id, "employee2", "manager"); return t`select id from private.my_reviewable_task_ids() as id where id = ${tDes1.id}`; });
+          const own = (await tx`insert into public.tasks (project_id, title, assignee_id, reporter_id) values (${projEng.id}, 'Eng: manager', ${U.manager}, ${U.admin}) returning id`)[0];
+          await code("manager", "0024: a manager can't approve their own task", "42501", async (t) => { await submitted(t, own.id, "manager", "manager"); await decide(t, own.id, "approved"); });
+          await code("manager", "0024: ...nor send it back to themselves", "42501", async (t) => { await submitted(t, own.id, "manager", "manager"); await decide(t, own.id, "rejected", "Let me redo it"); });
+          await as("manager", "0024: ...nor withdraw it", "deny", async (t) => { await submitted(t, own.id, "manager", "manager"); return t`update public.tasks set status = 'in_progress' where id = ${own.id} returning id`; });
+          await code("manager", "0024: ...nor approve work they submitted after it's reassigned", "42501", async (t) => {
+            await submitted(t, own.id, "manager", "admin"); await t`update public.tasks set assignee_id = ${U.employee} where id = ${own.id}`; await sw(t, "manager"); await decide(t, own.id, "approved");
+          });
+          await as("admin", "0024: an owner or admin reviews a manager's task", 1, async (t) => { await submitted(t, own.id, "manager", "admin"); await decide(t, own.id, "approved"); return is(t, own.id, "done"); });
+          await code("manager", "0024: a project without a department is reviewed by owners and admins only", "42501", async (t) => {
+            await sw(t, "server"); await t`update public.projects set department_id = null where id = ${projEng.id}`; await t`insert into public.project_access (project_id, user_id, workspace_id) values (${projEng.id}, ${U.manager}, ${wsA.id})`;
+            await submitted(t, E, "employee", "manager"); await decide(t, E, "approved");
+          });
+          await code("manager", "0024: a manager without a department reviews nothing", "42501", async (t) => {
+            await sw(t, "server"); await t`update public.projects set department_id = null where id = ${projEng.id}`; await t`update public.workspace_members set department_id = null where user_id = ${U.manager}`; await t`insert into public.project_access (project_id, user_id, workspace_id) values (${projEng.id}, ${U.manager}, ${wsA.id})`;
+            await submitted(t, E, "employee", "manager"); await decide(t, E, "approved");
+          });
+          await code("manager", "0024: moving a manager to another department ends their authority", "23503", async (t) => { await submitted(t, E, "employee", "admin"); await t`update public.workspace_members set department_id = ${deptDes.id} where workspace_id = ${wsA.id} and user_id = ${U.manager}`; await sw(t, "manager"); await decide(t, E, "approved"); });
+          await code("manager", "0024: a suspended manager can't review", "23503", async (t) => { await submitted(t, E, "employee", "server"); await t`update public.workspace_members set status = 'suspended' where workspace_id = ${wsA.id} and user_id = ${U.manager}`; await sw(t, "manager"); await decide(t, E, "approved"); });
+          await code("manager", "0024: a manager can't reopen a completed task", "42501", async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "approved"); await decide(t, E, "reopened"); });
+          await as("manager", "0024: a manager can't set Done directly", "deny", async (t) => { await submitted(t, E, "employee", "manager"); return t`update public.tasks set status = 'done' where id = ${E} returning id`; });
+          await as("manager", "0024: ...nor move or edit a department task, even right after reviewing it", "deny", async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "Add the results"); return t`update public.tasks set title = 'Mine', status = 'todo' where id = ${E} returning id`; });
+          await code("manager", "0024: the reviewer can't be forged", "42501", async (t) => { await submitted(t, E, "employee", "manager"); await t`insert into public.task_reviews (task_id, decision, reviewer_id) values (${E}, 'approved', ${U.admin})`; });
+          await code("employee", "0024: an employee of the department still can't review", "42501", async (t) => { await submitted(t, E, "employee", "employee"); await decide(t, E, "approved"); });
+          await code("manager", "0024: nobody can ask who reviews a task", "42501", (t) => t`select private.is_department_reviewer(${E}, ${U.employee})`);
+          await as("manager", "0024: the review queue holds the department's submitted work", 1, async (t) => { await submitted(t, E, "employee", "manager"); return t`select id from private.my_reviewable_task_ids() as id`; });
+          await as("employee", "0024: an employee's review queue is empty", "deny", async (t) => { await submitted(t, E, "employee", "employee"); return t`select id from private.my_reviewable_task_ids() as id`; });
+          await as("admin", "0024: an admin's queue spans departments", 2, async (t) => { await submitted(t, E, "employee", "admin"); await submitted(t, tDes1.id, "employee2", "admin"); return t`select id from private.my_reviewable_task_ids() as id where id in (${E}, ${tDes1.id})`; });
+
+          // 0026: owners' and admins' work is reviewed by owners and admins only
+          const [{ v26 }] = await tx`select coalesce((select prosrc like '%am.role IN%' from pg_proc where oid = to_regprocedure('private.is_department_reviewer(uuid,uuid)')), false) as v26`;
+          if (v26) {
+            for (const [who, other] of [["admin", "owner"], ["owner", "admin"]]) {
+              const top = (await tx`insert into public.tasks (project_id, title, assignee_id, reporter_id) values (${projEng.id}, ${"Eng: " + who}, ${U[who]}, ${U[who]}) returning id`)[0];
+              await as("manager", `0026: a manager still sees the ${who}'s submitted task`, 1, async (t) => { await submitted(t, top.id, who, "manager"); return t`select id from public.tasks where id = ${top.id}`; });
+              await code("manager", `0026: ...but can't approve it (${who})`, "42501", async (t) => { await submitted(t, top.id, who, "manager"); await decide(t, top.id, "approved"); });
+              await code("manager", `0026: ...nor send it back (${who})`, "42501", async (t) => { await submitted(t, top.id, who, "manager"); await decide(t, top.id, "rejected", "Please redo this"); });
+              await as("manager", `0026: ...nor change its status directly (${who})`, "deny", async (t) => { await submitted(t, top.id, who, "manager"); return t`update public.tasks set status = 'done' where id = ${top.id} returning id`; });
+              await as("manager", `0026: ...and it isn't in their review queue (${who})`, "deny", async (t) => { await submitted(t, top.id, who, "manager"); return t`select id from private.my_reviewable_task_ids() as id where id = ${top.id}`; });
+              await as("server", `0026: ...nor are they told about it (${who})`, 1, async (t) => {
+                await submitted(t, top.id, who, "server");
+                const n = await t`select 1 from public.notifications where task_id = ${top.id} and recipient_id = ${U.manager} and type::text = 'task_submitted'`;
+                if (n.length) throw new Error("the manager was told");
+                return { count: 1 };
+              });
+              await as(other, `0026: the ${other} approves the ${who}'s task`, 1, async (t) => { await submitted(t, top.id, who, other); await decide(t, top.id, "approved"); return is(t, top.id, "done"); });
+              await as(other, `0026: the ${other} sends back the ${who}'s task`, 1, async (t) => { await submitted(t, top.id, who, other); await decide(t, top.id, "rejected", "Add the source"); return is(t, top.id, "in_progress"); });
+              await code(who, `0026: the ${who} still can't approve their own`, "42501", async (t) => { await submitted(t, top.id, who, who); await decide(t, top.id, "approved"); });
+            }
+            await code("manager", "0026: the current role counts: promoted after submitting", "42501", async (t) => { await submitted(t, E, "employee", "server"); await t`update public.workspace_members set role = 'admin' where workspace_id = ${wsA.id} and user_id = ${U.employee}`; await sw(t, "manager"); await decide(t, E, "approved"); });
+            await as("manager", "0026: another manager's work in the department can still be reviewed", 1, async (t) => {
+              await submitted(t, E, "employee", "server"); await t`update public.workspace_members set role = 'manager' where workspace_id = ${wsA.id} and user_id = ${U.employee}`;
+              await sw(t, "manager"); await decide(t, E, "approved"); return is(t, E, "done");
+            });
+          }
+
+          // Who is told
+          const told = (t, id) => t`select recipient_id from public.notifications where task_id = ${id} and type::text = 'task_submitted'`;
+          const toldAre = async (t, id, who) => { const got = (await told(t, id)).map((r) => Object.keys(U).find((k) => U[k] === r.recipient_id)).sort().join(); if (got !== [...who].sort().join()) throw new Error(`told: ${got}`); return { count: 1 }; };
+          await as("server", "0024: submitting tells the reporter (an admin) and the department's manager, nobody else", 1, async (t) => { await submitted(t, E, "employee", "server"); return toldAre(t, E, ["admin", "manager"]); });
+          await as("server", "0024: a manager with only granted access isn't told", 1, async (t) => { await sw(t, "admin"); await grant(t); await submitted(t, tDes1.id, "employee2", "server"); return toldAre(t, tDes1.id, ["admin", "manager2"]); });
+          await as("server", "0024: a manager isn't told about their own submission", 1, async (t) => { await submitted(t, own.id, "manager", "server"); return toldAre(t, own.id, ["admin"]); });
+
+          // The submission lock
+          const tick = (t, done) => t`update public.task_checklist_items set is_done = ${done} where id = ${ciEng.id} returning id`;
+          const addFile = (t, who) => t`insert into public.task_attachments (task_id, file_name, content_type, size_bytes, uploaded_by) values (${E}, 'more.pdf', 'application/pdf', 100, ${U[who]}) returning id, object_path`;
+          for (const to of ["in_progress", "todo", "done", "cancelled"]) {
+            await as("employee", `0024: the assignee can't move submitted work to ${to}`, "deny", async (t) => { await submitted(t, E, "employee", "employee"); return t`update public.tasks set status = ${to} where id = ${E} returning id`; });
+          }
+          await as("employee", "0024: the assignee ticks the checklist before submitting", 1, async (t) => tick(t, true));
+          await as("employee", "0024: the checklist is locked while in review", "deny", async (t) => { await submitted(t, E, "employee", "employee"); return tick(t, true); });
+          await code("employee", "0024: files can't be added while in review", "42501", async (t) => { await submitted(t, E, "employee", "employee"); await addFile(t, "employee"); });
+          await as("employee", "0024: files can't be deleted while in review", "deny", async (t) => { await submitted(t, E, "employee", "employee"); return t`delete from public.task_attachments where id = ${aEng.id} returning id`; });
+          await as("employee", "0024: ...nor from storage directly", "deny", async (t) => { await submitted(t, E, "employee", "employee"); return t`delete from storage.objects where name = ${aEng.object_path} returning id`; });
+          await as("employee", "0024: ...but they can still be opened", 1, async (t) => { await submitted(t, E, "employee", "employee"); return t`select id from storage.objects where name = ${aEng.object_path}`; });
+          const lateUpload = async (t, submit) => {
+            await sw(t, "employee"); const [f] = await addFile(t, "employee");
+            await t`insert into storage.objects (bucket_id, name, owner, metadata) values ('task-attachments', ${f.object_path}, ${U.employee}, '{"size":100,"mimetype":"application/pdf"}')`;
+            if (submit) await submitted(t, E, "employee", "employee");
+            return t`select 1 where private.finish_attachment(${f.id})`;
+          };
+          await as("employee", "0024: an upload finishes normally before submitting", 1, (t) => lateUpload(t, false));
+          await as("employee", "0024: an upload started earlier can't be finished after submitting", "deny", (t) => lateUpload(t, true));
+          await as("employee", "0024: the assignee can still comment while in review", 1, async (t) => { await submitted(t, E, "employee", "employee"); return t`insert into public.task_comments (task_id, author_id, body) values (${E}, ${U.employee}, 'Any news?') returning id`; });
+          await as("manager", "0024: a manager's own checklist and files lock the same way", "deny", async (t) => {
+            await sw(t, "server"); const [i] = await t`insert into public.task_checklist_items (task_id, body) values (${own.id}, 'Mine') returning id`;
+            await submitted(t, own.id, "manager", "manager"); return t`update public.task_checklist_items set is_done = true where id = ${i.id} returning id`;
+          });
+          await as("manager", "0024: reviewing doesn't let a manager change the checklist", "deny", async (t) => { await submitted(t, E, "employee", "manager"); return tick(t, true); });
+          for (const to of ["in_progress", "todo"]) {
+            await as("employee", `0024: returning it to ${to} unlocks checklist and files, and it can be resubmitted`, 1, async (t) => {
+              await submitted(t, E, "employee", "manager"); await decide(t, E, "rejected", "Add the results", to); await sw(t, "employee");
+              if ((await tick(t, true)).length !== 1) throw new Error("checklist still locked");
+              await addFile(t, "employee");
+              if ((await t`delete from public.task_attachments where id = ${aEng.id} returning id`).length !== 1) throw new Error("files still locked");
+              if (to === "todo") await t`update public.tasks set status = 'in_progress' where id = ${E}`;
+              return t`update public.tasks set status = 'in_review' where id = ${E} returning id`;
+            });
+          }
+
+          // Owners and admins keep what they had
+          for (const who of ["owner", "admin"]) {
+            await as(who, `0024: ${who}: checklist still editable while in review`, 1, async (t) => { await submitted(t, E, "employee", who); return tick(t, true); });
+            await as(who, `0024: ${who}: can still add a file while in review`, 1, async (t) => { await submitted(t, E, "employee", who); return addFile(t, who); });
+            await as(who, `0024: ${who}: can still delete a file while in review`, 1, async (t) => { await submitted(t, E, "employee", who); return t`delete from public.task_attachments where id = ${aEng.id} returning id`; });
+            await as(who, `0024: ${who}: can still cancel submitted work`, 1, async (t) => { await submitted(t, E, "employee", who); return t`update public.tasks set status = 'cancelled' where id = ${E} returning id`; });
+            await code(who, `0024: ${who}: still can't return work without feedback`, "42501", async (t) => { await submitted(t, E, "employee", who); await t`update public.tasks set status = 'todo' where id = ${E}`; });
+            await as(who, `0024: ${who}: still withdraws their own submission`, 1, async (t) => {
+              await sw(t, "server"); const [m] = await t`insert into public.tasks (project_id, title, assignee_id, reporter_id) values (${projEng.id}, 'Own', ${U[who]}, ${U.admin}) returning id`;
+              await submitted(t, m.id, who, who); return t`update public.tasks set status = 'in_progress' where id = ${m.id} returning id`;
+            });
+            await as(who, `0024: ${who}: still reopens a task a manager approved`, 1, async (t) => { await submitted(t, E, "employee", "manager"); await decide(t, E, "approved"); await sw(t, who); await decide(t, E, "reopened", "One more fix"); return is(t, E, "in_progress"); });
+          }
+          await code("admin", "0024: saved decisions still can't be changed (return status included)", "42501", async (t) => { await submitted(t, E, "employee", "admin"); await decide(t, E, "rejected", "Add the results"); await sw(t, "server"); await t`update public.task_reviews set return_to = 'todo' where task_id = ${E}`; });
+        } else {
+          console.log("(0024 department reviewers not present: its cases are skipped)\n");
+        }
       } else {
         console.log("(0018 department visibility not present: its cases are skipped)\n");
       }

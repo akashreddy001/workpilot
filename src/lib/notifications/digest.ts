@@ -71,8 +71,10 @@ export async function digestItems(userId: string, day: string): Promise<DigestIt
         -- Their own open work that's overdue or due within 7 days (work they've
         -- submitted for review is waiting on someone else, so it's left out).
         (t.assignee_id = ${userId} and t.status in ('todo', 'in_progress') and t.due_date <= ${day}::date + 7)
-        -- Owners and admins review; never their own task.
-        or (t.status = 'in_review' and m.role in ('owner', 'admin') and t.assignee_id is distinct from ${userId})
+        -- Owners and admins review, and managers their department's work
+        -- (0024); never their own task.
+        or (t.status = 'in_review' and t.assignee_id is distinct from ${userId}
+            and (m.role in ('owner', 'admin') or (t.assignee_id is not null and private.is_department_reviewer(t.id, ${userId}))))
       )
       and private.can_see_task(t.id, ${userId})
     order by w.name, t.due_date nulls last, p.key, t.number`)) as unknown as DigestItem[];

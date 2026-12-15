@@ -45,13 +45,13 @@ export function Dialog({
       }}
       aria-labelledby="dialog-title"
       className={cn(
-        "m-auto w-[calc(100%-2rem)] max-w-lg rounded-2xl border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-black/40 backdrop:backdrop-blur-[2px] open:animate-pop-in",
+        "m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-black/30 backdrop:backdrop-blur-sm open:animate-pop-in",
         className,
       )}
     >
       <div className="flex items-start justify-between gap-4 px-6 pt-5">
         <div>
-          <h2 id="dialog-title" className="min-w-0 text-base font-semibold wrap-anywhere">
+          <h2 id="dialog-title" className="min-w-0 text-lg font-semibold tracking-tight wrap-anywhere">
             {title}
           </h2>
           {description && <p className="mt-1 text-sm text-muted">{description}</p>}
@@ -59,7 +59,7 @@ export function Dialog({
         <button
           type="button"
           onClick={onClose}
-          className="-mr-2 inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-fg"
+          className="-mr-2 inline-flex size-8 items-center justify-center rounded-full bg-surface-2 text-muted hover:bg-surface-hover hover:text-fg"
           aria-label="Close"
         >
           <X className="size-4" aria-hidden />

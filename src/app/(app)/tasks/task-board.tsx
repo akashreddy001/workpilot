@@ -10,7 +10,7 @@ import { ActionMessage } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import type { Label } from "@/lib/labels/logic";
 import { STATUS_LABEL, isOpen } from "@/lib/dashboard/logic";
-import { canChangeTaskStatus, type Actor } from "@/lib/auth/permissions";
+import { canChangeTaskStatus, isSubmissionLocked, type Actor } from "@/lib/auth/permissions";
 import { BOARD_COLUMNS, neighbourColumn, type BoardStatus } from "@/lib/tasks/board";
 
 import { moveTaskAction } from "./actions";
@@ -42,6 +42,7 @@ type Move = { id: string; to: BoardStatus };
  * same rule as the server (permission model v2): nobody drops a card on Done
  * or moves it out of Done (that is Approve and Reopen on the task page);
  * owners and admins otherwise anywhere, the assignee only along the work steps.
+ * Submitted work is locked for the assignee: no grip, no buttons, no dragging.
  */
 export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardView[]; counts: Record<BoardStatus, number>; today: string; actor: Actor }) {
   const mayMove = (c: BoardCardView, to: BoardStatus) =>
@@ -58,7 +59,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
   const move = (card: BoardCardView, to: BoardStatus) => {
     if (card.status === to || !card.canMove) return;
     if (!mayMove(card, to)) {
-      setError(`${card.key}: ${to === "done" ? (actor.role === "owner" || actor.role === "admin" ? "tasks are completed by approving them. Open the task to review it." : "submit it for review; an owner or admin approves it.") : card.status === "done" ? "open the task and use Reopen to reopen it." : `you can't move it to ${STATUS_LABEL[to]}.`}`);
+      setError(`${card.key}: ${to === "done" ? (actor.role === "owner" || actor.role === "admin" ? "tasks are completed by approving them. Open the task to review it." : "submit it for review; a reviewer approves it.") : card.status === "done" ? "open the task and use Reopen to reopen it." : `you can't move it to ${STATUS_LABEL[to]}.`}`);
       return;
     }
     setError(null);
@@ -121,10 +122,11 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                     const r = neighbourColumn(c.status, 1);
                     const left = l && mayMove(c, l) ? l : null;
                     const right = r && mayMove(c, r) ? r : null;
+                    const movable = c.canMove && !isSubmissionLocked(actor, c);
                     return (
                       <li
                         key={c.id}
-                        draggable={c.canMove}
+                        draggable={movable}
                         onDragStart={(e) => {
                           setDragId(c.id);
                           e.dataTransfer.setData("text/plain", c.id);
@@ -136,7 +138,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                         }}
                         className={cn(
                           "group rounded-lg border border-line bg-surface p-3 shadow-sm",
-                          c.canMove && "cursor-grab active:cursor-grabbing",
+                          movable && "cursor-grab active:cursor-grabbing",
                           dragId === c.id && "opacity-50",
                         )}
                       >
@@ -145,7 +147,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                           <Link href={`/tasks/${c.id}`} className="min-w-0 flex-1 text-sm font-medium text-fg hover:underline">
                             {c.title}
                           </Link>
-                          {c.canMove && <GripVertical className="size-4 shrink-0 text-subtle opacity-0 group-hover:opacity-100" aria-hidden />}
+                          {movable && <GripVertical className="size-4 shrink-0 text-subtle opacity-0 group-hover:opacity-100" aria-hidden />}
                         </div>
                         <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
                           <span className="font-mono">{c.key}</span>
@@ -155,7 +157,8 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                         {c.labels.length > 0 && <LabelChips labels={c.labels} max={2} className="mt-1.5" />}
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <span className="truncate text-xs text-subtle">{c.assigneeName ?? "Unassigned"}</span>
-                          {c.canMove && (
+                          {!movable && c.status === "in_review" && <span className="shrink-0 text-xs font-medium text-accent">Awaiting review</span>}
+                          {movable && (
                             <span className="flex shrink-0 gap-1">
                               <button
                                 type="button"

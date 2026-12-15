@@ -37,14 +37,14 @@ const median = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.len
 const pct = (xs: number[], p: number) => [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor((xs.length * p) / 100))];
 
 const ownerPages = (l: Load) => [
-  "/dashboard", "/my-week", "/tasks", "/tasks?view=all", "/tasks?view=all&status=all&page=50",
+  "/dashboard", "/tasks", "/tasks?view=all", "/tasks?view=all&status=all&page=50",
   "/tasks?view=all&layout=board", "/tasks?view=all&priority=urgent", `/tasks/${l.taskId}`,
   "/projects", "/people", "/people?q=person", "/labels", "/notifications", "/activity",
   "/reports", "/reports?period=26w", "/tasks/export", "/reports/export?period=26w", "/people/export",
 ];
-const employeePages = ["/dashboard", "/my-week", "/tasks", "/tasks?view=all&layout=board", "/projects", "/notifications"];
+const employeePages = ["/dashboard", "/tasks", "/tasks?view=all&layout=board", "/projects", "/notifications"];
 // Phase 4.2: managers see their department (and a granted project).
-const managerPages = ["/dashboard", "/my-week", "/tasks?view=all", "/tasks?view=all&layout=board", "/projects", "/people", "/activity", "/reports", "/notifications"];
+const managerPages = ["/dashboard", "/tasks?view=all", "/tasks?view=all&layout=board", "/projects", "/people", "/activity", "/reports", "/notifications"];
 
 for (const role of ["owner", "manager", "employee"] as const) {
   test(`page timings as the ${role}`, async ({ page }) => {

@@ -22,6 +22,7 @@ import {
   deleteTask,
   editComment,
   reviewTask,
+  setTaskFields,
   setTaskStatus,
   updateTaskDetails,
 } from "@/lib/tasks/mutations";
@@ -74,21 +75,15 @@ async function run(
   return { ok: true, message };
 }
 
+/** Create a task from the quick-create dialog, without leaving the page. */
 export async function createTaskAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
   const values = Object.fromEntries(
     ["projectId", "title", "description", "priority", "assigneeId", "dueDate"].map((k) => [k, str(fd, k)]),
   );
   const parsed = taskCreateSchema.safeParse(values);
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error), values };
-  const { user, actor, workspace } = await requireActiveWorkspace();
-  let id: string;
-  try {
-    ({ id } = await withRls(user, (tx) => createTask(tx, actor, workspace.id, parsed.data)));
-  } catch (error) {
-    return failure(error, values);
-  }
-  scheduleNotificationEmails();
-  redirect(`/tasks/${id}`);
+  return run("Task created.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => createTask(tx, actor, workspace.id, parsed.data)), values);
 }
 
 export async function updateTaskDetailsAction(_prev: TaskActionState, fd: FormData): Promise<TaskActionState> {
@@ -119,11 +114,20 @@ export async function reviewTaskAction(_prev: TaskActionState, fd: FormData): Pr
   const taskId = str(fd, "taskId");
   const decision = str(fd, "decision");
   const note = str(fd, "note");
-  if (!UUID_RE.test(taskId) || (decision !== "approved" && decision !== "rejected" && decision !== "reopened")) {
+  const returnTo = str(fd, "returnTo") || "in_progress";
+  if (!UUID_RE.test(taskId) || (returnTo !== "in_progress" && returnTo !== "todo") || (decision !== "approved" && decision !== "rejected" && decision !== "reopened")) {
     return { error: "Invalid request." };
   }
   return run(REVIEW_MESSAGE[decision], ({ user, actor, workspace }) =>
-    withRls(user, (tx) => reviewTask(tx, actor, workspace.id, taskId, decision, note || null)), { note, decision });
+    withRls(user, (tx) => reviewTask(tx, actor, workspace.id, taskId, decision, note || null, decision === "rejected" ? returnTo : null)), { note, decision, returnTo });
+}
+
+/** One field from the task panel's menus: priority or due date ("" = none). */
+export async function setTaskFieldAction(taskId: string, change: { priority?: string; dueDate?: string }): Promise<TaskActionState> {
+  const parsed = taskDetailsSchema.pick({ priority: true, dueDate: true }).partial().safeParse(change);
+  if (!UUID_RE.test(taskId) || !parsed.success || Object.keys(change).length !== 1) return { error: "Invalid request." };
+  return run("Task updated.", ({ user, actor, workspace }) =>
+    withRls(user, (tx) => setTaskFields(tx, actor, workspace.id, taskId, "priority" in change ? { priority: parsed.data.priority } : { dueDate: parsed.data.dueDate ?? null })));
 }
 
 /** Board move (buttons or drag and drop): same rules as the status control. */

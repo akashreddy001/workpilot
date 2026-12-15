@@ -1,9 +1,9 @@
 import "server-only";
 
-import { aliasedTable, and, asc, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { aliasedTable, and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { projects, taskReviews, tasks, users, type TaskReviewDecision } from "@/db/schema";
+import { activityLog, projects, taskReviews, tasks, users, type TaskReviewDecision, type TaskReviewReturn } from "@/db/schema";
 import type { TaskPriority, TaskStatus } from "@/lib/dashboard/logic";
 
 // Review workflow reads (migration 0015). All run under RLS: task_reviews is
@@ -17,6 +17,8 @@ const displayName = (u: typeof users) => sql<string | null>`coalesce(nullif(btri
 export type TaskReviewView = {
   id: string;
   decision: TaskReviewDecision;
+  /** Where requested changes sent it (null: In progress). */
+  returnTo: TaskReviewReturn | null;
   note: string | null;
   reviewerId: string | null;
   reviewerName: string | null;
@@ -29,6 +31,7 @@ export async function listTaskReviews(tx: RlsTx, workspaceId: string, taskId: st
     .select({
       id: taskReviews.id,
       decision: taskReviews.decision,
+      returnTo: taskReviews.returnTo,
       note: taskReviews.note,
       reviewerId: taskReviews.reviewerId,
       reviewerName: displayName(reviewer),
@@ -38,6 +41,17 @@ export async function listTaskReviews(tx: RlsTx, workspaceId: string, taskId: st
     .leftJoin(reviewer, eq(reviewer.id, taskReviews.reviewerId))
     .where(and(eq(taskReviews.workspaceId, workspaceId), eq(taskReviews.taskId, taskId)))
     .orderBy(desc(taskReviews.createdAt), desc(taskReviews.id))
+    .limit(50);
+}
+
+/** When a task was submitted for review and by whom, newest first (from its activity). */
+export async function listSubmissions(tx: RlsTx, taskId: string): Promise<{ id: number; actorId: string | null; name: string | null; createdAt: Date }[]> {
+  return tx
+    .select({ id: activityLog.id, actorId: activityLog.actorId, name: displayName(reviewer), createdAt: activityLog.createdAt })
+    .from(activityLog)
+    .leftJoin(reviewer, eq(reviewer.id, activityLog.actorId))
+    .where(and(eq(activityLog.taskId, taskId), eq(activityLog.action, "task_status_changed"), sql`${activityLog.details} ->> 'to' = 'in_review'`))
+    .orderBy(desc(activityLog.createdAt), desc(activityLog.id))
     .limit(50);
 }
 
@@ -60,15 +74,14 @@ export type ReviewQueueItem = {
 };
 
 /**
- * Work waiting for this reviewer: In review, assigned, and not assigned to
- * them (nobody reviews their own task). Oldest first: longest waiting on top.
+ * Work waiting for the caller's decision: In review, assigned, never their
+ * own; for managers, their department's (private.my_reviewable_task_ids).
+ * Oldest first: longest waiting on top.
  */
-export async function listAwaitingReview(tx: RlsTx, workspaceId: string, reviewerId: string, limit = 8): Promise<{ items: ReviewQueueItem[]; total: number }> {
+export async function listAwaitingReview(tx: RlsTx, workspaceId: string, limit = 8): Promise<{ items: ReviewQueueItem[]; total: number }> {
   const where = and(
     eq(projects.workspaceId, workspaceId),
-    eq(tasks.status, "in_review"),
-    isNotNull(tasks.assigneeId),
-    ne(tasks.assigneeId, reviewerId),
+    sql`${tasks.id} in (select private.my_reviewable_task_ids())`,
   );
   const [rows, [{ n }]] = await Promise.all([
     tx

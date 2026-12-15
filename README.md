@@ -13,11 +13,13 @@ welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 - **Projects and tasks:**
   - task status, priority, assigned team member, and due dates
   - list and board views
+  - each project as a board or list, with its progress by status
+  - quick create from any page ("N", or "+" on phones) and search (Ctrl+K)
   - checklists, labels, comments with @mentions, file attachments
-- **For each person:** a dashboard for their role, My week, notifications.
+- **For each person:** Today (their work by urgency, or their team's reviews and open work, with a weekly calendar), and an Inbox for mentions, assignments and reviews.
 - **For managers:** reports (workload, completion per week, project health,
   overdue work), the activity feed, and CSV exports (admins and owners).
-- **People:** a directory, departments and job titles, invitations by link
+- **Team:** everyone's open work, departments and job titles, invitations by link
   (email optional), suspension, and leaving or handing over a workspace.
 - **Operations:** a Super Admin console with an append-only audit log, a
   health check, and backup and restore scripts.

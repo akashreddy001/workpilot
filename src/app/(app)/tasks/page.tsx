@@ -34,11 +34,11 @@ const VIEWS: { key: TaskListQuery["view"]; label: string; empty: string }[] = [
   { key: "all", label: "All tasks", empty: "No tasks yet." },
 ];
 
-/** Employees: their own tasks only. Managers: theirs, unassigned and their department's. Owners/admins: all views. */
+/** Employees: their own tasks only. Managers: theirs, unassigned, their department's and what they review. Owners/admins: all views. */
 function viewsFor(actor: { role: string }) {
   if (isAdmin(actor as Parameters<typeof isAdmin>[0])) return VIEWS;
   if (actor.role === "manager") {
-    return VIEWS.filter((v) => v.key === "mine" || v.key === "unassigned" || v.key === "all").map((v) =>
+    return VIEWS.filter((v) => v.key !== "reported").map((v) =>
       v.key === "all" ? { ...v, label: "My department", empty: "No tasks in your department's projects yet." } : v,
     );
   }

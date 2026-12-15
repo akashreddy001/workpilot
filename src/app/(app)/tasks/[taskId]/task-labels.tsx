@@ -46,17 +46,17 @@ export function TaskLabels({
     });
 
   return (
-    <div className="space-y-3">
+    <div className="flex flex-wrap items-center justify-end gap-1.5 py-1.5">
       {current.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {current.map((l) => <LabelChip key={l.id} label={l} className="text-xs" />)}
         </div>
       ) : (
-        <p className="text-sm text-subtle">No labels.</p>
+        <span className="sr-only">No labels.</span>
       )}
       {error && !open && <ActionMessage state={{ error }} />}
       {canEdit && (
-        <Button size="sm" variant="secondary" onClick={() => setOpen(true)}>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>
           <Tag aria-hidden /> Edit labels
         </Button>
       )}

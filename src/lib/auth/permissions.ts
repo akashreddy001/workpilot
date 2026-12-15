@@ -167,8 +167,14 @@ export type TaskRef = {
 };
 
 export const canViewTasks: Check = () => true;
-/** Tasks are created by owners and admins (migration 0013). */
-export const canCreateTask: Check = (actor) => isAdmin(actor);
+/**
+ * Create tasks in a project: owners and admins, and (0025) the managers of
+ * the project's own department. `managesDepartment` is the database's answer
+ * (private.manages_project): access granted to another department's project
+ * doesn't count.
+ */
+export const canCreateTask = (actor: Actor, project?: { managesDepartment?: boolean }): boolean =>
+  isAdmin(actor) || (actor.role === "manager" && project?.managesDepartment === true);
 
 /**
  * Edit a task's definition: title, description, priority, due date, project.
@@ -187,11 +193,14 @@ export function canWorkOnTask(actor: Actor, task: TaskRef): boolean {
 
 export type TaskStatusValue = "todo" | "in_progress" | "in_review" | "done" | "cancelled";
 
-/** The work steps an assignee may take: start, submit for review, and back one step. */
+/**
+ * The work steps an assignee may take: start, submit for review, and back to
+ * To do. Submitted work is locked until a reviewer responds (migration 0024).
+ */
 export const WORK_STEPS: Readonly<Record<TaskStatusValue, readonly TaskStatusValue[]>> = {
   todo: ["in_progress"],
   in_progress: ["in_review", "todo"],
-  in_review: ["in_progress"],
+  in_review: [],
   done: [],
   cancelled: [],
 };
@@ -217,12 +226,25 @@ export function canChangeTaskStatus(actor: Actor, task: TaskRef, from: TaskStatu
 }
 
 /**
- * Approve or send back submitted work: owners and admins, never on a task
- * assigned to themselves, only while it's In review and assigned
- * (private.prepare_task_review). Bulk approval is deliberately not offered.
+ * Approve or send back submitted work: owners and admins, and (0024) managers
+ * on work of their own department, unless it's assigned to an owner or admin
+ * (0026). Never on a task assigned to themselves,
+ * only while it's In review and assigned (private.prepare_task_review).
+ * `departmentReviewer` is the database's answer for this person and task
+ * (private.reviews_task_department): access granted to another department's
+ * project doesn't count. Bulk approval is deliberately not offered.
  */
-export function canReviewTask(actor: Actor, task: TaskRef & { status: TaskStatusValue }): boolean {
-  return isAdmin(actor) && task.status === "in_review" && task.assigneeId !== null && task.assigneeId !== actor.userId;
+export function canReviewTask(actor: Actor, task: TaskRef & { status: TaskStatusValue; departmentReviewer?: boolean }): boolean {
+  const reviewer = isAdmin(actor) || (actor.role === "manager" && task.departmentReviewer === true);
+  return reviewer && task.status === "in_review" && task.assigneeId !== null && task.assigneeId !== actor.userId;
+}
+
+/**
+ * Submitted work is locked for everyone but owners and admins until a
+ * reviewer sends it back: its checklist and files can't be changed (0024).
+ */
+export function isSubmissionLocked(actor: Actor, task: { status: TaskStatusValue }): boolean {
+  return task.status === "in_review" && !isAdmin(actor);
 }
 
 /** Reopen a completed task (back to In progress): owners and admins. */
@@ -241,11 +263,14 @@ export function allowedStatuses(actor: Actor, task: TaskRef, from: TaskStatusVal
   );
 }
 
-/** Assign, reassign or unassign: owners and admins only (no more "take it yourself"). */
-export function canAssignTask(actor: Actor, task?: TaskRef, newAssigneeId?: string | null): boolean {
-  void task;
-  void newAssigneeId;
-  return isAdmin(actor);
+/**
+ * Assign, reassign or unassign: owners and admins, and (0025) the managers of
+ * the task's department while it's To do or In progress. Managers choose only
+ * people of that department; private.manager_can_assign decides who that is.
+ */
+export function canAssignTask(actor: Actor, task?: TaskRef & { status?: TaskStatusValue; managesDepartment?: boolean }): boolean {
+  if (isAdmin(actor)) return true;
+  return actor.role === "manager" && task?.managesDepartment === true && (task.status === "todo" || task.status === "in_progress");
 }
 
 export const canDeleteTask: (actor: Actor, task?: TaskRef) => boolean = (actor) =>
@@ -257,8 +282,9 @@ export const canDeleteTask: (actor: Actor, task?: TaskRef) => boolean = (actor) 
  */
 export const canEditChecklist = (actor: Actor, task?: TaskRef): boolean => canUpdateTask(actor, task);
 export const canLabelTask = canEditChecklist;
-/** Tick or untick checklist items: owners, admins and the task's assignee. */
-export const canTickChecklist = (actor: Actor, task: TaskRef): boolean => canWorkOnTask(actor, task);
+/** Tick or untick checklist items: owners, admins and the task's assignee (not while it's submitted). */
+export const canTickChecklist = (actor: Actor, task: TaskRef & { status: TaskStatusValue }): boolean =>
+  canWorkOnTask(actor, task) && !isSubmissionLocked(actor, task);
 /** Create, rename, recolour and delete the workspace's labels: owners and admins. */
 export const canManageLabels = (actor: Actor): boolean => isAdmin(actor);
 

@@ -355,6 +355,8 @@ export const taskComments = pgTable(
 // (approved -> done, rejected/reopened -> in_progress).
 export const TASK_REVIEW_DECISIONS = ["approved", "rejected", "reopened"] as const;
 export type TaskReviewDecision = (typeof TASK_REVIEW_DECISIONS)[number];
+/** Where a reviewer may send work back to. */
+export type TaskReviewReturn = "in_progress" | "todo";
 
 export const taskReviews = pgTable(
   "task_reviews",
@@ -368,6 +370,8 @@ export const taskReviews = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     decision: text("decision").$type<TaskReviewDecision>().notNull(),
     note: text("note"),
+    /** Where requested changes send the task (0024); null means In progress. */
+    returnTo: text("return_to").$type<TaskReviewReturn>(),
     reviewerId: uuid("reviewer_id").references(() => users.id, { onDelete: "set null" }),
     assigneeId: uuid("assignee_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -378,6 +382,7 @@ export const taskReviews = pgTable(
     index("task_reviews_reviewer_idx").on(t.reviewerId),
     index("task_reviews_assignee_idx").on(t.assigneeId),
     check("task_reviews_decision", sql`${t.decision} IN ('approved', 'rejected', 'reopened')`),
+    check("task_reviews_return_to", sql`${t.returnTo} IS NULL OR (${t.decision} = 'rejected' AND ${t.returnTo} IN ('in_progress', 'todo'))`),
     check("task_reviews_note_length", sql`${t.note} IS NULL OR char_length(${t.note}) BETWEEN 1 AND 2000`),
     check(
       "task_reviews_rejection_feedback",

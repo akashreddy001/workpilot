@@ -21,7 +21,7 @@ export default function NotFound() {
             href="/dashboard"
             className="block w-full rounded-md bg-zinc-900 px-4 py-2 text-center text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
-            Go to your dashboard
+            Go to Today
           </Link>
           <Link
             href="/login"

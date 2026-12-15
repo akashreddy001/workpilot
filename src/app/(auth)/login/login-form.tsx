@@ -42,7 +42,7 @@ export function LoginForm() {
           error={state?.fieldErrors?.password}
         />
         <p className="-mt-2 text-right text-sm">
-          <Link href="/forgot-password" className="text-zinc-600 underline-offset-2 hover:underline dark:text-zinc-400">
+          <Link href="/forgot-password" className="text-muted underline-offset-2 hover:underline">
             Forgot password?
           </Link>
         </p>
@@ -52,8 +52,8 @@ export function LoginForm() {
       </form>
       {/* A separate form: forms can't be nested. */}
       {state?.needsConfirmation && state.email && (
-        <div className="mt-4 border-t border-zinc-200 pt-4 dark:border-zinc-800">
-          <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">Didn’t get the email, or the link expired?</p>
+        <div className="mt-4 border-t border-line pt-4">
+          <p className="mb-3 text-sm text-muted">Didn’t get the email, or the link expired?</p>
           <ResendConfirmationForm key={state.email} email={state.email} next={state.next ?? next} />
         </div>
       )}

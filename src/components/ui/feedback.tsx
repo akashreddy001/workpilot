@@ -16,7 +16,7 @@ export function ActionMessage({
     <p
       role={error ? "alert" : "status"}
       className={cn(
-        "flex items-start gap-2 rounded-lg px-3 py-2 text-sm animate-fade-in [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0",
+        "flex items-start gap-2 rounded-xl px-3 py-2 text-sm animate-fade-in [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:shrink-0",
         error ? "bg-danger-soft text-danger" : "bg-success-soft text-success",
         className,
       )}

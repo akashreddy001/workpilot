@@ -36,7 +36,9 @@ export function Menu({
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      e.preventDefault(); // close only the menu, not a task panel around it
+      setOpen(false);
     };
     document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
@@ -86,7 +88,7 @@ export function Menu({
             }
           }}
           className={cn(
-            "absolute z-50 min-w-56 rounded-xl border border-line bg-surface p-1 shadow-lg animate-pop-in",
+            "absolute z-50 min-w-56 rounded-2xl border border-line bg-surface/90 p-1.5 shadow-lg backdrop-blur-xl backdrop-saturate-150 animate-pop-in",
             side === "top" ? "bottom-full mb-2" : "top-full mt-2",
             align === "end" ? "right-0" : "left-0",
           )}

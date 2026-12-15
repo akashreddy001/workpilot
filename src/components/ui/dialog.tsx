@@ -45,7 +45,7 @@ export function Dialog({
       }}
       aria-labelledby="dialog-title"
       className={cn(
-        "m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border border-line bg-surface p-0 text-fg shadow-lg backdrop:bg-black/30 backdrop:backdrop-blur-sm open:animate-pop-in",
+        "m-auto w-[calc(100%-2rem)] max-w-lg rounded-3xl border-0 bg-surface p-0 text-fg ui-float ui-dialog",
         className,
       )}
     >
@@ -67,7 +67,7 @@ export function Dialog({
       </div>
       {children && <div className="px-6 py-4">{children}</div>}
       {footer && (
-        <div className="flex flex-col-reverse gap-2 border-t border-line px-6 py-4 sm:flex-row sm:justify-end">
+        <div className="flex flex-col-reverse gap-2 px-6 pb-5 pt-2 sm:flex-row sm:justify-end">
           {footer}
         </div>
       )}

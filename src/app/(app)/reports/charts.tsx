@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 import { ROLE_LABEL } from "@/components/app/nav";
 import { Avatar } from "@/components/ui/display";
 import { cn } from "@/lib/cn";
@@ -15,12 +17,12 @@ export function WeeklyCompletionChart({ weeks }: { weeks: WeekCount[] }) {
   // With many weeks, label every other (or every fourth) week on narrow screens.
   const step = weeks.length > 12 ? 4 : weeks.length > 6 ? 2 : 1;
   return (
-    <figure className="px-5 pb-5 pt-2">
+    <figure className="px-5 pb-5 pt-5 sm:px-6">
       <div aria-hidden className="flex gap-2">
         {/* y axis */}
         <div className="relative h-48 w-6 shrink-0 text-right text-[11px] tabular-nums text-subtle">
           {gridlines.map((t) => (
-            <span key={t} className="absolute right-0 -translate-y-1/2" style={{ bottom: `${(t / top) * 100}%` }}>
+            <span key={t} className="absolute right-0 translate-y-1/2" style={{ bottom: `${(t / top) * 100}%` }}>
               {Number.isInteger(t) ? t : ""}
             </span>
           ))}
@@ -31,15 +33,17 @@ export function WeeklyCompletionChart({ weeks }: { weeks: WeekCount[] }) {
               <div key={t} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${(t / top) * 100}%` }} />
             ))}
             <div className="absolute inset-0 flex items-end gap-1 sm:gap-2">
-              {weeks.map((w) => (
+              {weeks.map((w, i) => (
                 <div key={w.week} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end">
                   {w.count > 0 && (
                     <span className="mb-1 text-[11px] font-medium tabular-nums text-muted">{w.count}</span>
                   )}
-                  <div
-                    className={cn("w-full max-w-10 rounded-t-md", w.count > 0 ? "bg-accent" : "bg-transparent")}
-                    style={{ height: `${(w.count / top) * 100}%` }}
-                  />
+                  {w.count > 0 && (
+                    <div
+                      className={cn("rp-bar", i === weeks.length - 1 && "now")}
+                      style={{ height: `${(w.count / top) * 100}%`, "--i": i } as CSSProperties}
+                    />
+                  )}
                 </div>
               ))}
             </div>
@@ -89,16 +93,16 @@ function LoadBar({ row, max }: { row: WorkloadReportRow; max: number }) {
   const total = max > 0 ? (row.open / max) * 100 : 0;
   const late = row.open > 0 ? (row.overdue / row.open) * total : 0;
   return (
-    <div aria-hidden className="flex h-2 w-full overflow-hidden rounded-full bg-surface-2">
-      <div className="h-full bg-danger" style={{ width: `${late}%` }} />
-      <div className="h-full bg-accent/70" style={{ width: `${total - late}%` }} />
+    <div aria-hidden className="rp-load">
+      {late > 0 && <i className="late" style={{ width: `${late}%` }} />}
+      {total > late && <i style={{ width: `${total - late}%` }} />}
     </div>
   );
 }
 
 function Num({ value, tone }: { value: number; tone?: "danger" }) {
   return (
-    <span className={cn("tabular-nums", value === 0 ? "text-subtle" : tone === "danger" ? "font-medium text-danger" : "text-fg")}>
+    <span className={cn("tabular-nums", value === 0 ? "text-subtle" : tone === "danger" ? "font-medium text-[var(--late)]" : "text-fg")}>
       {value}
     </span>
   );
@@ -109,24 +113,24 @@ export function WorkloadTable({ rows }: { rows: WorkloadReportRow[] }) {
   const max = Math.max(0, ...rows.map((r) => r.open));
   return (
     <>
-      <div className="hidden overflow-x-auto md:block">
+      <div className="mt-2 hidden overflow-x-auto md:block">
         {/* Fixed layout with set widths: names get a fair share and are cut with "…" only when really long. */}
         <table className="w-full min-w-[640px] table-fixed text-sm">
           <caption className="sr-only">Workload per person</caption>
           <thead>
             <tr className="border-b border-line text-left text-xs font-medium text-muted">
-              <th scope="col" className="w-[30%] px-5 py-2.5">Person</th>
+              <th scope="col" className="w-[30%] py-2.5 pl-6 pr-5">Person</th>
               <th scope="col" className="w-[26%] px-5 py-2.5">Open work</th>
               <th scope="col" className="w-[9%] px-3 py-2.5 text-right">Open</th>
               <th scope="col" className="w-[11%] px-3 py-2.5 text-right">Overdue</th>
               <th scope="col" className="w-[12%] px-3 py-2.5 text-right">Due in 7 days</th>
-              <th scope="col" className="w-[12%] px-5 py-2.5 text-right">Completed</th>
+              <th scope="col" className="w-[12%] py-2.5 pl-5 pr-6 text-right">Completed</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={r.userId}>
-                <td className="px-5 py-3">
+                <td className="py-3 pl-6 pr-5">
                   <div className="flex min-w-0 items-center gap-3">
                     <Avatar name={r.name} seed={r.userId} size="sm" />
                     <div className="min-w-0">
@@ -142,7 +146,7 @@ export function WorkloadTable({ rows }: { rows: WorkloadReportRow[] }) {
                 <td className="px-3 py-3 text-right"><Num value={r.open} /></td>
                 <td className="px-3 py-3 text-right"><Num value={r.overdue} tone="danger" /></td>
                 <td className="px-3 py-3 text-right"><Num value={r.dueThisWeek} /></td>
-                <td className="px-5 py-3 text-right"><Num value={r.completed} /></td>
+                <td className="py-3 pl-5 pr-6 text-right"><Num value={r.completed} /></td>
               </tr>
             ))}
           </tbody>
@@ -151,7 +155,7 @@ export function WorkloadTable({ rows }: { rows: WorkloadReportRow[] }) {
 
       <ul className="divide-y divide-line md:hidden">
         {rows.map((r) => (
-          <li key={r.userId} className="px-4 py-3">
+          <li key={r.userId} className="px-5 py-3.5">
             <div className="flex min-w-0 items-center gap-3">
               <Avatar name={r.name} seed={r.userId} size="sm" />
               <div className="min-w-0 flex-1">
@@ -172,7 +176,7 @@ export function WorkloadTable({ rows }: { rows: WorkloadReportRow[] }) {
                   ["Done", r.completed, undefined],
                 ] as const
               ).map(([label, value, tone]) => (
-                <div key={label} className="min-w-0 rounded-md bg-surface-2 px-1 py-1.5">
+                <div key={label} className="min-w-0 rounded-xl bg-surface-2 px-1 py-1.5">
                   <dt className="truncate text-[11px] text-muted">{label}</dt>
                   <dd className="text-sm"><Num value={value} tone={tone} /></dd>
                 </div>

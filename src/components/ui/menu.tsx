@@ -88,7 +88,7 @@ export function Menu({
             }
           }}
           className={cn(
-            "absolute z-50 min-w-56 rounded-2xl border border-line bg-surface/90 p-1.5 shadow-lg backdrop-blur-xl backdrop-saturate-150 animate-pop-in",
+            "absolute z-50 min-w-56 rounded-2xl bg-surface/90 p-1.5 ui-float backdrop-blur-xl backdrop-saturate-150 animate-pop-in",
             side === "top" ? "bottom-full mb-2" : "top-full mt-2",
             align === "end" ? "right-0" : "left-0",
           )}

@@ -1,4 +1,4 @@
-import { Ban, Building2, ShieldCheck, Users } from "lucide-react";
+import { Ban, Building2, ChevronRight, ShieldCheck, Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -32,7 +32,7 @@ async function Settings() {
   const totalTasks = overview.tasks.open + overview.tasks.done + overview.tasks.byStatus.cancelled;
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="ui-page ui-narrow">
       <PageHeader title="Settings" description={`Manage ${workspace.name}.`} />
 
       <Card>
@@ -43,33 +43,33 @@ async function Settings() {
       </Card>
 
       <Card>
-        <CardHeader title="Members and access" description="Roles, suspensions and departments are managed from People." />
-        <ul className="divide-y divide-line text-sm">
+        <CardHeader title="Members and access" description="Roles, suspensions and departments are managed from Team." />
+        <ul className="mt-2 divide-y divide-line text-[15px]">
           {[
             { icon: Users, label: "Active members", value: overview.members.active, href: "/people" },
             { icon: Ban, label: "Suspended members", value: overview.members.suspended, href: "/people?status=suspended" },
             { icon: Building2, label: "Departments", value: departments.length, href: "/people/departments" },
           ].map(({ icon: Icon, label, value, href }) => (
             <li key={label}>
-              <Link href={href} className="flex items-center gap-3 px-5 py-3 hover:bg-surface-hover/60">
+              <Link href={href} className="ui-row flex min-h-[52px] items-center gap-3 px-5 py-2 sm:px-6">
                 <Icon className="size-4 text-muted" aria-hidden />
                 <span className="flex-1 text-fg">{label}</span>
-                <span className="font-medium tabular-nums text-fg">{value}</span>
-                <span className="text-muted" aria-hidden>→</span>
+                <span className="tabular-nums text-muted">{value}</span>
+                <ChevronRight className="size-4 text-subtle" aria-hidden />
               </Link>
             </li>
           ))}
         </ul>
-        <p className="flex items-start gap-2 border-t border-line px-5 py-3 text-xs text-muted">
+        <p className="flex items-start gap-2 border-t border-line px-5 py-3 sm:px-6 text-xs text-muted">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           Suspended members keep their history but can&apos;t see anything in this workspace until reactivated.
         </p>
       </Card>
 
       {canDeleteWorkspace(actor) ? (
-        <Card className="border-danger/30">
-          <CardHeader title="Danger zone" description="Only the workspace owner can do this." />
-          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+        <Card>
+          <CardHeader title="Delete workspace" description="Only the workspace owner can do this." />
+          <div className="flex flex-col gap-4 p-5 sm:flex-row sm:px-6 sm:items-center sm:justify-between">
             <div>
               <p className="text-sm font-medium text-fg">Delete this workspace</p>
               <p className="text-sm text-muted">Removes all projects, tasks, comments, departments and invitations.</p>
@@ -81,7 +81,7 @@ async function Settings() {
           </div>
         </Card>
       ) : (
-        <p className="text-xs text-muted">Only the workspace owner can delete the workspace.</p>
+        <p className="px-1 text-[13px] text-muted">Only the workspace owner can delete the workspace.</p>
       )}
     </div>
   );
@@ -89,7 +89,7 @@ async function Settings() {
 
 export default function SettingsPage() {
   return (
-    <Suspense fallback={<div className="max-w-3xl space-y-6"><Skeleton className="h-8 w-40" /><Skeleton className="h-64 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-40" /><Skeleton className="h-64 rounded-[18px]" /><Skeleton className="h-48 rounded-[18px]" /></div>}>
       <Settings />
     </Suspense>
   );

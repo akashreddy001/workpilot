@@ -28,7 +28,7 @@ function LinkReveal({ link }: { link: NonNullable<NonNullable<InviteFormState>["
     }
   };
   return (
-    <div role="status" className="space-y-2 rounded-xl border border-success/30 bg-success-soft p-4 animate-fade-in">
+    <div role="status" className="space-y-2 rounded-xl bg-success-soft p-4 animate-fade-in">
       <p className="flex items-center gap-2 text-sm font-medium text-success">
         <Link2 className="size-4 shrink-0" aria-hidden />
         <span className="min-w-0 wrap-anywhere">

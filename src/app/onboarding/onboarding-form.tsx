@@ -3,6 +3,8 @@
 import { useActionState, useState } from "react";
 
 import { FormAlert, SubmitButton } from "@/app/(auth)/ui";
+import { controlClass } from "@/components/ui/field";
+import { cn } from "@/lib/cn";
 
 import { createWorkspace } from "./actions";
 
@@ -28,7 +30,7 @@ export function OnboardingForm() {
       {state?.error && <FormAlert tone="error">{state.error}</FormAlert>}
 
       <div>
-        <label htmlFor="name" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
+        <label htmlFor="name" className="block text-sm font-medium text-fg">
           Workspace name
         </label>
         <input
@@ -43,21 +45,21 @@ export function OnboardingForm() {
           autoComplete="organization"
           aria-invalid={state?.fieldErrors?.name ? true : undefined}
           aria-describedby={state?.fieldErrors?.name ? "name-error" : undefined}
-          className="mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 aria-invalid:border-red-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50"
+          className={cn(controlClass, "mt-1.5 h-11")}
         />
         {state?.fieldErrors?.name && (
-          <p id="name-error" className="mt-1 text-sm text-red-600 dark:text-red-400">
+          <p id="name-error" className="mt-1 text-sm text-danger">
             {state.fieldErrors.name}
           </p>
         )}
       </div>
 
       <div>
-        <label htmlFor="slug" className="block text-sm font-medium text-zinc-800 dark:text-zinc-200">
+        <label htmlFor="slug" className="block text-sm font-medium text-fg">
           Workspace URL
         </label>
-        <div className="mt-1 flex rounded-md border border-zinc-300 focus-within:border-zinc-900 focus-within:ring-2 focus-within:ring-zinc-900/10 dark:border-zinc-700">
-          <span className="flex items-center rounded-l-md bg-zinc-100 px-3 text-sm text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
+        <div className="mt-1.5 flex h-11 rounded-xl border border-transparent bg-surface-2 transition-[background-color,border-color,box-shadow] duration-200 focus-within:border-accent focus-within:bg-surface focus-within:ring-4 focus-within:ring-[var(--ring)]">
+          <span className="flex items-center pl-3.5 text-sm text-muted">
             workpilot/
           </span>
           <input
@@ -71,11 +73,11 @@ export function OnboardingForm() {
             placeholder="acme"
             aria-invalid={state?.fieldErrors?.slug ? true : undefined}
             aria-describedby={state?.fieldErrors?.slug ? "slug-error" : undefined}
-            className="block w-full min-w-0 rounded-r-md bg-white px-3 py-2 text-sm text-zinc-900 outline-none dark:bg-zinc-950 dark:text-zinc-50"
+            className="block w-full min-w-0 rounded-r-xl bg-transparent pl-0.5 pr-3 text-sm text-fg outline-none"
           />
         </div>
         {state?.fieldErrors?.slug && (
-          <p id="slug-error" className="mt-1 text-sm text-red-600 dark:text-red-400">
+          <p id="slug-error" className="mt-1 text-sm text-danger">
             {state.fieldErrors.slug}
           </p>
         )}

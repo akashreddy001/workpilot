@@ -164,6 +164,7 @@ test("a newly assigned task has a dot on Today until it's opened", async ({ page
   await expect(sheet(page).getByRole("heading", { name: title })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(main(page).getByRole("link", { name: title, exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard$/);
   await page.reload();
   await expect(main(page).getByRole("link", { name: title, exact: true })).toBeVisible();
 });

@@ -1,21 +1,14 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 
+import { StatusDot } from "@/components/app/status-dot";
 import { PriorityIcon } from "@/components/app/work-items";
 import { Card, EmptyState } from "@/components/ui/display";
 import { cn } from "@/lib/cn";
-import { PRIORITY_LABEL, STATUS_LABEL, isOpen, type TaskStatus } from "@/lib/dashboard/logic";
+import { PRIORITY_LABEL, STATUS_LABEL, isOpen } from "@/lib/dashboard/logic";
 import { dayLabel, weekLabel, type Week } from "@/lib/tasks/board";
 import { WEEKDAYS, groupByDay, monthLabel, splitDay, type CalendarMode, type MonthGrid } from "@/lib/tasks/calendar";
 import type { TaskListItem } from "@/lib/tasks/queries";
-
-const STATUS_DOT: Record<TaskStatus, string> = {
-  todo: "bg-line-strong",
-  in_progress: "bg-info",
-  in_review: "bg-accent",
-  done: "bg-success",
-  cancelled: "bg-subtle",
-};
 
 type Props = {
   mode: CalendarMode;
@@ -46,15 +39,15 @@ function Chip({ t, today, wrap = false }: { t: TaskListItem; today: string; wrap
         href={`/tasks/${t.id}`}
         title={`${t.projectKey}-${t.number} ${t.title}, ${details(t, today)}`}
         className={cn(
-          "flex min-w-0 gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+          "flex min-w-0 gap-1.5 rounded-lg px-1.5 py-1 text-xs transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
           // Overdue: a red outline on a red tint; the text keeps full contrast.
-          overdue ? "bg-danger-soft text-fg ring-1 ring-inset ring-danger/60" : "bg-surface-2 text-fg",
+          overdue ? "bg-danger/15 text-fg" : "bg-surface-2 text-fg",
           finished && "text-muted line-through decoration-1",
           wrap ? "flex-wrap items-center gap-y-0.5" : "items-center",
         )}
       >
-        <span className={cn("size-2 shrink-0 rounded-full", STATUS_DOT[t.status])} aria-hidden />
-        <span className="shrink-0 font-mono text-[11px]">
+        <StatusDot status={t.status} />
+        <span className="shrink-0 text-[11px] tabular-nums">
           {t.projectKey}-{t.number}
         </span>
         {/* Week view has room: titles wrap instead of being cut off. */}
@@ -73,11 +66,11 @@ function Legend() {
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted" aria-label="Status colours">
       {(["todo", "in_progress", "in_review", "done"] as const).map((s) => (
         <li key={s} className="inline-flex items-center gap-1.5">
-          <span className={cn("size-2 rounded-full", STATUS_DOT[s])} aria-hidden /> {STATUS_LABEL[s]}
+          <StatusDot status={s} /> {STATUS_LABEL[s]}
         </li>
       ))}
       <li className="inline-flex items-center gap-1.5">
-        <span className="h-3 w-4 rounded bg-danger-soft ring-1 ring-inset ring-danger/60" aria-hidden /> Overdue
+        <span className="h-3 w-4 rounded bg-danger/15" aria-hidden /> Overdue
       </li>
     </ul>
   );
@@ -93,28 +86,18 @@ export function TaskCalendar({ mode, grid, week, rows, capped, today, links }: P
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
-          <Link href={links.prev} className="inline-flex size-8 items-center justify-center rounded-lg text-muted ring-1 ring-line hover:bg-surface-hover hover:text-fg" aria-label={`Previous ${navLabel}`}>
-            <ChevronLeft className="size-4" aria-hidden />
-          </Link>
-          <Link href={links.today} className="rounded-lg px-3 py-1.5 text-sm font-medium ring-1 ring-line hover:bg-surface-hover">
-            Today
-          </Link>
-          <Link href={links.next} className="inline-flex size-8 items-center justify-center rounded-lg text-muted ring-1 ring-line hover:bg-surface-hover hover:text-fg" aria-label={`Next ${navLabel}`}>
-            <ChevronRight className="size-4" aria-hidden />
-          </Link>
+        <h2 className="text-[19px] font-semibold tracking-[-0.022em]" aria-live="polite">{title}</h2>
+        <div className="td-wnav tk-nav">
+          <Link href={links.prev} className="orb" aria-label={`Previous ${navLabel}`}><ChevronLeft aria-hidden /></Link>
+          <Link href={links.today} className="td-tbtn">Today</Link>
+          <Link href={links.next} className="orb" aria-label={`Next ${navLabel}`}><ChevronRight aria-hidden /></Link>
         </div>
-        <h2 className="text-base font-semibold" aria-live="polite">{title}</h2>
-        <div className="ml-auto flex rounded-lg bg-surface-2 p-0.5 ring-1 ring-line" role="group" aria-label="Calendar range">
+        <div className="pj-seg" role="group" aria-label="Calendar range">
           {(["month", "week"] as const).map((m) => (
             <Link
               key={m}
               href={m === "month" ? links.month : links.week}
               aria-current={mode === m ? "page" : undefined}
-              className={cn(
-                "rounded-md px-2.5 py-1 text-sm font-medium",
-                mode === m ? "bg-surface text-fg shadow-sm ring-1 ring-line" : "text-muted hover:text-fg",
-              )}
             >
               {m === "month" ? "Month" : "Week"}
             </Link>
@@ -123,16 +106,16 @@ export function TaskCalendar({ mode, grid, week, rows, capped, today, links }: P
       </div>
 
       {capped && (
-        <p role="status" className="rounded-lg bg-warning-soft px-3 py-2 text-sm text-warning">
+        <p role="status" className="rounded-xl bg-warning-soft px-3 py-2 text-sm text-warning">
           Showing the first 1,000 tasks in this range. Use the filters to narrow it down.
         </p>
       )}
 
       {/* Wider screens: the grid. */}
-      <Card className="hidden overflow-hidden sm:block">
-        <div className="grid grid-cols-7 border-b border-line bg-surface-2 text-xs font-medium text-muted" aria-hidden>
+      <Card key={title} className="tk-in hidden overflow-hidden sm:block">
+        <div className="grid grid-cols-7 border-b border-line text-xs font-medium text-muted" aria-hidden>
           {WEEKDAYS.map((d) => (
-            <div key={d} className="px-2 py-1.5">{d}</div>
+            <div key={d} className="px-2.5 py-2">{d}</div>
           ))}
         </div>
         <ol className="grid grid-cols-7" aria-label={title}>
@@ -145,7 +128,7 @@ export function TaskCalendar({ mode, grid, week, rows, capped, today, links }: P
                 key={day}
                 aria-label={`${dayLabel(day)}${isToday ? ", today" : ""}: ${list.length} ${list.length === 1 ? "task" : "tasks"}`}
                 className={cn(
-                  "min-w-0 border-b border-r border-line p-1.5 [&:nth-child(7n)]:border-r-0",
+                  "min-w-0 border-b border-r border-line p-1.5 [&:nth-child(7n)]:border-r-0 [&:nth-last-child(-n+7)]:border-b-0",
                   mode === "month" ? "min-h-28" : "min-h-72",
                   !inMonth && "bg-surface-2/50",
                 )}
@@ -190,7 +173,7 @@ export function TaskCalendar({ mode, grid, week, rows, capped, today, links }: P
             {agendaDays.map(({ day }) => (
               <li key={day}>
                 <Card className="overflow-hidden">
-                  <h3 className={cn("border-b border-line px-4 py-2 text-sm font-medium", day === today && "text-accent")}>
+                  <h3 className={cn("px-4 pb-1 pt-3 text-[13px] font-semibold text-muted", day === today && "text-accent")}>
                     {dayLabel(day)}
                     {day === today && " · Today"}
                   </h3>
@@ -198,13 +181,13 @@ export function TaskCalendar({ mode, grid, week, rows, capped, today, links }: P
                     {byDay.get(day)!.map((t) => {
                       const overdue = isOpen(t.status) && t.dueDate! < today;
                       return (
-                        <li key={t.id} className="relative flex items-center gap-3 px-4 py-2.5">
+                        <li key={t.id} className="ui-row flex items-center gap-3 px-4 py-2.5">
                           <PriorityIcon priority={t.priority} />
                           <div className="min-w-0 flex-1">
                             <Link
                               href={`/tasks/${t.id}`}
                               className={cn(
-                                "block truncate text-sm font-medium after:absolute after:inset-0",
+                                "block truncate text-[15px] font-medium after:absolute after:inset-0",
                                 !isOpen(t.status) && "text-muted line-through",
                               )}
                             >
@@ -212,8 +195,8 @@ export function TaskCalendar({ mode, grid, week, rows, capped, today, links }: P
                               <span className="sr-only">, {t.projectKey}-{t.number}, {details(t, today)}</span>
                             </Link>
                             <p className="mt-0.5 flex items-center gap-2 text-xs text-muted">
-                              <span className={cn("size-2 rounded-full", STATUS_DOT[t.status])} aria-hidden />
-                              <span className="font-mono">{t.projectKey}-{t.number}</span>
+                              <StatusDot status={t.status} />
+                              <span className="tabular-nums">{t.projectKey}-{t.number}</span>
                               <span>{STATUS_LABEL[t.status]}</span>
                               {overdue && <span className="font-medium text-danger">Overdue</span>}
                             </p>

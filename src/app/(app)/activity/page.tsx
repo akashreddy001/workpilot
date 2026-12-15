@@ -25,7 +25,7 @@ async function Feed({ searchParams }: { searchParams: Search }) {
   // to members of this workspace either way.)
   if (!isManager(actor)) {
     return (
-      <div className="max-w-3xl space-y-6">
+      <div className="ui-page ui-narrow">
         <PageHeader title="Activity" />
         <Card>
           <EmptyState
@@ -48,7 +48,7 @@ async function Feed({ searchParams }: { searchParams: Search }) {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="ui-page ui-narrow">
       <PageHeader title="Activity" description={`Everything that changed in ${workspace.name}, newest first.`} />
       {page.items.length === 0 ? (
         <Card>
@@ -57,7 +57,7 @@ async function Feed({ searchParams }: { searchParams: Search }) {
       ) : (
         groups.map((g) => (
           <section key={g.day} aria-label={g.day}>
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-subtle">{g.day}</h2>
+            <h2 className="mx-1 mb-2.5 text-[19px] font-semibold tracking-[-0.022em] text-fg">{g.day}</h2>
             <Card className="p-5 sm:p-6">
               <ol>
                 {g.items.map((a, i) => (
@@ -70,9 +70,9 @@ async function Feed({ searchParams }: { searchParams: Search }) {
       )}
       {(before || page.next) && (
         <nav aria-label="Activity pages" className="flex justify-between text-sm">
-          {before ? <Link href="/activity" className="font-medium text-accent hover:underline">Newest</Link> : <span />}
+          {before ? <Link href="/activity" className="td-tbtn">Newest</Link> : <span />}
           {page.next && (
-            <Link href={`/activity?before=${encodeURIComponent(page.next)}`} className="font-medium text-accent hover:underline">
+            <Link href={`/activity?before=${encodeURIComponent(page.next)}`} className="td-tbtn">
               Older
             </Link>
           )}
@@ -84,7 +84,7 @@ async function Feed({ searchParams }: { searchParams: Search }) {
 
 export default function ActivityPage({ searchParams }: { searchParams: Search }) {
   return (
-    <Suspense fallback={<div className="max-w-3xl space-y-6"><Skeleton className="h-8 w-40" /><Skeleton className="h-96 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-40" /><Skeleton className="h-96 rounded-[18px]" /></div>}>
       <Feed searchParams={searchParams} />
     </Suspense>
   );

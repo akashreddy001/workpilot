@@ -1,24 +1,6 @@
 /* The Today page, from the approved prototype. Shared colours and easings: panel.css. */
-:root {
-  --late: light-dark(#c62d27, #ff6b5f);
-  --soon: light-dark(#965a00, #ffb340);
-  --st-todo: light-dark(#d1d1d6, #48484a);
-  --card: 0 0 0 .5px var(--hair), 0 1px 2px rgba(0, 0, 0, .03), 0 6px 20px -12px rgba(0, 0, 0, .12);
-  --card-hi: 0 0 0 .5px var(--hair), 0 2px 6px -2px rgba(0, 0, 0, .05), 0 22px 48px -24px rgba(0, 0, 0, .22);
-}
-
-.td-head { display: flex; align-items: flex-end; gap: 20px; padding: 6px 0 22px; }
-.td-head > div:first-child { flex: 1; min-width: 0; }
-.td-eyebrow { margin-bottom: 4px; font-size: 13px; font-weight: 500; color: var(--muted); }
-.td-head h1 { font-size: 34px; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; overflow-wrap: anywhere; }
-.td-lead { margin-top: 6px; font-size: 16px; letter-spacing: -.015em; color: var(--muted); }
-.td-lead b { font-weight: 500; color: var(--fg); }
 .td-cols { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 32px; align-items: start; }
 .td-rail { position: sticky; top: 78px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.td-stack > *, .td-rail > *, .td-head > * { animation: wp-rise .45s cubic-bezier(.2, .8, .2, 1) backwards; }
-.td-stack > :nth-child(2) { animation-delay: .04s; }
-.td-stack > :nth-child(3) { animation-delay: .08s; }
-.td-stack > :nth-child(n+4) { animation-delay: .12s; }
 .td-footnote { margin-top: 24px; text-align: center; font-size: 13px; color: var(--muted); }
 .td-footnote a { color: var(--accent); }
 
@@ -37,20 +19,7 @@
 .td-pring i.in_review { background: var(--st-rev); }
 .td-pring i.in_progress { background: var(--st-prog); }
 
-/* ---------- Buttons ---------- */
-.td-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; height: 36px; padding: 0 16px; border-radius: 999px; font-size: 14px; font-weight: 500; white-space: nowrap; transition: scale .45s var(--ease-spring), filter .2s, box-shadow .4s var(--ease-apple), height .6s var(--ease-spring), padding .6s var(--ease-spring), font-size .6s var(--ease-spring), opacity .2s; }
-.td-btn:active { scale: .96; }
-.td-btn:disabled { opacity: .55; }
-.td-btn.pri { background: var(--accent-solid); color: #fff; box-shadow: 0 1px 2px color-mix(in srgb, var(--accent-solid) 30%, transparent); }
-.td-btn.sec { background: var(--fill); }
-.td-btn.tint { background: var(--accent-soft); color: var(--accent-soft-fg); }
-.td-btn.sm { height: 32px; padding: 0 13px; font-size: 13.5px; }
-.td-btn.lg { height: 44px; padding: 0 22px; font-size: 15px; }
-.td-tbtn { display: inline-flex; align-items: center; min-height: 36px; padding: 0 6px; border-radius: 8px; font-size: 14px; font-weight: 500; color: var(--accent); white-space: nowrap; }
 @media (hover: hover) {
-  .td-btn:hover { filter: brightness(1.05); }
-  .td-btn.pri:hover { box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--accent-solid) 60%, transparent); }
-  .td-tbtn:hover { text-decoration: underline; text-underline-offset: 3px; }
   .td-focus:hover .td-btn.big { height: 54px; padding: 0 36px; font-size: 16.5px; box-shadow: 0 16px 34px -14px color-mix(in srgb, var(--accent-solid) 85%, transparent); }
 }
 
@@ -226,7 +195,6 @@ body:has(.td-dlg[open]) .wp-toasts:not(.in-panel), body:has(.wp-sheet[open]) .td
 }
 
 @media (pointer: coarse) {
-  .td-btn, .td-btn.sm, .td-tbtn { min-height: 44px; }
   .td-gh .td-tbtn { min-height: 44px; margin-block: -14px; }
   .td-wnav .orb, .td-fnav button { width: 44px; height: 44px; }
   .td-fnav { margin-block: -13px; }
@@ -237,9 +205,6 @@ body:has(.td-dlg[open]) .wp-toasts:not(.in-panel), body:has(.wp-sheet[open]) .td
   .td-rail { position: static; }
 }
 @media (max-width: 767px) {
-  .td-head { padding: 0 2px 16px; }
-  .td-head h1 { font-size: 30px; }
-  .td-lead { font-size: 15px; }
   .td-pring svg { width: 44px; height: 44px; }
   .td-pring small, .td-pring p { display: none; }
   .td-focus { padding: 18px; border-radius: 20px; }

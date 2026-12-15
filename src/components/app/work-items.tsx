@@ -18,7 +18,6 @@ import {
   STATUS_LABEL,
   dueLabel,
   dueState,
-  isOpen,
   progressPercent,
   timeAgo,
   type TaskPriority,
@@ -27,13 +26,9 @@ import {
 import type {
   ProjectHealth,
   RecentComment,
-  TaskSummary,
   Workload,
 } from "@/lib/dashboard/queries";
 
-import type { Label } from "@/lib/labels/logic";
-
-import { LabelChips } from "./label-chip";
 import { ROLE_LABEL } from "./nav";
 
 // ---------- Small pieces ----------
@@ -134,7 +129,7 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
       <div
         className={cn(
           "h-full rounded-full transition-[width] duration-500",
-          value === 100 ? "bg-success" : "bg-accent",
+          value === 100 ? "bg-[var(--st-done)]" : "bg-accent-solid",
         )}
         style={{ width: `${value}%` }}
       />
@@ -148,86 +143,18 @@ export function ProgressBar({ value, label }: { value: number; label: string }) 
  * works in a wide main column and a narrow side column.
  */
 export function ItemList({ children }: { children: ReactNode }) {
-  return <ul className="@container divide-y divide-line">{children}</ul>;
+  return <ul className="@container mt-2 divide-y divide-line">{children}</ul>;
 }
 
 // ---------- Rows ----------
 
-export function TaskRow({
-  task,
-  today,
-  showAssignee = true,
-  labels,
-  checklist,
-  leading,
-}: {
-  task: TaskSummary;
-  today: string;
-  showAssignee?: boolean;
-  /** Optional (task list): the task's labels and checklist progress. */
-  labels?: Label[];
-  checklist?: { done: number; total: number };
-  /** Optional control before the row (bulk edit's checkbox); sits above the row link. */
-  leading?: ReactNode;
-}) {
-  return (
-    <li className="relative flex items-center gap-3 px-5 py-3 transition-colors hover:bg-surface-hover/60">
-      {leading}
-      <PriorityIcon priority={task.priority} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-fg">
-          {/* The link covers the whole row (after:inset-0) for a big click target. */}
-          <Link
-            href={`/tasks/${task.id}`}
-            className="after:absolute after:inset-0 hover:underline focus-visible:outline-none focus-visible:after:ring-4 focus-visible:after:ring-[var(--ring)]"
-          >
-            {task.title}
-          </Link>
-        </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-          <span className="font-mono">
-            {task.projectKey}-{task.number}
-          </span>
-          <span aria-hidden className="hidden @md:inline">·</span>
-          <span className="hidden truncate @md:inline">{task.projectName}</span>
-          {/* Narrow cards: due date moves under the title. Visibility is set
-              on a wrapper, because DueText itself is always inline-flex. */}
-          <span className="@md:hidden">
-            <DueText due={task.dueDate} today={today} open={isOpen(task.status)} />
-          </span>
-          <ChecklistBadge progress={checklist} />
-          {labels && labels.length > 0 && <LabelChips labels={labels} />}
-        </p>
-      </div>
-      <div className="hidden shrink-0 @lg:block">
-        <StatusBadge status={task.status} />
-      </div>
-      <span className="hidden shrink-0 @md:inline-flex">
-        <DueText due={task.dueDate} today={today} open={isOpen(task.status)} />
-      </span>
-      {showAssignee && (
-        <span className="hidden shrink-0 @md:inline-flex" title={task.assigneeName ?? "Unassigned"}>
-          {task.assigneeName ? (
-            <Avatar name={task.assigneeName} size="sm" />
-          ) : (
-            <span className="inline-flex size-6 items-center justify-center rounded-full border border-dashed border-line-strong text-[10px] text-subtle">
-              ?
-            </span>
-          )}
-          <span className="sr-only">{task.assigneeName ?? "Unassigned"}</span>
-        </span>
-      )}
-    </li>
-  );
-}
-
 export function ProjectRow({ project, today }: { project: ProjectHealth; today: string }) {
   const pct = progressPercent(project.done, project.total, project.cancelled);
   return (
-    <li className="relative px-5 py-4 transition-colors hover:bg-surface-hover/60">
+    <li className="ui-row px-5 py-4 last:rounded-b-[18px] sm:px-6">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="flex items-center gap-2 text-sm font-medium text-fg">
+          <p className="flex items-center gap-2 text-[15px] font-medium text-fg">
             {/* The link covers the whole row (after:inset-0) for a big click target. */}
             <Link
               href={`/projects/${project.id}`}

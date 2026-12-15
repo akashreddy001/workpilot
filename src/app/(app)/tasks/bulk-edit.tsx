@@ -31,11 +31,11 @@ const BulkContext = createContext<Ctx | null>(null);
 export function BulkCheckbox({ id, label, selectable }: { id: string; label: string; selectable: boolean }) {
   const ctx = useContext(BulkContext);
   if (!ctx?.selecting) return null;
-  if (!selectable) return <span className="size-4 shrink-0" aria-hidden title="You can't change this task" />;
+  if (!selectable) return <span className="ml-2.5 size-[18px] shrink-0" aria-hidden title="You can't change this task" />;
   return (
     <input
       type="checkbox"
-      className="relative z-10 size-4 shrink-0 cursor-pointer accent-[var(--color-accent)]"
+      className="tk-in relative z-10 ml-2.5 size-[18px] shrink-0 cursor-pointer accent-[var(--color-accent)]"
       checked={ctx.selected.has(id)}
       onChange={() => ctx.toggle(id)}
       aria-label={`Select ${label}`}
@@ -129,7 +129,7 @@ export function BulkEdit({
   const n = chosen.length;
   return (
     <BulkContext.Provider value={ctx}>
-      <section aria-label="Bulk edit" className="space-y-3 rounded-xl border border-accent/40 bg-accent-soft/40 p-3">
+      <section aria-label="Bulk edit" className="ui-card tk-in mb-4 space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-medium" aria-live="polite">
             {n} {n === 1 ? "task" : "tasks"} selected
@@ -195,7 +195,7 @@ export function BulkEdit({
 
         {result && <ActionMessage state={result.ok ? { ok: true, message: result.message } : { error: result.error }} />}
         {result?.skipped && result.skipped.length > 0 && (
-          <details className="rounded-lg bg-surface px-3 py-2 text-sm" open={result.skipped.length <= 5}>
+          <details className="rounded-xl bg-surface-2 px-3 py-2 text-sm" open={result.skipped.length <= 5}>
             <summary className="cursor-pointer font-medium">Skipped ({result.skipped.length})</summary>
             <ul className="mt-1 space-y-0.5 text-muted">
               {result.skipped.map((s) => (

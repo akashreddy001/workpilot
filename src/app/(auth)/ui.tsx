@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { buttonClass } from "@/components/ui/button";
 import { controlClass } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 
@@ -16,28 +17,24 @@ export function AuthCard({
   footer: ReactNode;
 }) {
   return (
-    <main className="flex flex-1 items-center justify-center bg-bg px-4 py-12">
-      <div className="w-full max-w-sm">
-        <Link
-          href="/"
-          className="mb-8 block text-center text-lg font-semibold tracking-tight text-fg"
-        >
-          WorkPilot
-        </Link>
-        <div className="rounded-3xl border border-line bg-surface p-6 sm:p-8">
-          <h1 className="text-2xl font-semibold tracking-tight text-fg">
-            {title}
-          </h1>
-          <p className="mt-1 text-sm text-muted">
-            {subtitle}
-          </p>
-          <div className="mt-6">{children}</div>
-        </div>
-        <p className="mt-6 text-center text-sm text-muted">
-          {footer}
-        </p>
+    <main className="ui-solo">
+      <Brand />
+      <div className="ui-sheet">
+        <h1>{title}</h1>
+        <p>{subtitle}</p>
+        <div className="mt-6">{children}</div>
       </div>
+      <p className="mt-6 text-center text-sm text-muted">{footer}</p>
     </main>
+  );
+}
+
+/** The name above a page outside the app. */
+export function Brand() {
+  return (
+    <Link href="/" className="ui-brand">
+      <span aria-hidden>W</span> WorkPilot
+    </Link>
   );
 }
 
@@ -93,15 +90,11 @@ export function SubmitButton({
   children: ReactNode;
   variant?: "primary" | "secondary";
 }) {
-  const look =
-    variant === "primary"
-      ? "bg-accent-solid text-accent-fg hover:bg-accent-solid-hover"
-      : "border border-line bg-surface text-fg hover:border-line-strong hover:bg-surface-hover";
   return (
     <button
       type="submit"
       disabled={pending}
-      className={`flex h-11 w-full items-center justify-center rounded-full px-5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-60 ${look}`}
+      className={buttonClass(variant, "md", "h-11 w-full text-[15px]")}
     >
       {children}
     </button>

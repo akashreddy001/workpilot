@@ -3,10 +3,10 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { Badge, Card, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
+import { ScrollRow } from "@/components/ui/scroll-row";
 import { ADMIN_PAGE_SIZE, listAuditLog } from "@/lib/admin/queries";
 import { AUDIT_ACTIONS, AUDIT_ACTION_LABEL, auditQuerySchema } from "@/lib/admin/schemas";
 import { requireSuperAdmin } from "@/lib/auth/platform";
-import { cn } from "@/lib/cn";
 
 import { Pager, fmtDateTime } from "../list-controls";
 
@@ -20,9 +20,10 @@ async function Audit({ searchParams }: { searchParams: Promise<Record<string, st
   const { rows, total } = await listAuditLog(query);
 
   return (
-    <div className="space-y-6">
+    <div className="ui-page">
       <PageHeader title="Audit log" description="Every Super Admin action, newest first. Entries can't be edited or deleted." />
-      <nav aria-label="Filter by action" className="flex flex-wrap gap-2">
+      <ScrollRow aria-label="Filter by action">
+        <div className="pj-seg w-max">
         {[undefined, ...AUDIT_ACTIONS].map((a) => {
           const active = query.action === a;
           return (
@@ -30,16 +31,13 @@ async function Audit({ searchParams }: { searchParams: Promise<Record<string, st
               key={a ?? "all"}
               href={a ? `/admin/audit?action=${a}` : "/admin/audit"}
               aria-current={active ? "page" : undefined}
-              className={cn(
-                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
-                active ? "border-accent bg-accent-soft text-accent-soft-fg" : "border-line text-muted hover:border-line-strong hover:text-fg",
-              )}
             >
               {a ? AUDIT_ACTION_LABEL[a] : "All actions"}
             </Link>
           );
         })}
-      </nav>
+        </div>
+      </ScrollRow>
       <Card className="overflow-hidden">
         {rows.length === 0 ? (
           <EmptyState icon={ShieldAlert} title="No entries" description="Super Admin actions will be recorded here." />
@@ -93,7 +91,7 @@ async function Audit({ searchParams }: { searchParams: Promise<Record<string, st
 
 export default function AdminAuditPage(props: PageProps<"/admin/audit">) {
   return (
-    <Suspense fallback={<div className="space-y-6"><Skeleton className="h-8 w-40" /><Skeleton className="h-80 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page"><Skeleton className="h-8 w-40" /><Skeleton className="h-80 rounded-[18px]" /></div>}>
       <Audit searchParams={props.searchParams} />
     </Suspense>
   );

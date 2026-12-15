@@ -1,6 +1,5 @@
-import { ArrowLeft, Building2 } from "lucide-react";
+import { Building2 } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
 
 import { Card, CardHeader, EmptyState, PageHeader, Skeleton } from "@/components/ui/display";
@@ -19,22 +18,20 @@ async function Departments() {
   const manage = canManageDepartments(actor);
 
   return (
-    <div className="space-y-6">
-      <Link href="/people" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> People
-      </Link>
+    <div className="ui-page ui-narrow">
       <PageHeader
         title="Departments"
+        back={{ href: "/people", label: "Team" }}
         description={manage ? "Group people by team. Assign departments from each person's profile." : "How people are grouped in this workspace."}
       />
 
-      <Card className="max-w-2xl">
+      <Card>
         <CardHeader
           title={`${depts.length} ${depts.length === 1 ? "department" : "departments"}`}
           description={manage ? "Renaming updates everyone's profile. Deleting keeps the people." : undefined}
         />
         {manage && (
-          <div className="border-b border-line p-5">
+          <div className="px-5 pb-5 pt-3 sm:px-6">
             <CreateDepartmentForm />
           </div>
         )}
@@ -45,13 +42,13 @@ async function Departments() {
             description={manage ? "Add your first department above." : "Admins can create departments."}
           />
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-line border-t border-line">
             {depts.map((d) =>
               manage ? (
                 <li key={d.id}><DepartmentRowControls dept={d} /></li>
               ) : (
-                <li key={d.id} className="px-5 py-3">
-                  <p className="text-sm font-medium text-fg">{d.name}</p>
+                <li key={d.id} className="px-5 py-3 sm:px-6">
+                  <p className="text-[15px] font-medium text-fg">{d.name}</p>
                   <p className="text-xs text-muted">{d.memberCount} active {d.memberCount === 1 ? "member" : "members"}</p>
                 </li>
               ),
@@ -65,7 +62,7 @@ async function Departments() {
 
 export default function DepartmentsPage() {
   return (
-    <Suspense fallback={<div className="space-y-6"><Skeleton className="h-8 w-48" /><Skeleton className="h-72 max-w-2xl rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-48" /><Skeleton className="h-72 rounded-[18px]" /></div>}>
       <Departments />
     </Suspense>
   );

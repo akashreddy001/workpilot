@@ -22,8 +22,8 @@ export function GeneralSettingsForm({ name, slug }: { name: string; slug: string
         <Input id="ws-name" name="name" defaultValue={v.name} maxLength={80} invalid={err.name} />
       </Field>
       <Field id="ws-slug" label="Workspace URL" hint="Lowercase letters, numbers and hyphens." error={err.slug}>
-        <div className="flex rounded-lg border border-line shadow-sm focus-within:border-accent focus-within:ring-4 focus-within:ring-[var(--ring)]">
-          <span className="flex items-center rounded-l-lg bg-surface-2 px-3 text-sm text-muted">workpilot/</span>
+        <div className="flex rounded-xl border border-transparent bg-surface-2 transition-[background-color,border-color,box-shadow] duration-200 focus-within:border-accent focus-within:bg-surface focus-within:ring-4 focus-within:ring-[var(--ring)]">
+          <span className="flex items-center pl-3.5 text-sm text-muted">workpilot/</span>
           <input
             id="ws-slug"
             name="slug"
@@ -31,7 +31,7 @@ export function GeneralSettingsForm({ name, slug }: { name: string; slug: string
             maxLength={48}
             aria-invalid={err.slug ? true : undefined}
             aria-describedby={err.slug ? "ws-slug-error" : "ws-slug-hint"}
-            className="block w-full min-w-0 rounded-r-lg bg-surface px-3 py-2 text-sm text-fg outline-none"
+            className="block w-full min-w-0 rounded-r-xl bg-transparent py-2 pl-0.5 pr-3 text-sm text-fg outline-none"
           />
         </div>
       </Field>

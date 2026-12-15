@@ -7,12 +7,11 @@ type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md";
 
 const base =
-  "inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--ring)] [&_svg]:size-4 [&_svg]:shrink-0";
+  "inline-flex items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-[background-color,color,box-shadow,scale] duration-300 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--ring)] [&_svg]:size-4 [&_svg]:shrink-0";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-accent-solid text-accent-fg hover:bg-accent-solid-hover",
-  secondary:
-    "border border-line bg-surface text-fg hover:border-line-strong hover:bg-surface-hover",
+  primary: "bg-accent-solid text-accent-fg shadow-[0_1px_2px_color-mix(in_srgb,var(--accent-solid)_30%,transparent)] hover:shadow-[0_6px_16px_-6px_color-mix(in_srgb,var(--accent-solid)_60%,transparent)] hover:brightness-105",
+  secondary: "bg-[var(--fill)] text-fg hover:bg-surface-hover",
   ghost: "text-muted hover:bg-surface-hover hover:text-fg",
   danger: "bg-danger-solid text-white hover:bg-danger-solid-hover",
 };

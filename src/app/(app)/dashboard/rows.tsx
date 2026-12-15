@@ -4,10 +4,13 @@ import { ListChecks, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { LabelChips } from "@/components/app/label-chip";
 import { StatusDot } from "@/components/app/status-dot";
+import { PriorityIcon } from "@/components/app/work-items";
 import { Avatar } from "@/components/ui/display";
 import { STATUS_LABEL } from "@/lib/dashboard/logic";
 import { dueMark, type TaskGroup, type TodayTask } from "@/lib/dashboard/today";
+import type { Label } from "@/lib/labels/logic";
 import type { AssigneeOption } from "@/lib/projects/queries";
 
 import { reviewTaskAction } from "../tasks/actions";
@@ -61,6 +64,10 @@ export type RowOptions = {
   review?: boolean | string[];
   /** Leave the project's name out, on its own page. */
   noProject?: boolean;
+  /** On the full task list: its number, a high priority and its labels. */
+  labels?: Label[];
+  /** Before the row: bulk edit's checkbox. */
+  leading?: ReactNode;
   /** Who each project's work can go to: shows Assign where there is someone. */
   assign?: Record<string, AssigneeOption[]>;
 };
@@ -90,7 +97,7 @@ export function ReviewButtons({ task, small }: { task: TodayTask; /** On a phone
   );
 }
 
-export function TaskRow({ task, me, today, who, status, review, assign, noProject }: RowOptions & { task: TodayTask; me: string; today: string }) {
+export function TaskRow({ task, me, today, who, status, review, assign, noProject, labels, leading }: RowOptions & { task: TodayTask; me: string; today: string }) {
   const [run, pending] = useRun();
   const mine = task.assigneeId === me;
   const people = assign?.[task.projectId] ?? [];
@@ -117,15 +124,19 @@ export function TaskRow({ task, me, today, who, status, review, assign, noProjec
 
   return (
     <li className="td-row" data-glide={task.id}>
+      {leading}
       <StatusRing task={task} mine={mine} start={start} starting={pending} />
       <div className="td-main">
         <Link href={`/tasks/${task.id}`} className="td-t">{mine && task.isNew && <span className="td-new mr-1.5 inline-block align-[2px]"><span className="sr-only">New: </span></span>}{task.title}</Link>
         <p className="td-m">
+          {labels && <span className="tabular-nums">{task.key}</span>}
+          {labels && (task.priority === "urgent" || task.priority === "high") && <span><PriorityIcon priority={task.priority} /></span>}
           {status && task.status !== "in_review" && <span><StatusDot status={task.status} /> {STATUS_LABEL[task.status]}</span>}
           {who && (task.assigneeName ? <span><Avatar name={task.assigneeName} seed={task.assigneeId ?? undefined} size="sm" className="size-[18px] text-[8px]" /> {task.assigneeName}</span> : <span>Unassigned</span>)}
           {!noProject && <span className={who || status ? "hide-m" : undefined}>{task.projectName}</span>}
           {task.items > 0 && <span><ListChecks aria-hidden /> {task.itemsDone}/{task.items}<span className="sr-only"> checklist items done</span></span>}
           {task.comments > 0 && !status && <span><MessageSquare aria-hidden /> {task.comments}<span className="sr-only"> {task.comments === 1 ? "comment" : "comments"}</span></span>}
+          {labels && labels.length > 0 && <span className="hide-m"><LabelChips labels={labels} /></span>}
         </p>
         {mine && task.sentBack?.note && <p className="td-note"><b>{first(task.sentBack.by ?? "Reviewer")}:</b> {task.sentBack.note}</p>}
       </div>

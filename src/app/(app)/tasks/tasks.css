@@ -1,0 +1,13 @@
+/* All tasks: the bar above the views, the board and the calendar. Shared pieces: globals.css, today.css, projects.css. */
+.tk-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tk-in { animation: wp-rise .4s cubic-bezier(.2, .8, .2, 1) backwards; }
+.tk-board { margin-top: 0; }
+.tk-over { background: color-mix(in srgb, var(--accent-soft) 70%, transparent); box-shadow: inset 0 0 0 2px var(--accent-solid); }
+.tk-mv { position: relative; z-index: 1; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 999px; background: var(--fill); color: var(--fg); transition: scale .45s var(--ease-spring), opacity .2s; }
+.tk-mv:disabled { opacity: .3; }
+.tk-mv:not(:disabled):active { scale: .92; }
+.tk-nav .orb { color: var(--muted); }
+@media (hover: hover) { .tk-mv:not(:disabled):hover { scale: 1.1; } }
+@media (pointer: coarse) { .tk-mv { width: 44px; height: 44px; } }
+@media (max-width: 767px) { .tk-bar { flex-direction: column-reverse; align-items: stretch; } .tk-bar > .pj-seg { align-self: flex-start; } }
+@media (prefers-reduced-motion: reduce) { .tk-in, .tk-mv { animation: none; transition: none; } }

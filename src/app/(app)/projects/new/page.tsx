@@ -1,6 +1,4 @@
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -26,11 +24,8 @@ async function NewProject() {
   });
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <Link href="/projects" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> Projects
-      </Link>
-      <PageHeader title="New project" description="Projects group related tasks with an owner and a deadline." />
+    <div className="ui-page ui-narrow">
+      <PageHeader title="New project" back={{ href: "/projects", label: "Projects" }} description="Projects group related tasks with an owner and a deadline." />
       <Card className="p-5 sm:p-6">
         <ProjectForm
           action={createProjectAction}
@@ -47,7 +42,7 @@ async function NewProject() {
 
 export default function NewProjectPage() {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-2xl space-y-6"><Skeleton className="h-8 w-48" /><Skeleton className="h-[30rem] rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-48" /><Skeleton className="h-[30rem] rounded-[18px]" /></div>}>
       <NewProject />
     </Suspense>
   );

@@ -241,6 +241,20 @@ test.describe("working on a task", () => {
     await expect(side.getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
   });
 
+  test("a manager can't review an admin's task, even in their own department (0026)", async ({ page }) => {
+    await signIn(page, f().manager.email);
+    // Today: nothing for them to review; the task is only listed as waiting for someone else.
+    await expect(page.getByRole("main")).toContainText("No reviews waiting");
+    await page.goto("/tasks?view=review");
+    await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("Admin quarterly summary");
+    await page.goto(`/tasks/${f().adminTaskId}`);
+    await expect(page.getByRole("heading", { name: "Admin quarterly summary" })).toBeVisible();
+    const side = panel(page);
+    await expect(side).toContainText("Waiting for a reviewer.");
+    await expect(side.getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
+  });
+
   test("attach a file (browser to Storage, allowed by the CSP) and download it", async ({ page }) => {
     await signIn(page, f().employee.email);
     await page.goto(`/tasks/${f().taskId}`);
@@ -379,6 +393,7 @@ test.describe("reports (Stage 10)", () => {
   test("filters go into the URL, and the CSV download keeps them", async ({ page }) => {
     await signIn(page, f().owner.email);
     await page.goto("/reports");
+    await page.getByRole("button", { name: /^Filter/ }).click();
     await page.getByLabel("Period").selectOption("4w");
     await page.getByRole("combobox", { name: "Project" }).selectOption({ label: "E2E · End to end" });
     await page.getByRole("button", { name: "Apply" }).click();
@@ -534,7 +549,8 @@ test.describe("checklists and labels (Stage 11)", () => {
     await expect(page.getByRole("main").getByText("Launch", { exact: true }).filter({ visible: true })).toHaveCount(1);
 
     await page.goto("/tasks?view=all");
-    await page.getByLabel("Label").selectOption({ label: "Launch" });
+    await page.getByRole("button", { name: /^Filter/ }).click();
+    await page.getByLabel("Label", { exact: true }).selectOption({ label: "Launch" });
     await expect(page).toHaveURL(/label=/);
     await expect(page.getByRole("main").getByRole("link", { name: "Prepare launch notes" })).toBeVisible();
     await expect(page.getByRole("main")).toContainText("1 task");
@@ -703,7 +719,7 @@ test.describe("role workflows (Stage 12)", () => {
     for (const item of ["Reports", "Activity", "Settings"]) await expect(menu.getByRole("menuitem", { name: item })).toBeVisible();
     await page.goto("/settings");
     await expect(page.getByRole("main")).toContainText("Only the workspace owner can delete the workspace.");
-    await expect(page.getByRole("heading", { name: "Danger zone" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Delete workspace" })).toHaveCount(0);
     await page.goto("/people/invites");
     await expect(page.getByLabel("Email address")).toBeVisible();
     await page.goto("/reports");

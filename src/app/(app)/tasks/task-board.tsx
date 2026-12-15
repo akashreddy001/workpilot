@@ -1,17 +1,21 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, GripVertical } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { useOptimistic, useState, useTransition, type DragEvent } from "react";
 
 import { LabelChips } from "@/components/app/label-chip";
-import { ChecklistBadge, DueText, PriorityIcon } from "@/components/app/work-items";
+import { StatusDot } from "@/components/app/status-dot";
+import { ChecklistBadge, PriorityIcon } from "@/components/app/work-items";
+import { Avatar } from "@/components/ui/display";
 import { ActionMessage } from "@/components/ui/feedback";
 import { cn } from "@/lib/cn";
 import type { Label } from "@/lib/labels/logic";
-import { STATUS_LABEL, isOpen } from "@/lib/dashboard/logic";
+import { STATUS_LABEL } from "@/lib/dashboard/logic";
 import { canChangeTaskStatus, isSubmissionLocked, type Actor } from "@/lib/auth/permissions";
 import { BOARD_COLUMNS, neighbourColumn, type BoardStatus } from "@/lib/tasks/board";
+
+import { Mark } from "../dashboard/rows";
 
 import { moveTaskAction } from "./actions";
 
@@ -87,10 +91,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
       <p className="sr-only" role="status" aria-live="polite">{announce}</p>
       {error && <ActionMessage state={{ error }} />}
       {/* Columns scroll sideways on narrow screens instead of squashing. */}
-      {/* relative: the cards' screen-reader-only labels (absolutely positioned)
-          stay inside this scroll area instead of widening the page on phones. */}
-      <div className="relative -mx-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-        <div className="grid min-w-[56rem] grid-cols-4 gap-4">
+      <div className="pj-board tk-board">
           {BOARD_COLUMNS.map((col) => {
             const colCards = shown.filter((c) => c.status === col);
             // Counts come from the server; adjust for optimistic moves in or out.
@@ -107,16 +108,10 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                 }}
                 onDragLeave={() => setOver((o) => (o === col ? null : o))}
                 onDrop={(e) => onDrop(e, col)}
-                className={cn(
-                  "flex min-h-40 flex-col rounded-xl border border-line bg-surface-2/60 p-2 transition-colors",
-                  over === col && "border-accent bg-accent-soft/40",
-                )}
+                className={cn("pj-col", over === col && "tk-over")}
               >
-                <h2 className="flex items-center justify-between px-2 py-1.5 text-sm font-semibold text-fg">
-                  {STATUS_LABEL[col]}
-                  <span className="rounded-full bg-surface px-2 text-xs font-medium text-muted ring-1 ring-line">{total}</span>
-                </h2>
-                <ul className="mt-1 flex flex-1 flex-col gap-2">
+                <h2><StatusDot status={col} /> {STATUS_LABEL[col]}<span>{total}</span></h2>
+                <ul>
                   {colCards.map((c) => {
                     const l = neighbourColumn(c.status, -1);
                     const r = neighbourColumn(c.status, 1);
@@ -136,28 +131,23 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                           setDragId(null);
                           setOver(null);
                         }}
-                        className={cn(
-                          "group rounded-lg border border-line bg-surface p-3 shadow-sm",
-                          movable && "cursor-grab active:cursor-grabbing",
-                          dragId === c.id && "opacity-50",
-                        )}
+                        className={cn("pj-bc tk-in", dragId === c.id && "opacity-50")}
                       >
-                        <div className="flex items-start gap-2">
-                          <PriorityIcon priority={c.priority} />
-                          <Link href={`/tasks/${c.id}`} className="min-w-0 flex-1 text-sm font-medium text-fg hover:underline">
-                            {c.title}
-                          </Link>
-                          {movable && <GripVertical className="size-4 shrink-0 text-subtle opacity-0 group-hover:opacity-100" aria-hidden />}
+                        <div className="pj-bt">
+                          <span className="mr-1 mt-0.5"><PriorityIcon priority={c.priority} /></span>
+                          <Link href={`/tasks/${c.id}`} draggable={false} className={movable ? "cursor-grab active:cursor-grabbing" : undefined}>{c.title}</Link>
                         </div>
-                        <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-                          <span className="font-mono">{c.key}</span>
-                          <DueText due={c.dueDate} today={today} open={isOpen(c.status)} />
+                        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12.5px] text-muted">
+                          <span className="tabular-nums">{c.key}</span>
+                          <Mark task={c} today={today} />
                           <ChecklistBadge progress={c.checklist} />
                         </p>
-                        {c.labels.length > 0 && <LabelChips labels={c.labels} max={2} className="mt-1.5" />}
-                        <div className="mt-2 flex items-center justify-between gap-2">
-                          <span className="truncate text-xs text-subtle">{c.assigneeName ?? "Unassigned"}</span>
-                          {!movable && c.status === "in_review" && <span className="shrink-0 text-xs font-medium text-accent">Awaiting review</span>}
+                        {c.labels.length > 0 && <LabelChips labels={c.labels} max={2} />}
+                        <div className="flex min-h-7 items-center justify-between gap-2 text-[12.5px] text-muted">
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            {c.assigneeName && <Avatar name={c.assigneeName} seed={c.assigneeId ?? undefined} size="sm" className="size-[18px] text-[8px]" />}
+                            <span className="truncate">{c.assigneeName ?? "Unassigned"}</span>
+                          </span>
                           {movable && (
                             <span className="flex shrink-0 gap-1">
                               <button
@@ -165,7 +155,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                                 disabled={!left}
                                 onClick={() => left && move(c, left)}
                                 aria-label={left ? `Move ${c.key} to ${STATUS_LABEL[left]}` : l ? `${c.key} can't move to ${STATUS_LABEL[l]}` : `${c.key} is in the first column`}
-                                className="inline-flex size-7 items-center justify-center rounded-md text-muted ring-1 ring-line hover:bg-surface-hover hover:text-fg disabled:opacity-30"
+                                className="tk-mv"
                               >
                                 <ChevronLeft className="size-4" aria-hidden />
                               </button>
@@ -174,7 +164,7 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                                 disabled={!right}
                                 onClick={() => right && move(c, right)}
                                 aria-label={right ? `Move ${c.key} to ${STATUS_LABEL[right]}` : r ? `${c.key} can't move to ${STATUS_LABEL[r]}` : `${c.key} is in the last column`}
-                                className="inline-flex size-7 items-center justify-center rounded-md text-muted ring-1 ring-line hover:bg-surface-hover hover:text-fg disabled:opacity-30"
+                                className="tk-mv"
                               >
                                 <ChevronRight className="size-4" aria-hidden />
                               </button>
@@ -184,17 +174,16 @@ export function TaskBoard({ cards, counts, today, actor }: { cards: BoardCardVie
                       </li>
                     );
                   })}
-                  {colCards.length === 0 && <li className="px-2 py-6 text-center text-xs text-subtle">No tasks</li>}
+                  {colCards.length === 0 && <li className="pj-none">No tasks</li>}
                 </ul>
                 {total > colCards.length && (
-                  <p className="px-2 pt-2 text-xs text-subtle">
+                  <p className="pj-cut">
                     Showing {colCards.length} of {total}. Use the list or search to find the rest.
                   </p>
                 )}
               </section>
             );
           })}
-        </div>
       </div>
     </div>
   );

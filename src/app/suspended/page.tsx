@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
 import { signOut } from "@/app/(auth)/actions";
+import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/dal";
 import { getUserWorkspaces, isUserSuspended } from "@/lib/workspaces";
 
@@ -31,8 +32,8 @@ async function SuspendedReason() {
 
   return (
     <>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{message}</p>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+      <p className="mt-2 text-sm text-muted">{message}</p>
+      <p className="mt-2 text-sm text-muted">
         {accountSuspended || workspaceSuspended
           ? "Contact WorkPilot support if you think this is a mistake."
           : "Contact your workspace owner or admin to restore access."}
@@ -43,21 +44,14 @@ async function SuspendedReason() {
 
 export default function SuspendedPage() {
   return (
-    <main className="flex flex-1 items-center justify-center bg-zinc-50 px-4 py-12 dark:bg-zinc-950">
-      <div className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 text-center shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-        <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">
-          Access suspended
-        </h1>
+    <main className="ui-solo">
+      <div className="ui-sheet text-center">
+        <h1>Access suspended</h1>
         <Suspense fallback={<div className="h-16" />}>
           <SuspendedReason />
         </Suspense>
         <form action={signOut} className="mt-6">
-          <button
-            type="submit"
-            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-          >
-            Sign out
-          </button>
+          <Button type="submit">Sign out</Button>
         </form>
       </div>
     </main>

@@ -1,126 +1,19 @@
 "use client";
 
-import { ArrowRight, Pencil, Trash2 } from "lucide-react";
+import { Pencil } from "lucide-react";
 import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ActionMessage } from "@/components/ui/feedback";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 
-import {
-  assignTaskAction,
-  deleteTaskAction,
-  setTaskStatusAction,
-  updateTaskDetailsAction,
-} from "../actions";
+import { deleteTaskAction, updateTaskDetailsAction } from "../actions";
+import { MoreMenu } from "./panel-controls";
 
-type Status = "todo" | "in_progress" | "in_review" | "done" | "cancelled";
 type Priority = "low" | "medium" | "high" | "urgent";
 
-const STATUS_OPTIONS: { value: Status; label: string }[] = [
-  { value: "todo", label: "To do" },
-  { value: "in_progress", label: "In progress" },
-  { value: "in_review", label: "In review" },
-  { value: "done", label: "Done" },
-  { value: "cancelled", label: "Cancelled" },
-];
-const PRIORITY_OPTIONS: { value: Priority; label: string }[] = [
-  { value: "urgent", label: "Urgent" },
-  { value: "high", label: "High" },
-  { value: "medium", label: "Medium" },
-  { value: "low", label: "Low" },
-];
-
-// ---------- Status ----------
-
-/**
- * Status changes, as the server allows them for this person (permission
- * model v2): owners and admins get a picker with every allowed status; the
- * assignee gets one button per work step (start, submit for review, back one
- * step). `steps` and `options` come from allowedStatuses() on the server,
- * which the server action checks again.
- */
-export function StatusControl({
-  taskId,
-  status,
-  steps,
-  options,
-  note,
-}: {
-  taskId: string;
-  status: Status;
-  /** Buttons, the first one primary. */
-  steps: { to: Status; label: string }[];
-  /** Picker choices (owners and admins), or null for no picker. */
-  options: Status[] | null;
-  /** Why something isn't offered (e.g. completing your own task). */
-  note?: string;
-}) {
-  const [state, action, pending] = useActionState(setTaskStatusAction, undefined);
-  return (
-    <div className="space-y-2">
-      {steps.map((step, i) => (
-        <form key={step.to} action={action}>
-          <input type="hidden" name="taskId" value={taskId} />
-          <input type="hidden" name="status" value={step.to} />
-          <Button type="submit" variant={i === 0 ? "primary" : "secondary"} className="w-full" disabled={pending}>
-            {step.label}
-            {i === 0 && <ArrowRight aria-hidden />}
-          </Button>
-        </form>
-      ))}
-      {options && options.length > 1 && (
-        /* Keyed so the select shows the saved status after each update. */
-        <form key={status} action={action} className="flex gap-2">
-          <input type="hidden" name="taskId" value={taskId} />
-          <label htmlFor="status-select" className="sr-only">Status</label>
-          <Select id="status-select" name="status" defaultValue={status}>
-            {STATUS_OPTIONS.filter((s) => options.includes(s.value)).map((s) => (
-              <option key={s.value} value={s.value}>{s.label}</option>
-            ))}
-          </Select>
-          <Button type="submit" variant="secondary" disabled={pending}>Set</Button>
-        </form>
-      )}
-      {note && <p className="text-xs text-muted">{note}</p>}
-      <ActionMessage state={state?.error ? state : undefined} />
-    </div>
-  );
-}
-
-// ---------- Assignee ----------
-
-/** Assign, reassign or unassign. Shown to owners and admins only (permission model v2). */
-export function AssigneeControl({
-  taskId,
-  assigneeId,
-  members,
-}: {
-  taskId: string;
-  assigneeId: string | null;
-  members: { userId: string; name: string }[];
-}) {
-  const [assignState, assign, assigning] = useActionState(assignTaskAction, undefined);
-  return (
-    <div className="space-y-2">
-      <form key={assigneeId ?? "none"} action={assign} className="flex gap-2">
-        <input type="hidden" name="taskId" value={taskId} />
-        <label htmlFor="assignee-select" className="sr-only">Assignee</label>
-        <Select id="assignee-select" name="assigneeId" defaultValue={assigneeId ?? ""}>
-          <option value="">Unassigned</option>
-          {members.map((m) => (
-            <option key={m.userId} value={m.userId}>{m.name}</option>
-          ))}
-        </Select>
-        <Button type="submit" variant="secondary" disabled={assigning}>Assign</Button>
-      </form>
-      <ActionMessage state={assignState?.error ? assignState : undefined} />
-    </div>
-  );
-}
-
-// ---------- Title / description / priority / due date ----------
+// ---------- Title and description ----------
 
 export function DetailsEditor({
   taskId,
@@ -145,10 +38,10 @@ export function DetailsEditor({
 
   if (!editing) {
     return (
-      <div className="group relative">
+      <div className="mb-5">
         {children}
         {canEdit && (
-          <Button variant="ghost" size="sm" className="mt-3" onClick={() => setEditing(true)}>
+          <Button variant="ghost" size="sm" className="-ml-2 mt-1" onClick={() => setEditing(true)}>
             <Pencil aria-hidden /> Edit details
           </Button>
         )}
@@ -156,7 +49,7 @@ export function DetailsEditor({
     );
   }
   return (
-    <form key={JSON.stringify(state?.values ?? {})} action={action} className="space-y-4" noValidate>
+    <form key={JSON.stringify(state?.values ?? {})} action={action} className="mb-5 space-y-4" noValidate>
       <input type="hidden" name="taskId" value={taskId} />
       <Field id="title" label="Title" error={err.title}>
         <Input id="title" name="title" defaultValue={v.title} maxLength={200} invalid={err.title} autoFocus />
@@ -164,18 +57,9 @@ export function DetailsEditor({
       <Field id="description" label="Description" error={err.description}>
         <Textarea id="description" name="description" defaultValue={v.description} rows={6} maxLength={5000} invalid={err.description} />
       </Field>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="priority" label="Priority">
-          <Select id="priority" name="priority" defaultValue={v.priority}>
-            {PRIORITY_OPTIONS.map((p) => (
-              <option key={p.value} value={p.value}>{p.label}</option>
-            ))}
-          </Select>
-        </Field>
-        <Field id="dueDate" label="Due date" error={err.dueDate}>
-          <Input id="dueDate" name="dueDate" type="date" defaultValue={v.dueDate} invalid={err.dueDate} />
-        </Field>
-      </div>
+      {/* Changed from the panel's menus; saved here unchanged. */}
+      <input type="hidden" name="priority" value={v.priority} />
+      <input type="hidden" name="dueDate" value={v.dueDate} />
       <ActionMessage state={state?.error ? state : undefined} />
       <div className="flex gap-2">
         <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
@@ -187,14 +71,13 @@ export function DetailsEditor({
 
 // ---------- Delete ----------
 
-export function DeleteTask({ taskId, projectId, label }: { taskId: string; projectId: string; label: string }) {
+/** The panel's "More actions" menu, with the delete confirmation it opens. */
+export function TaskMenu({ projectId, label, canDelete, ...menu }: { taskId: string; projectId: string; label: string; canDelete: boolean; canReview: boolean; canReopen: boolean; inSheet: boolean }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(deleteTaskAction, undefined);
   return (
     <>
-      <Button variant="ghost" size="sm" className="text-danger hover:bg-danger-soft hover:text-danger" onClick={() => setOpen(true)}>
-        <Trash2 aria-hidden /> Delete task
-      </Button>
+      <MoreMenu {...menu} onDelete={canDelete ? () => setOpen(true) : undefined} />
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
@@ -202,7 +85,7 @@ export function DeleteTask({ taskId, projectId, label }: { taskId: string; proje
         description="The task and all of its comments will be permanently deleted. This can't be undone."
         footer={
           <form action={action} className="contents">
-            <input type="hidden" name="taskId" value={taskId} />
+            <input type="hidden" name="taskId" value={menu.taskId} />
             <input type="hidden" name="projectId" value={projectId} />
             <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
             <Button type="submit" variant="danger" disabled={pending}>{pending ? "Deleting…" : "Delete task"}</Button>

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import type { RlsTx } from "@/db/rls";
@@ -23,6 +23,9 @@ export type NotificationItem = {
   dueDate: string | null;
   /** Comment preview with mentions as "@Name" (comment and mention types), or the review note (review types). */
   preview: string | null;
+  commentId: string | null;
+  /** The whole review note (review types). */
+  note: string | null;
 };
 
 export const PAGE_SIZE = 30;
@@ -52,7 +55,7 @@ export async function listNotifications(
   tx: RlsTx,
   userId: string,
   workspaceId: string,
-  opts: { limit?: number; before?: Date; unreadOnly?: boolean } = {},
+  opts: { limit?: number; /** Older than this notification (its id). */ before?: string; unreadOnly?: boolean } = {},
 ): Promise<NotificationItem[]> {
   const rows = await tx
     .select({
@@ -67,6 +70,7 @@ export async function listNotifications(
       taskTitle: tasks.title,
       projectKey: projects.key,
       dueDate: notifications.dueDate,
+      commentId: notifications.commentId,
       commentBody: taskComments.body,
       reviewNote: taskReviews.note,
     })
@@ -80,7 +84,9 @@ export async function listNotifications(
       and(
         eq(notifications.recipientId, userId),
         eq(notifications.workspaceId, workspaceId),
-        opts.before ? lt(notifications.createdAt, opts.before) : undefined,
+        opts.before
+          ? sql`(${notifications.createdAt}, ${notifications.id}) < (select b.created_at, b.id from public.notifications b where b.id = ${opts.before}::uuid)`
+          : undefined,
         opts.unreadOnly ? isNull(notifications.readAt) : undefined,
       ),
     )
@@ -100,6 +106,8 @@ export async function listNotifications(
     taskTitle: r.taskTitle,
     dueDate: r.dueDate,
     preview: r.commentBody ? previewText(r.commentBody, names) : reviewPreview(r.reviewNote),
+    commentId: r.commentId,
+    note: r.reviewNote?.trim() || null,
   }));
 }
 
@@ -154,6 +162,32 @@ export async function markRead(tx: RlsTx, userId: string, workspaceId: string, i
     )
     .returning({ id: notifications.id });
   return rows.length;
+}
+
+/** Is this task newly assigned to this person, and not opened yet? */
+export async function hasUnseenAssignment(tx: RlsTx, userId: string, taskId: string): Promise<boolean> {
+  const rows = await tx
+    .select({ id: notifications.id })
+    .from(notifications)
+    .where(and(eq(notifications.recipientId, userId), eq(notifications.taskId, taskId), eq(notifications.type, "task_assigned"), isNull(notifications.readAt)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** Opening a task: its "assigned to you" notification has served its purpose. */
+export async function markAssignmentSeen(tx: RlsTx, userId: string, workspaceId: string, taskId: string): Promise<void> {
+  await tx
+    .update(notifications)
+    .set({ readAt: sql`now()` })
+    .where(
+      and(
+        eq(notifications.recipientId, userId),
+        eq(notifications.workspaceId, workspaceId),
+        eq(notifications.taskId, taskId),
+        eq(notifications.type, "task_assigned"),
+        isNull(notifications.readAt),
+      ),
+    );
 }
 
 /**

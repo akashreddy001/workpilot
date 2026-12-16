@@ -8,14 +8,13 @@ import { withRls } from "@/db/rls";
 import { projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import type { Actor } from "@/lib/auth/permissions";
-import { todayIso } from "@/lib/dashboard/logic";
+import { listByDay } from "@/lib/dashboard/today-queries";
 import { exportMembers } from "@/lib/people/queries";
 
-import { weekOf } from "./board";
 import { reviewTask, setTaskStatus } from "./mutations";
-import { exportTasks, listBoardTasks, listWeekTasks } from "./queries";
+import { exportTasks, listBoardTasks } from "./queries";
 
-// Board, My week and CSV export queries, under RLS, with a second workspace
+// Board, Today's calendar and CSV export queries, under RLS, with a second workspace
 // to prove isolation.
 
 type Who = "owner" | "emp" | "emp2" | "outsider";
@@ -108,8 +107,8 @@ describe("board", () => {
     // The assignee can't move their own task to Done: submitting is theirs, approving isn't.
     const emp2: Actor = { userId: ids.emp2, role: "member" };
     await expect(as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "done"))).rejects.toThrow(/approve your own task/);
-    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_progress"));
-    await as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_review"));
+    // Nor take it back: submitted work is locked until a reviewer responds (0024).
+    await expect(as("emp2", (tx) => setTaskStatus(tx, emp2, ws, id, "in_progress"))).rejects.toThrow(/locked/);
     const owner: Actor = { userId: ids.owner, role: "owner" };
     // Nobody drops it on Done, not even the owner: it's completed by approving it (0015).
     await expect(as("owner", (tx) => setTaskStatus(tx, owner, ws, id, "done"))).rejects.toThrow(/approving/);
@@ -125,30 +124,21 @@ describe("board", () => {
   });
 });
 
-describe("my week", () => {
-  it("shows my open tasks by day, overdue separately, and what I finished", async () => {
-    const today = todayIso();
-    const week = weekOf(today, today);
-    const inWeek = week.days.find((d) => d >= today)!;
-    await task("Due in week", { due: inWeek });
+describe("Today's calendar", () => {
+  it("a day shows my open tasks due by then, and what I finished that day", async () => {
+    const soon = day(3);
+    await task("Due soon", { due: soon });
     await task("Way overdue", { due: day(-30) });
-    await task("Someone else's", { due: inWeek, assignee: ids.emp2 });
-    await task("Done this week", { status: "done", due: inWeek, completedAt: new Date() });
+    await task("Someone else's", { due: soon, assignee: ids.emp2 });
+    await task("Done soon", { status: "done", due: soon, completedAt: new Date() });
+    await task("Done long ago", { status: "done", due: day(-30), completedAt: new Date() });
     await task("Next month", { due: day(40) });
 
-    const w = await as("emp", (tx) => listWeekTasks(tx, ws, ids.emp, week, today));
-    const due = Object.values(w.byDay).flat().map((t) => t.title);
-    expect(due).toContain("Due in week");
-    expect(due).not.toContain("Someone else's");
-    expect(due).not.toContain("Done this week");
-    expect(due).not.toContain("Next month");
-    expect(w.overdue.map((t) => t.title)).toContain("Way overdue");
-    expect(w.doneThisWeek).toBeGreaterThanOrEqual(1);
-
-    // A past week shows no "overdue" section.
-    const past = weekOf(day(-60), today);
-    const p = await as("emp", (tx) => listWeekTasks(tx, ws, ids.emp, past, today));
-    expect(p.overdue).toHaveLength(0);
+    const titles = (await as("emp", (tx) => listByDay(tx, ws, soon, ids.emp))).tasks.map((t) => t.title);
+    expect(titles).toEqual(expect.arrayContaining(["Due soon", "Done soon", "Way overdue"]));
+    // That day's own tasks come first.
+    expect(titles.indexOf("Due soon")).toBeLessThan(titles.indexOf("Way overdue"));
+    for (const t of ["Someone else's", "Done long ago", "Next month"]) expect(titles).not.toContain(t);
   });
 });
 

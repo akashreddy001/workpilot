@@ -1,6 +1,5 @@
-import { ArrowLeft, MailPlus } from "lucide-react";
+import { MailPlus } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -51,11 +50,8 @@ async function Invitations() {
   const past = invites.filter((i) => i.state === "accepted" || i.state === "revoked");
 
   return (
-    <div className="space-y-6">
-      <Link href="/people" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> People
-      </Link>
-      <PageHeader title="Invitations" description={`Invite people to join ${workspace.name}.`} />
+    <div className="ui-page">
+      <PageHeader title="Invitations" back={{ href: "/people", label: "Team" }} description={`Invite people to join ${workspace.name}.`} />
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
         <Card className="@container">
@@ -63,7 +59,7 @@ async function Invitations() {
             title="Invite someone"
             description="They sign in or create an account with this email, then join with the role you pick."
           />
-          <div className="p-5">
+          <div className="p-5 sm:px-6">
             <InviteForm departments={depts.map((d) => ({ value: d.id, label: d.name }))} roles={invitableRoles(actor)} />
           </div>
         </Card>
@@ -74,9 +70,9 @@ async function Invitations() {
             {open.length === 0 ? (
               <EmptyState icon={MailPlus} title="No open invitations" description="New invitations appear here until they're used." className="py-10" />
             ) : (
-              <ul className="divide-y divide-line">
+              <ul className="mt-2 divide-y divide-line">
                 {open.map((i) => (
-                  <li key={i.id} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center">
+                  <li key={i.id} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:px-6">
                     <InviteSummary invite={i} />
                     <InviteRowActions inviteId={i.id} email={i.email} />
                   </li>
@@ -88,9 +84,9 @@ async function Invitations() {
           {past.length > 0 && (
             <Card>
               <CardHeader title="History" />
-              <ul className="divide-y divide-line">
+              <ul className="mt-2 divide-y divide-line">
                 {past.map((i) => (
-                  <li key={i.id} className="px-5 py-3">
+                  <li key={i.id} className="px-5 py-3 sm:px-6">
                     <InviteSummary invite={i} />
                   </li>
                 ))}
@@ -109,7 +105,7 @@ function InviteSummary({ invite: i }: { invite: InviteRow }) {
   return (
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="min-w-0 max-w-full truncate text-sm font-medium text-fg" title={i.email}>{i.email}</p>
+        <p className="min-w-0 max-w-full truncate text-[15px] font-medium text-fg" title={i.email}>{i.email}</p>
         <Badge tone={s.tone}>{s.label}</Badge>
       </div>
       <p className="mt-0.5 text-xs text-muted">
@@ -124,9 +120,9 @@ export default function InvitationsPage() {
   return (
     <Suspense
       fallback={
-        <div className="space-y-6">
+        <div className="ui-page">
           <Skeleton className="h-8 w-48" />
-          <div className="grid gap-6 xl:grid-cols-[26rem_1fr]"><Skeleton className="h-96 rounded-xl" /><Skeleton className="h-64 rounded-xl" /></div>
+          <div className="grid gap-6 xl:grid-cols-[26rem_1fr]"><Skeleton className="h-96 rounded-[18px]" /><Skeleton className="h-64 rounded-[18px]" /></div>
         </div>
       }
     >

@@ -14,11 +14,9 @@ export function errorReference(error: unknown): string | null {
 export function ErrorPanel({ error, retry }: { error: unknown; retry: () => void }) {
   const ref = errorReference(error);
   return (
-    <div role="alert" className="mx-auto max-w-lg rounded-xl border border-line bg-surface p-6 text-center shadow-sm sm:p-8">
-      <span className="mx-auto inline-flex size-11 items-center justify-center rounded-xl bg-danger-soft text-danger">
-        <TriangleAlert className="size-5" aria-hidden />
-      </span>
-      <h1 className="mt-4 text-lg font-semibold text-fg">Something went wrong</h1>
+    <div role="alert" className="ui-card mx-auto max-w-lg p-6 text-center sm:p-8">
+      <TriangleAlert className="mx-auto size-7 text-danger" strokeWidth={1.8} aria-hidden />
+      <h1 className="mt-3 text-[21px] font-semibold tracking-[-0.02em] text-fg">Something went wrong</h1>
       <p className="mt-1 text-sm text-muted">This page couldn&apos;t load. Your work is saved. Try again, and if it keeps happening, send this reference to your admin.</p>
       {ref && (
         <p className="mt-3 text-xs text-subtle">
@@ -29,7 +27,7 @@ export function ErrorPanel({ error, retry }: { error: unknown; retry: () => void
         <Button onClick={() => retry()}>
           <RotateCw aria-hidden /> Try again
         </Button>
-        <a href="/dashboard" className="inline-flex items-center rounded-lg px-3 text-sm font-medium text-muted hover:text-fg">Go to dashboard</a>
+        <a href="/dashboard" className="td-tbtn">Go to Today</a>
       </div>
     </div>
   );

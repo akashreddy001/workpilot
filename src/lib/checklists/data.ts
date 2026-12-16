@@ -3,7 +3,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { PermissionError, assertAllowed, canEditChecklist, canTickChecklist, type Actor } from "@/lib/auth/permissions";
+import { PermissionError, assertAllowed, canEditChecklist, canTickChecklist, isSubmissionLocked, type Actor, type TaskStatusValue } from "@/lib/auth/permissions";
 
 const SHAPE_MESSAGE = "Only owners and admins can add, rename, reorder or remove checklist items.";
 import { UserFacingError } from "@/lib/people/mutations";
@@ -54,14 +54,15 @@ async function loadTask(tx: RlsTx, workspaceId: string, taskId: string) {
 /**
  * The item's task, checked against the rule for this kind of change:
  * "shape" (rename, reorder, delete) is for owners and admins; "tick" also
- * for the task's assignee (migration 0013).
+ * for the task's assignee (migration 0013), not while it's submitted (0024).
  */
 async function loadEditableItem(tx: RlsTx, actor: Actor, workspaceId: string, itemId: string, kind: "shape" | "tick" = "shape") {
-  const [row] = await tx.execute<{ taskId: string; assigneeId: string | null; reporterId: string | null }>(sql`
-    select c.task_id as "taskId", t.assignee_id as "assigneeId", t.reporter_id as "reporterId"
+  const [row] = await tx.execute<{ taskId: string; assigneeId: string | null; reporterId: string | null; status: TaskStatusValue }>(sql`
+    select c.task_id as "taskId", t.assignee_id as "assigneeId", t.reporter_id as "reporterId", t.status
     from public.task_checklist_items c join public.tasks t on t.id = c.task_id
     where c.id = ${itemId}::uuid and c.workspace_id = ${workspaceId}::uuid`);
   if (!row) throw new UserFacingError("That checklist item no longer exists.");
+  if (kind === "tick" && isSubmissionLocked(actor, row)) throw new PermissionError("This task is being reviewed, so its checklist is locked until a reviewer responds.");
   if (kind === "tick") assertAllowed(canTickChecklist(actor, row), "Only the person assigned to this task, or an owner or admin, can tick its checklist.");
   else assertAllowed(canEditChecklist(actor, row), SHAPE_MESSAGE);
   return row;

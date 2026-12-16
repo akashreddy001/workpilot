@@ -1,4 +1,4 @@
-import { ArrowLeft, Tags } from "lucide-react";
+import { Tags } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -21,12 +21,10 @@ async function Labels() {
   const manage = canManageLabels(actor);
 
   return (
-    <div className="space-y-6">
-      <Link href="/tasks" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> Tasks
-      </Link>
+    <div className="ui-page ui-narrow">
       <PageHeader
         title="Labels"
+        back={{ href: "/tasks", label: "All tasks" }}
         description={
           manage
             ? "Labels sort tasks across projects, such as Bug, Design or Client. Anyone working on a task can add them; managers keep this list tidy."
@@ -34,13 +32,13 @@ async function Labels() {
         }
       />
 
-      <Card className="max-w-2xl">
+      <Card>
         <CardHeader
           title={`${labels.length} ${labels.length === 1 ? "label" : "labels"}`}
           description={manage ? `Up to ${LABELS_PER_WORKSPACE}. Renaming or recolouring updates every task.` : undefined}
         />
         {manage && (
-          <div className="border-b border-line p-5">
+          <div className="px-5 pb-5 pt-3 sm:px-6">
             <CreateLabelForm />
           </div>
         )}
@@ -52,9 +50,9 @@ async function Labels() {
             className="py-10"
           />
         ) : (
-          <ul className="divide-y divide-line">
+          <ul className="divide-y divide-line border-t border-line">
             {labels.map((l) => (
-              <li key={l.id} className="flex items-center gap-3 px-5 py-3">
+              <li key={l.id} className="ui-row flex items-center gap-3 px-5 py-3 last:rounded-b-[18px] sm:px-6">
                 <div className="min-w-0 flex-1">
                   <LabelChip label={l} className="max-w-full text-xs" />
                   <p className="mt-1 text-xs text-muted">
@@ -79,7 +77,7 @@ async function Labels() {
 
 export default function LabelsPage() {
   return (
-    <Suspense fallback={<div className="space-y-6"><Skeleton className="h-8 w-40" /><Skeleton className="h-64 max-w-2xl rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-40" /><Skeleton className="h-64 rounded-[18px]" /></div>}>
       <Labels />
     </Suspense>
   );

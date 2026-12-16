@@ -19,7 +19,7 @@ async function Workspaces({ searchParams }: { searchParams: Promise<Record<strin
   const { rows, total } = await listWorkspacesForAdmin(query);
 
   return (
-    <div className="space-y-6">
+    <div className="ui-page">
       <PageHeader title="Workspaces" description="Opening a workspace is recorded in the audit log." />
       <AdminSearch q={query.q} status={query.status} placeholder="Search by name or URL" />
       <Card className="overflow-hidden">
@@ -71,7 +71,7 @@ async function Workspaces({ searchParams }: { searchParams: Promise<Record<strin
 
 export default function AdminWorkspacesPage(props: PageProps<"/admin/workspaces">) {
   return (
-    <Suspense fallback={<div className="space-y-6"><Skeleton className="h-8 w-48" /><Skeleton className="h-10" /><Skeleton className="h-80 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page"><Skeleton className="h-8 w-48" /><Skeleton className="h-10" /><Skeleton className="h-80 rounded-[18px]" /></div>}>
       <Workspaces searchParams={props.searchParams} />
     </Suspense>
   );

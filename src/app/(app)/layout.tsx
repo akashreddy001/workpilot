@@ -2,32 +2,39 @@ import { eq } from "drizzle-orm";
 import { Suspense, type ReactNode } from "react";
 
 import { AppFrame } from "@/components/app/app-frame";
-import { ROLE_LABEL, navFor } from "@/components/app/nav";
+import { ROLE_LABEL, navFor, tabsFor } from "@/components/app/nav";
 import { Skeleton } from "@/components/ui/display";
 import { withRls } from "@/db/rls";
 import { users } from "@/db/schema";
 import { isSuperAdmin } from "@/lib/auth/platform";
 import { requireActiveWorkspace } from "@/lib/auth/workspace";
+import { canCreateAnyTask } from "@/lib/tasks/create-options";
 import { countUnread, syncDueSoon } from "@/lib/notifications/queries";
+
+import "./shell.css";
+import "./panel.css";
 
 // Loads who the user is and what they can see, then renders the app frame.
 // Redirects to /login, /onboarding or /suspended when needed.
-async function Frame({ children }: { children: ReactNode }) {
+async function Frame({ children, panel }: { children: ReactNode; panel: ReactNode }) {
   const { user, actor, workspace } = await requireActiveWorkspace();
   // Due-soon reminders are created lazily, before counting unread.
   await syncDueSoon(user.id, workspace.id);
-  const [{ profile, unread }, superAdmin] = await Promise.all([
+  const [{ profile, unread, canCreate }, superAdmin] = await Promise.all([
     // Runs as the user under RLS (users_select allows reading your own row).
     withRls(user, async (tx) => {
-      const [[row], unread] = await Promise.all([
+      const [[row], unread, canCreate] = await Promise.all([
         tx.select({ name: users.name }).from(users).where(eq(users.id, user.id)).limit(1),
         countUnread(tx, user.id, workspace.id),
+        canCreateAnyTask(tx, actor, workspace.id),
       ]);
-      return { profile: row, unread };
+      return { profile: row, unread, canCreate };
     }),
     isSuperAdmin(user.id),
   ]);
 
+  const tabs = tabsFor(actor.role);
+  const nav = navFor(actor.role, superAdmin);
   return (
     <AppFrame
       workspace={{ name: workspace.name, roleLabel: ROLE_LABEL[actor.role] }}
@@ -36,8 +43,11 @@ async function Frame({ children }: { children: ReactNode }) {
         name: profile?.name || user.email || "You",
         email: user.email ?? "",
       }}
-      nav={navFor(actor.role, superAdmin)}
+      tabs={tabs}
+      nav={{ ...nav, workspace: nav.workspace.filter((i) => !tabs.some((x) => x.href === i.href)) }}
       unread={unread}
+      canCreate={canCreate}
+      panel={panel}
     >
       {children}
     </AppFrame>
@@ -47,17 +57,8 @@ async function Frame({ children }: { children: ReactNode }) {
 function FrameSkeleton() {
   return (
     <div className="min-h-dvh bg-bg">
-      <div className="fixed inset-y-0 left-0 hidden w-64 border-r border-line bg-surface-2/60 p-4 lg:block">
-        <Skeleton className="h-7 w-32" />
-        <Skeleton className="mt-6 h-14 w-full" />
-        <div className="mt-6 space-y-2">
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-full" />
-        </div>
-      </div>
-      <div className="h-14 border-b border-line bg-surface lg:hidden" />
-      <div className="lg:pl-64">
+      <div className="h-[58px]" />
+      <div>
         <div className="mx-auto max-w-6xl space-y-4 px-4 py-8 sm:px-6 lg:px-8">
           <Skeleton className="h-8 w-56" />
           <Skeleton className="h-4 w-80" />
@@ -73,10 +74,10 @@ function FrameSkeleton() {
   );
 }
 
-export default function AppLayout({ children }: { children: ReactNode }) {
+export default function AppLayout({ children, panel }: { children: ReactNode; panel: ReactNode }) {
   return (
     <Suspense fallback={<FrameSkeleton />}>
-      <Frame>{children}</Frame>
+      <Frame panel={panel}>{children}</Frame>
     </Suspense>
   );
 }

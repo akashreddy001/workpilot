@@ -21,7 +21,8 @@ import { labelsForTasks, listLabels } from "@/lib/labels/data";
 import { listNotifications, listNotificationTarget } from "@/lib/notifications/queries";
 import { getMember, listDepartments, listMembers } from "@/lib/people/queries";
 import { directoryQuerySchema } from "@/lib/people/schemas";
-import { getProject, listProjectTasks } from "@/lib/projects/queries";
+import { listProjectWork } from "@/lib/projects/board";
+import { getProject } from "@/lib/projects/queries";
 import { getReportSummary, getWorkloadReport } from "@/lib/reports/queries";
 import { getTask, listComments, listTasks } from "@/lib/tasks/queries";
 import { taskListQuerySchema } from "@/lib/tasks/schemas";
@@ -91,7 +92,9 @@ describe("workspace isolation (another workspace's owner asks for workspace A's 
 
     it(`with ${which}: projects, labels, people, departments`, async () => {
       expect(await asB((tx) => getProject(tx, ws(), ids.project, today))).toBeNull();
-      expect(await asB((tx) => listProjectTasks(tx, ws(), ids.project))).toEqual([]);
+      const { reviewable, ...work } = await asB((tx) => listProjectWork(tx, ws(), ids.project));
+      expect(reviewable).toEqual([]);
+      for (const g of Object.values(work)) expect(g).toEqual({ tasks: [], total: 0 });
       expect((await asB((tx) => labelsForTasks(tx, ws(), [ids.task]))).size).toBe(0);
       expect(await asB((tx) => getMember(tx, ws(), A.emp))).toBeNull();
       if (which === "A's workspace id") {

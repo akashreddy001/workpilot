@@ -83,11 +83,11 @@ describe("creating tasks", () => {
     expect(await row(b.id)).toMatchObject({ assigneeId: U.emp });
   });
 
-  it("managers and employees can't create tasks (app rule, and the database for a forged role) (0013)", async () => {
+  it("employees can't create tasks, nor managers for someone outside their department (app rule, and the database for a forged role) (0013, 0025)", async () => {
     await expect(as("emp", (tx) => createTask(tx, actor("emp"), wsA, draft({ title: "Mine" })))).rejects.toBeInstanceOf(PermissionError);
-    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Managed", assigneeId: U.emp2 })))).rejects.toBeInstanceOf(PermissionError);
-    const forged: Actor = { userId: U.manager, role: "admin" };
-    await expect(as("manager", (tx) => createTask(tx, forged, wsA, draft({ title: "Forged" })))).rejects.toThrow();
+    await expect(as("manager", (tx) => createTask(tx, actor("manager"), wsA, draft({ title: "Managed", assigneeId: U.admin })))).rejects.toBeInstanceOf(FieldError);
+    const forged: Actor = { userId: U.emp, role: "admin" };
+    await expect(as("emp", (tx) => createTask(tx, forged, wsA, draft({ title: "Forged" })))).rejects.toThrow();
     const titles = (await db.select({ title: tasks.title }).from(tasks)).map((t) => t.title);
     expect(titles).not.toContain("Forged");
   });
@@ -113,7 +113,7 @@ describe("updating tasks", () => {
     ({ id: adminOwn } = await as("admin", (tx) => createTask(tx, actor("admin"), wsA, draft({ title: "Admin's own", assigneeId: U.admin }))));
   });
 
-  it("the assignee submits; only an owner or admin approves or sends it back, with feedback (0015)", async () => {
+  it("the assignee submits; an owner or admin approves or sends it back, with feedback (0015)", async () => {
     await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_progress"));
     await as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "in_review"));
     expect((await row(mine)).status).toBe("in_review");
@@ -121,10 +121,9 @@ describe("updating tasks", () => {
     const adminInbox = await as("admin", (tx) => listNotifications(tx, U.admin, wsA));
     expect(adminInbox.find((n) => n.taskId === mine && n.type === "task_submitted")).toMatchObject({ actorId: U.emp });
 
-    // Nobody completes it by setting the status, and only owners and admins review.
+    // Nobody completes it by setting the status, and employees don't review (managers: see the 0024 tests).
     await expect(as("emp", (tx) => setTaskStatus(tx, actor("emp"), wsA, mine, "done"))).rejects.toThrow(/approve your own task/);
     await expect(as("emp", (tx) => reviewTask(tx, actor("emp"), wsA, mine, "approved", null))).rejects.toBeInstanceOf(PermissionError);
-    await expect(as("manager", (tx) => reviewTask(tx, actor("manager"), wsA, mine, "approved", null))).rejects.toBeInstanceOf(PermissionError);
     // A forged role gets past the app check; the database still refuses.
     await expect(as("emp", (tx) => reviewTask(tx, { userId: U.emp, role: "admin" }, wsA, mine, "approved", null))).rejects.toBeInstanceOf(PermissionError);
     await expect(as("admin", (tx) => setTaskStatus(tx, actor("admin"), wsA, mine, "done"))).rejects.toThrow(/approving/);
@@ -213,8 +212,8 @@ describe("assigning", () => {
     expect((await row(open)).assigneeId).toBeNull();
   });
 
-  it("managers can't assign (0013)", async () => {
-    await expect(as("manager", (tx) => assignTask(tx, actor("manager"), wsA, open, U.emp))).rejects.toBeInstanceOf(PermissionError);
+  it("managers can't assign to someone outside their department (0025)", async () => {
+    await expect(as("manager", (tx) => assignTask(tx, actor("manager"), wsA, open, U.admin))).rejects.toBeInstanceOf(PermissionError);
     expect((await row(open)).assigneeId).toBeNull();
   });
 

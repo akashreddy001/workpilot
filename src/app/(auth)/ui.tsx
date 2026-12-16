@@ -1,6 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
+import { buttonClass } from "@/components/ui/button";
+import { controlClass } from "@/components/ui/field";
+import { cn } from "@/lib/cn";
+
 export function AuthCard({
   title,
   subtitle,
@@ -13,28 +17,24 @@ export function AuthCard({
   footer: ReactNode;
 }) {
   return (
-    <main className="flex flex-1 items-center justify-center bg-zinc-50 px-4 py-12 dark:bg-zinc-950">
-      <div className="w-full max-w-sm">
-        <Link
-          href="/"
-          className="mb-8 block text-center text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-50"
-        >
-          WorkPilot
-        </Link>
-        <div className="rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
-          <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">
-            {title}
-          </h1>
-          <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
-            {subtitle}
-          </p>
-          <div className="mt-6">{children}</div>
-        </div>
-        <p className="mt-6 text-center text-sm text-zinc-600 dark:text-zinc-400">
-          {footer}
-        </p>
+    <main className="ui-solo">
+      <Brand />
+      <div className="ui-sheet">
+        <h1>{title}</h1>
+        <p>{subtitle}</p>
+        <div className="mt-6">{children}</div>
       </div>
+      <p className="mt-6 text-center text-sm text-muted">{footer}</p>
     </main>
+  );
+}
+
+/** The name above a page outside the app. */
+export function Brand() {
+  return (
+    <Link href="/" className="ui-brand">
+      <span aria-hidden>W</span> WorkPilot
+    </Link>
   );
 }
 
@@ -58,7 +58,7 @@ export function Field({
     <div>
       <label
         htmlFor={name}
-        className="block text-sm font-medium text-zinc-800 dark:text-zinc-200"
+        className="block text-sm font-medium text-fg"
       >
         {label}
       </label>
@@ -70,10 +70,10 @@ export function Field({
         defaultValue={defaultValue}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className="mt-1 block w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 aria-invalid:border-red-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-50 dark:focus:border-zinc-300"
+        className={cn(controlClass, "mt-1.5 h-11")}
       />
       {error && (
-        <p id={errorId} className="mt-1 text-sm text-red-600 dark:text-red-400">
+        <p id={errorId} className="mt-1 text-sm text-danger">
           {error}
         </p>
       )}
@@ -90,15 +90,11 @@ export function SubmitButton({
   children: ReactNode;
   variant?: "primary" | "secondary";
 }) {
-  const look =
-    variant === "primary"
-      ? "bg-zinc-900 text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200"
-      : "border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-50 dark:hover:bg-zinc-800";
   return (
     <button
       type="submit"
       disabled={pending}
-      className={`flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${look}`}
+      className={buttonClass(variant, "md", "h-11 w-full text-[15px]")}
     >
       {children}
     </button>
@@ -114,10 +110,10 @@ export function FormAlert({
 }) {
   const styles =
     tone === "error"
-      ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-      : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200";
+      ? "bg-danger-soft text-danger"
+      : "bg-success-soft text-success";
   return (
-    <p role={tone === "error" ? "alert" : "status"} className={`rounded-md border px-3 py-2 text-sm wrap-anywhere ${styles}`}>
+    <p role={tone === "error" ? "alert" : "status"} className={`rounded-xl px-3 py-2 text-sm wrap-anywhere ${styles}`}>
       {children}
     </p>
   );

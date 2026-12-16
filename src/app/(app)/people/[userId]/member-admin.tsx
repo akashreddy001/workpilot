@@ -76,7 +76,7 @@ function RoleForm({ member, assignableRoles }: Pick<MemberAdminProps, "member" |
         </Select>
       </Field>
       {grantingOwner && (
-        <div className="rounded-md border border-warning/40 bg-warning-soft p-3 text-sm text-fg">
+        <div className="rounded-xl bg-warning-soft p-3 text-sm text-fg">
           <p>
             Owners have full control, including deleting the workspace and changing other owners, you included.
             Use this to hand over ownership or to share it with someone you trust.
@@ -170,7 +170,7 @@ export function MemberAdmin({ member, departments, can, assignableRoles, roleHin
       {can.editProfile && (
         <Card>
           <CardHeader title="Profile" description="Job title and department, visible to the whole workspace." />
-          <div className="p-5">
+          <div className="p-5 sm:px-6">
             {/* Keyed on the saved values: React resets forms after submit using the
                 OLD defaults, so the form must remount when the saved data changes. */}
             <ProfileForm
@@ -184,14 +184,14 @@ export function MemberAdmin({ member, departments, can, assignableRoles, roleHin
 
       <Card>
         <CardHeader title="Access" description="Role and workspace access." />
-        <div className="space-y-5 p-5">
+        <div className="space-y-5 p-5 sm:px-6">
           {can.changeRole ? (
             <RoleForm key={member.role} member={member} assignableRoles={assignableRoles} />
           ) : (
             roleHint && <p className="text-sm text-muted">{roleHint}</p>
           )}
           {(can.setStatus || can.remove) && (
-            <div className="flex flex-wrap items-start gap-2 border-t border-line pt-5">
+            <div className="flex flex-wrap items-start gap-2 pt-1">
               {can.setStatus && <StatusControl member={member} />}
               {can.remove && <RemoveControl member={member} />}
             </div>

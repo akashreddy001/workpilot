@@ -1,12 +1,14 @@
 "use client";
 
-import { MessageSquare, Pencil, Trash2 } from "lucide-react";
-import { useActionState, useState } from "react";
+import { ArrowUp, Pencil, Trash2 } from "lucide-react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import { Avatar } from "@/components/ui/display";
 import { Button } from "@/components/ui/button";
 import { ActionMessage } from "@/components/ui/feedback";
+import { cn } from "@/lib/cn";
 import { timeAgo } from "@/lib/dashboard/logic";
+import { reducedMotion } from "@/lib/motion";
 import { splitMentions, type Mention } from "@/lib/notifications/mentions";
 
 import { addCommentAction, deleteCommentAction, editCommentAction } from "../actions";
@@ -14,12 +16,12 @@ import { MentionTextarea } from "./mention-textarea";
 
 type MentionProps = { names: Record<string, string>; mentionable: Mention[] };
 
-function CommentBody({ body, names }: { body: string; names: Record<string, string> }) {
+export function CommentBody({ body, names }: { body: string; names: Record<string, string> }) {
   return splitMentions(body).map((p, i) =>
     p.type === "text" ? (
       p.text
     ) : (
-      <span key={i} className="rounded bg-accent-soft px-1 font-medium text-accent-soft-fg">
+      <span key={i} className="font-semibold">
         @{names[p.userId] ?? "unknown"}
       </span>
     ),
@@ -37,7 +39,7 @@ export type CommentView = {
   canDelete: boolean;
 };
 
-function CommentItem({ c, names, mentionable }: { c: CommentView } & MentionProps) {
+function CommentItem({ c, mine, names, mentionable }: { c: CommentView; mine: boolean } & MentionProps) {
   const [editing, setEditing] = useState(false);
   const [editState, edit, saving] = useActionState(async (p: Parameters<typeof editCommentAction>[0], fd: FormData) => {
     const r = await editCommentAction(p, fd);
@@ -48,17 +50,9 @@ function CommentItem({ c, names, mentionable }: { c: CommentView } & MentionProp
   const author = c.authorName ?? "Former member";
 
   return (
-    <li className="flex gap-3">
-      <Avatar name={author} seed={c.authorId ?? undefined} className="mt-0.5" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline gap-x-2">
-          <span className="text-sm font-medium text-fg">{author}</span>
-          {/* Relative time can differ by a minute between server render and hydration. */}
-          <time dateTime={c.createdAt} className="text-xs text-subtle" title={new Date(c.createdAt).toUTCString()} suppressHydrationWarning>
-            {timeAgo(new Date(c.createdAt))}
-          </time>
-          {c.edited && <span className="text-xs text-subtle">(edited)</span>}
-        </div>
+    <li className={cn("wp-msg", mine && "me", editing && "editing")}>
+      {!mine && <Avatar name={author} seed={c.authorId ?? undefined} size="sm" />}
+      <div className="min-w-0 max-w-[85%]">
         {editing ? (
           <form key={JSON.stringify(editState?.values ?? {})} action={edit} className="mt-2 space-y-2">
             <input type="hidden" name="commentId" value={c.id} />
@@ -80,12 +74,18 @@ function CommentItem({ c, names, mentionable }: { c: CommentView } & MentionProp
             </div>
           </form>
         ) : (
-          <div className="mt-1 rounded-lg rounded-tl-none bg-surface-2 px-3 py-2 text-sm whitespace-pre-line break-words text-fg">
+          <div className="wp-bub">
+            <small>
+              {mine ? <><span className="sr-only">{author}, </span>You</> : author} ·{" "}
+              {/* Relative time can differ by a minute between server render and hydration. */}
+              <time dateTime={c.createdAt} title={new Date(c.createdAt).toUTCString()} suppressHydrationWarning>{timeAgo(new Date(c.createdAt))}</time>
+              {c.edited && " · edited"}
+            </small>
             <CommentBody body={c.body} names={names} />
           </div>
         )}
         {!editing && (c.canEdit || c.canDelete) && (
-          <div className="mt-1 flex gap-1">
+          <div className={cn("wp-msg-acts", mine && "justify-end")}>
             {c.canEdit && (
               <Button size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(true)}>
                 <Pencil aria-hidden /> Edit
@@ -116,47 +116,64 @@ function CommentItem({ c, names, mentionable }: { c: CommentView } & MentionProp
   );
 }
 
-export function Comments({
-  taskId,
-  comments,
-  names: mentionedNames,
-  mentionable,
-}: { taskId: string; comments: CommentView[] } & MentionProps) {
+const named = (names: Record<string, string>, mentionable: Mention[]) => ({ ...names, ...Object.fromEntries(mentionable.map((m) => [m.userId, m.name])) });
+
+export function Conversation({ comments, meId, names, mentionable }: { comments: CommentView[]; meId: string } & MentionProps) {
   // Everyone we can name: people already mentioned plus current members.
-  const names = { ...mentionedNames, ...Object.fromEntries(mentionable.map((m) => [m.userId, m.name])) };
-  const [state, action, pending] = useActionState(addCommentAction, undefined);
+  const all = named(names, mentionable);
   return (
-    <div>
+    <section aria-label="Conversation" className="wp-sec">
+      <h2 className="wp-sub">Conversation</h2>
       {comments.length === 0 ? (
-        <p className="flex items-center gap-2 text-sm text-muted">
-          <MessageSquare className="size-4" aria-hidden /> No comments yet. Start the conversation.
-        </p>
+        <p className="text-[13px] text-muted">No comments yet.</p>
       ) : (
-        <ol className="space-y-5" aria-label="Comments">
+        <ol aria-label="Comments">
           {comments.map((c) => (
-            <CommentItem key={`${c.id}-${c.body}`} c={c} names={names} mentionable={mentionable} />
+            <CommentItem key={`${c.id}-${c.body}`} c={c} mine={c.authorId === meId} names={all} mentionable={mentionable} />
           ))}
         </ol>
       )}
-      {/* Composer: keyed on the last result so it clears after posting but keeps text after an error. */}
-      <form key={state?.ok ? `ok-${comments.length}` : "draft"} action={action} className="mt-6 space-y-2">
+    </section>
+  );
+}
+
+/** The comment box at the foot of the panel: Enter sends, Shift+Enter starts a new line. */
+export function Composer({ taskId, count, names, mentionable }: { taskId: string; count: number } & MentionProps) {
+  const [state, action, pending] = useActionState(addCommentAction, undefined);
+  const root = useRef<HTMLDivElement>(null);
+  const shown = useRef(count);
+  // Bring a comment you just sent into view.
+  useEffect(() => {
+    if (count > shown.current && state?.ok) {
+      root.current?.closest(".wp-panel")?.querySelector("[aria-label=Comments] > li:last-child")?.scrollIntoView({ block: "end", behavior: "smooth" });
+    }
+    shown.current = count;
+  }, [count, state]);
+  // Opened to reply: straight to the box, once the panel has slid in.
+  useEffect(() => {
+    if (window.location.hash !== "#new-comment") return;
+    const t = setTimeout(() => document.getElementById("new-comment")?.focus({ preventScroll: true }), reducedMotion() ? 0 : 380);
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <div ref={root}>
+      {/* Keyed on the last result so it clears after posting but keeps text after an error. */}
+      <form key={state?.ok ? `ok-${count}` : "draft"} action={action} className="wp-compose">
         <input type="hidden" name="taskId" value={taskId} />
-        <label htmlFor="new-comment" className="text-sm font-medium text-fg">Add a comment</label>
+        <label htmlFor="new-comment" className="sr-only">Add a comment</label>
         <MentionTextarea
           id="new-comment"
           name="body"
-          rows={3}
-          placeholder="Share an update, ask a question…"
+          compact
+          placeholder="Comment, or @mention someone"
           defaultBody={state?.ok ? "" : state?.values?.body}
           mentionable={mentionable}
-          names={names}
+          names={named(names, mentionable)}
           invalid={state?.fieldErrors?.body}
         />
-        <ActionMessage state={state?.error || state?.fieldErrors ? { error: state.error ?? state.fieldErrors?.body } : undefined} />
-        <div className="flex justify-end">
-          <Button type="submit" disabled={pending}>{pending ? "Posting…" : "Comment"}</Button>
-        </div>
+        <button type="submit" className="wp-send" aria-label="Send comment" disabled={pending}><ArrowUp aria-hidden /></button>
       </form>
+      <ActionMessage state={state?.error || state?.fieldErrors ? { error: state.error ?? state.fieldErrors?.body } : undefined} className="mt-2" />
     </div>
   );
 }

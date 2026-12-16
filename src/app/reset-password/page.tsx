@@ -18,9 +18,9 @@ async function ResetGate() {
         <FormAlert tone="error">
           This page only works from a password reset link, within an hour of opening it.
         </FormAlert>
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
+        <p className="text-sm text-muted">
           To change your password while signed in, go to{" "}
-          <Link href="/account" className="font-medium text-zinc-900 underline dark:text-zinc-50">your account</Link>.
+          <Link href="/account" className="font-medium text-accent underline underline-offset-2 hover:text-accent-hover">your account</Link>.
         </p>
       </div>
     );

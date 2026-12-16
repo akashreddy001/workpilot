@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   commentBodySchema,
   completedAtFor,
-  nextStatus,
   taskCreateSchema,
   taskDetailsSchema,
   taskListQuerySchema,
@@ -39,16 +38,6 @@ describe("commentBodySchema", () => {
   it("trims and requires text", () => {
     expect(commentBodySchema.parse("  hi ")).toBe("hi");
     expect(commentBodySchema.safeParse("   ").success).toBe(false);
-  });
-});
-
-describe("nextStatus", () => {
-  it("walks the workflow and reopens finished tasks", () => {
-    expect(nextStatus("todo")?.to).toBe("in_progress");
-    expect(nextStatus("in_progress")?.to).toBe("in_review");
-    expect(nextStatus("in_review")?.to).toBe("done");
-    expect(nextStatus("done")?.to).toBe("todo");
-    expect(nextStatus("cancelled")?.label).toBe("Reopen");
   });
 });
 

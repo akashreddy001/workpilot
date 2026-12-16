@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Suspense } from "react";
 
+import { Brand } from "@/app/(auth)/ui";
 import { ROLE_LABEL } from "@/components/app/nav";
 import { ButtonLink, buttonClass } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/display";
@@ -139,14 +140,12 @@ async function Invitation({ params }: { params: Promise<{ token: string }> }) {
 
 export default function InvitePage({ params }: PageProps<"/invite/[token]">) {
   return (
-    <main className="flex flex-1 items-center justify-center bg-bg px-4 py-12">
-      <div className="w-full max-w-sm">
-        <p className="mb-8 text-center text-lg font-semibold tracking-tight text-fg">WorkPilot</p>
-        <div className="rounded-2xl border border-line bg-surface p-6 shadow-sm sm:p-8">
-          <Suspense fallback={<div className="space-y-4"><Skeleton className="mx-auto size-12 rounded-xl" /><Skeleton className="mx-auto h-6 w-48" /><Skeleton className="h-16" /></div>}>
-            <Invitation params={params} />
-          </Suspense>
-        </div>
+    <main className="ui-solo">
+      <Brand />
+      <div className="ui-sheet">
+        <Suspense fallback={<div className="space-y-4"><Skeleton className="mx-auto h-7 w-48" /><Skeleton className="h-20" /></div>}>
+          <Invitation params={params} />
+        </Suspense>
       </div>
     </main>
   );

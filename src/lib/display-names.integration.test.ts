@@ -9,15 +9,16 @@ import { projects, tasks, workspaceMembers, workspaces } from "@/db/schema";
 import type { SessionUser } from "@/lib/auth/dal";
 import type { Actor } from "@/lib/auth/permissions";
 import { todayIso } from "@/lib/dashboard/logic";
-import { getProjectHealth, listOpenTasks } from "@/lib/dashboard/queries";
-import { getProject, listProjects, listProjectTasks } from "@/lib/projects/queries";
+import { getProjectHealth } from "@/lib/dashboard/queries";
+import { listMine, listTeamLate, listToReview, listUnassigned } from "@/lib/dashboard/today-queries";
+import { listProjectWork } from "@/lib/projects/board";
+import { getProject, listProjects } from "@/lib/projects/queries";
 import { projectListQuerySchema } from "@/lib/projects/schemas";
 import { reportQuerySchema } from "@/lib/reports/logic";
 import { getProjectProgress, listOverdueTasks } from "@/lib/reports/queries";
-import { weekOf } from "@/lib/tasks/board";
 import { reviewTask } from "@/lib/tasks/mutations";
-import { getTask, listBoardTasks, listCalendarTasks, listTasks, listWeekTasks } from "@/lib/tasks/queries";
-import { listAwaitingReview, listChangesRequested, listTaskReviews } from "@/lib/tasks/reviews";
+import { getTask, listBoardTasks, listCalendarTasks, listTasks } from "@/lib/tasks/queries";
+import { listTaskReviews } from "@/lib/tasks/reviews";
 import { taskListQuerySchema } from "@/lib/tasks/schemas";
 
 // Display names (commit 84ca00d): "Unnamed member" is only for a real person
@@ -108,10 +109,11 @@ describe("display names: null when nobody is there, 'Unnamed member' for a namel
     expect(byKey(rows, "NAM").ownerName).toBe(UNNAMED);
   });
 
-  it("dashboard open tasks: assignee", async () => {
-    const rows = await as("owner", (tx) => listOpenTasks(tx, ws, today, { kind: "overdue" }));
-    expect(byTitle(rows, "Unassigned late").assigneeName).toBeNull();
-    expect(byTitle(rows, "Nameless late").assigneeName).toBe(UNNAMED);
+  it("Today's lists: assignee", async () => {
+    const free = await as("owner", (tx) => listUnassigned(tx, ws));
+    const late = await as("owner", (tx) => listTeamLate(tx, ws, ids.owner, today));
+    expect(byTitle(free.tasks, "Unassigned late").assigneeName).toBeNull();
+    expect(byTitle(late.tasks, "Nameless late").assigneeName).toBe(UNNAMED);
   });
 
   it("projects list and project page: owner", async () => {
@@ -125,10 +127,10 @@ describe("display names: null when nobody is there, 'Unnamed member' for a namel
   });
 
   it("project's task list: assignee", async () => {
-    const noOwner = await as("owner", (tx) => listProjectTasks(tx, ws, P.noOwner));
-    const nameless = await as("owner", (tx) => listProjectTasks(tx, ws, P.namelessOwner));
-    expect(byTitle(noOwner, "Unassigned late").assigneeName).toBeNull();
-    expect(byTitle(nameless, "Nameless late").assigneeName).toBe(UNNAMED);
+    const noOwner = await as("owner", (tx) => listProjectWork(tx, ws, P.noOwner));
+    const nameless = await as("owner", (tx) => listProjectWork(tx, ws, P.namelessOwner));
+    expect(byTitle(noOwner.todo.tasks, "Unassigned late").assigneeName).toBeNull();
+    expect(byTitle(nameless.todo.tasks, "Nameless late").assigneeName).toBe(UNNAMED);
   });
 
   it("reports: project progress owner and overdue assignee", async () => {
@@ -165,12 +167,10 @@ describe("display names: null when nobody is there, 'Unnamed member' for a namel
     expect(byTitle(cal.rows, "Nameless late").assigneeName).toBe(UNNAMED);
   });
 
-  it("my week: a nameless person's own tasks show 'Unnamed member'", async () => {
-    const week = weekOf(today, today);
-    const w = await as("nameless", (tx) => listWeekTasks(tx, ws, ids.nameless, week, today));
-    const all = [...w.overdue, ...Object.values(w.byDay).flat()];
-    expect(all.length).toBeGreaterThan(0);
-    for (const r of all) expect(r.assigneeName).toBe(UNNAMED);
+  it("my tasks: a nameless person's own tasks show 'Unnamed member'", async () => {
+    const { tasks: mine } = await as("nameless", (tx) => listMine(tx, ws, ids.nameless));
+    expect(mine.length).toBeGreaterThan(0);
+    for (const r of mine) expect(r.assigneeName).toBe(UNNAMED);
   });
 
   it("review history: a deleted reviewer is null, not 'Unnamed member'", async () => {
@@ -180,9 +180,9 @@ describe("display names: null when nobody is there, 'Unnamed member' for a namel
   });
 
   it("review queues: a nameless assignee shows 'Unnamed member'", async () => {
-    const awaiting = await as("owner", (tx) => listAwaitingReview(tx, ws, ids.owner));
-    expect(byTitle(awaiting.items, "Nameless in review").assigneeName).toBe(UNNAMED);
-    const sentBack = await as("nameless", (tx) => listChangesRequested(tx, ws, ids.nameless));
-    expect(byTitle(sentBack, "Nameless sent back").assigneeName).toBe(UNNAMED);
+    const awaiting = await as("owner", (tx) => listToReview(tx, ws));
+    expect(byTitle(awaiting.tasks, "Nameless in review").assigneeName).toBe(UNNAMED);
+    const mine = await as("nameless", (tx) => listMine(tx, ws, ids.nameless));
+    expect(byTitle(mine.tasks, "Nameless sent back")).toMatchObject({ assigneeName: UNNAMED, sentBack: { by: null } });
   });
 });

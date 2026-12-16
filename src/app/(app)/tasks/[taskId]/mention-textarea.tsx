@@ -23,6 +23,7 @@ export function MentionTextarea({
   mentionable,
   names,
   invalid,
+  compact = false,
   ...props
 }: {
   id: string;
@@ -31,6 +32,8 @@ export function MentionTextarea({
   mentionable: Mention[];
   names: Record<string, string>;
   invalid?: string;
+  /** One growing line; the list opens upwards and Enter sends. */
+  compact?: boolean;
   rows?: number;
   maxLength?: number;
   placeholder?: string;
@@ -80,7 +83,7 @@ export function MentionTextarea({
   const tooMany = extractMentionIds(body).length > MAX_MENTIONS;
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0 flex-1">
       <Textarea
         ref={ref}
         id={id}
@@ -98,7 +101,13 @@ export function MentionTextarea({
         onClick={(e) => updateQuery(text, e.currentTarget.selectionStart)}
         onBlur={() => setTimeout(() => setQuery(null), 150)}
         onKeyDown={(e) => {
-          if (!open) return;
+          if (!open) {
+            if (compact && e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              if (text.trim()) e.currentTarget.form?.requestSubmit();
+            }
+            return;
+          }
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
             setActive((i) => (i + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
@@ -110,6 +119,7 @@ export function MentionTextarea({
             setQuery(null);
           }
         }}
+        {...(compact && { rows: 1, className: "wp-compose-in" })}
         {...props}
       />
       <input type="hidden" name={name} value={body} />
@@ -118,7 +128,7 @@ export function MentionTextarea({
           id={listId}
           role="listbox"
           aria-label="Mention someone"
-          className="absolute left-0 z-40 mt-1 w-64 max-w-full rounded-xl border border-line bg-surface p-1 shadow-lg animate-pop-in"
+          className={cn("absolute left-0 z-40 w-64 max-w-full rounded-xl border border-line bg-surface p-1 shadow-lg animate-pop-in", compact ? "bottom-full mb-2" : "mt-1")}
         >
           {matches.map((m, i) => (
             <li
@@ -139,7 +149,7 @@ export function MentionTextarea({
           ))}
         </ul>
       )}
-      <p className="mt-1 text-xs text-subtle">
+      <p className={cn("mt-1 text-xs text-subtle", compact && !tooMany && "sr-only")}>
         {tooMany ? `Only the first ${MAX_MENTIONS} people mentioned will be notified.` : "Type @ to mention someone."}
       </p>
     </div>

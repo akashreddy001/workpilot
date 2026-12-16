@@ -3,7 +3,6 @@
 import { ArrowDown, ArrowUp, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useActionState, useOptimistic, useState, useTransition } from "react";
 
-import { ProgressBar } from "@/components/app/work-items";
 import { Button } from "@/components/ui/button";
 import { ActionMessage } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/field";
@@ -33,11 +32,13 @@ type Change = { id: string; done?: boolean; removed?: boolean; body?: string };
 const fmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
 function ItemRow({
-  item, index, count, canEdit, canTick, onToggle, onRename, onMove, onDelete,
+  item, index, count, next, canEdit, canTick, onToggle, onRename, onMove, onDelete,
 }: {
   item: ChecklistItemView;
   index: number;
   count: number;
+  /** The first item still open. */
+  next: boolean;
   /** Add, rename, reorder, delete: owners and admins. */
   canEdit: boolean;
   /** Tick and untick: also the task's assignee. */
@@ -52,14 +53,13 @@ function ItemRow({
   const inputId = `check-${item.id}`;
 
   return (
-    <li className="flex items-start gap-3 py-2">
+    <li className={cn("wp-ck", next && "next")}>
       <input
         id={inputId}
         type="checkbox"
         checked={item.isDone}
         disabled={!canTick}
         onChange={() => onToggle(item)}
-        className="mt-0.5 size-5 shrink-0 cursor-pointer rounded accent-accent disabled:cursor-default"
       />
       <div className="min-w-0 flex-1">
         {editing ? (
@@ -86,7 +86,7 @@ function ItemRow({
           </form>
         ) : (
           <>
-            <label htmlFor={inputId} className={cn("block cursor-pointer text-sm wrap-anywhere", item.isDone ? "text-muted line-through" : "text-fg")}>
+            <label htmlFor={inputId} className={cn("wrap-anywhere", canTick && "cursor-pointer")}>
               {item.body}
             </label>
             {item.isDone && item.completedAt && (
@@ -154,30 +154,24 @@ export function Checklist({ taskId, items, canEdit, canTick = canEdit }: { taskI
   const full = view.length >= CHECKLIST_MAX_ITEMS;
 
   return (
-    <div className="space-y-4">
-      {view.length > 0 ? (
-        <div className="flex items-center gap-3">
-          <ProgressBar value={progress.percent} label="Checklist progress" />
-          <span className="shrink-0 text-xs font-medium tabular-nums text-muted">
-            {done} of {view.length} done
-          </span>
-        </div>
-      ) : (
-        <p className="text-sm text-muted">
-          {canEdit ? "Break the task into steps for the person doing it." : "No checklist yet."}
-        </p>
-      )}
+    <section aria-label="Checklist" className="wp-sec">
+      <h2 className="wp-sub">
+        Checklist
+        {view.length > 0 && <span>{done} of {view.length} done</span>}
+      </h2>
+      {view.length > 0 && <div className="wp-bar" role="progressbar" aria-label="Checklist progress" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${progress.percent}%` }} /></div>}
 
       {error && <ActionMessage state={{ error }} />}
 
       {view.length > 0 && (
-        <ul className="divide-y divide-line">
+        <ul>
           {view.map((item, i) => (
             <ItemRow
               key={item.id}
               item={item}
               index={i}
               count={view.length}
+              next={canTick && item.id === view.find((x) => !x.isDone)?.id}
               canEdit={canEdit}
               canTick={canTick}
               onToggle={(it) => act({ id: it.id, done: !it.isDone }, () => setChecklistItemDoneAction(it.id, !it.isDone))}
@@ -190,9 +184,9 @@ export function Checklist({ taskId, items, canEdit, canTick = canEdit }: { taskI
       )}
 
       {canEdit && (
-        <form action={addAction} className="space-y-2">
+        <form action={addAction} className="mt-2 space-y-2">
           <input type="hidden" name="taskId" value={taskId} />
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Input
               // A new key after each successful add clears the field.
               key={addState?.ok ? `added-${view.length}` : "draft"}
@@ -211,6 +205,6 @@ export function Checklist({ taskId, items, canEdit, canTick = canEdit }: { taskI
           {addState?.error && <ActionMessage state={addState} />}
         </form>
       )}
-    </div>
+    </section>
   );
 }

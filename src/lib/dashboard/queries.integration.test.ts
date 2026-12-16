@@ -17,14 +17,11 @@ import {
 import type { SessionUser } from "@/lib/auth/dal";
 
 import {
-  countMyTasks,
   countPendingInvites,
   getProjectHealth,
-  getRecentCommentsForUser,
-  getTeamWorkload,
   getWorkspaceOverview,
-  listOpenTasks,
 } from "./queries";
+import { getProgress, lastComments, listMine, listOpenWork, listTeamLate, listUnassigned } from "./today-queries";
 
 // Dashboard queries against the real database, run as each user via withRls.
 
@@ -98,8 +95,9 @@ beforeAll(async () => {
   await db.insert(taskComments).values([
     { taskId: mine.id, authorId: U.manager, body: "How's it going?" },
     { taskId: mine.id, authorId: U.employee, body: "My own note" },
-    { taskId: mine.id, authorId: U.owner, body: `Thanks <@${U.employee}>, nearly there` },
   ]);
+  // On its own, so it's the newest.
+  await db.insert(taskComments).values({ taskId: mine.id, authorId: U.owner, body: `Thanks <@${U.employee}>, nearly there` });
   await db.insert(workspaceInvites).values({
     workspaceId: wsA,
     email: `invitee-${tag}@workpilot.test`,
@@ -150,45 +148,40 @@ describe("dashboard queries (as each role, under RLS)", () => {
     expect(rows.map((r) => r.key)).toEqual(["WEB"]);
   });
 
-  it("employee task lists", async () => {
-    const mine = await withRls(asUser(U.employee), (tx) =>
-      listOpenTasks(tx, wsA, TODAY, { kind: "assignedTo", userId: U.employee }),
-    );
-    expect(mine.map((t) => t.title)).toEqual(["Mine overdue", "Mine this week"]); // done excluded, due date order
-    const soon = await withRls(asUser(U.employee), (tx) =>
-      listOpenTasks(tx, wsA, TODAY, { kind: "dueWithin", userId: U.employee, days: 7 }),
-    );
-    expect(soon.map((t) => t.title)).toEqual(["Mine this week"]);
-    const grabs = await withRls(asUser(U.employee), (tx) => listOpenTasks(tx, wsA, TODAY, { kind: "unassigned" }));
+  it("my tasks and unassigned work on Today", async () => {
+    const mine = await withRls(asUser(U.employee), (tx) => listMine(tx, wsA, U.employee));
+    expect(mine.tasks.map((t) => t.title)).toEqual(["Mine overdue", "Mine this week"]); // done excluded, due date order
+    expect(mine.total).toBe(2);
     // Employees don't see unassigned tasks (phase 3); the department's manager does.
-    expect(grabs).toEqual([]);
-    const managerGrabs = await withRls(asUser(U.manager), (tx) => listOpenTasks(tx, wsA, TODAY, { kind: "unassigned" }));
-    expect(managerGrabs.map((t) => t.title)).toEqual(["Unassigned"]);
+    expect((await withRls(asUser(U.employee), (tx) => listUnassigned(tx, wsA))).tasks).toEqual([]);
+    expect((await withRls(asUser(U.manager), (tx) => listUnassigned(tx, wsA))).tasks.map((t) => t.title)).toEqual(["Unassigned"]);
   });
 
-  it("overdue list never includes another workspace's tasks", async () => {
-    const overdue = await withRls(asUser(U.owner), (tx) => listOpenTasks(tx, wsA, TODAY, { kind: "overdue" }));
-    expect(overdue.map((t) => t.title)).toEqual(["Mine overdue"]);
+  it("the team's late work never includes another workspace's tasks", async () => {
+    const late = await withRls(asUser(U.owner), (tx) => listTeamLate(tx, wsA, U.owner, TODAY));
+    expect(late.tasks.map((t) => t.title)).toEqual(["Mine overdue"]);
+    expect((await withRls(asUser(U.owner), (tx) => listTeamLate(tx, wsB, U.owner, TODAY))).tasks).toEqual([]);
   });
 
-  it("stat counts for an employee", async () => {
-    const c = await withRls(asUser(U.employee), (tx) => countMyTasks(tx, wsA, U.employee, TODAY));
-    expect(c).toEqual({ open: 2, overdue: 1, dueThisWeek: 1, unassigned: 0, teamDueThisWeek: 1 }); // no unassigned for employees (phase 3)
+  it("an employee's progress counts only their own tasks", async () => {
+    const p = await withRls(asUser(U.employee), (tx) => getProgress(tx, wsA, U.employee));
+    expect(p.byStatus).toEqual({ todo: 2, in_progress: 0, in_review: 0, done: 1, cancelled: 0 });
+    expect(p.days.map((d) => [d.day, d.open]).sort()).toEqual([["2026-11-10", 1], ["2026-11-20", 1]]);
   });
 
-  it("team workload lists active members only, busiest first", async () => {
-    const w = await withRls(asUser(U.owner), (tx) => getTeamWorkload(tx, wsA, TODAY));
-    expect(w.map((r) => [r.name, r.open, r.overdue])).toEqual([
-      ["Itest employee", 2, 1],
-      ["Itest manager", 1, 0],
-      ["Itest owner", 0, 0],
-    ]);
+  it("open work by person: active members only, busiest first", async () => {
+    const all = await withRls(asUser(U.owner), (tx) => listOpenWork(tx, wsA, U.owner, false));
+    expect(all.map((r) => [r.name, r.open])).toEqual([["Itest employee", 2], ["Itest manager", 1]]);
+    const dept = await withRls(asUser(U.manager), (tx) => listOpenWork(tx, wsA, U.manager, true));
+    expect(dept.map((r) => [r.name, r.open])).toEqual([["Itest employee", 2], ["Itest manager", 1]]);
   });
 
-  it("recent comments: others' comments on my tasks, not my own", async () => {
-    const c = await withRls(asUser(U.employee), (tx) => getRecentCommentsForUser(tx, wsA, U.employee));
+  it("the last comment on a task, with mentions as names", async () => {
+    const { tasks: [task] } = await withRls(asUser(U.employee), (tx) => listMine(tx, wsA, U.employee));
+    const last = await withRls(asUser(U.employee), (tx) => lastComments(tx, [task.id]));
     // Mentions are shown as "@Name", never as the stored <@id> token.
-    expect(c.map((x) => x.body).sort()).toEqual(["How's it going?", "Thanks @Itest employee, nearly there"]);
+    expect(last[task.id]).toEqual({ authorId: U.owner, author: "Itest owner", text: "Thanks @Itest employee, nearly there" });
+    expect(await withRls(asUser(U.outsider), (tx) => lastComments(tx, [task.id]))).toEqual({});
   });
 
   it("a suspended member's queries see nothing", async () => {

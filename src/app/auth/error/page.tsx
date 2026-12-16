@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
+
+import { ButtonLink } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Link problem · WorkPilot" };
 
@@ -18,11 +19,6 @@ const TEXT = {
   },
 } as const;
 
-const primary =
-  "block w-full rounded-md bg-zinc-900 px-4 py-2 text-center text-sm font-medium text-white hover:bg-zinc-700 dark:bg-zinc-50 dark:text-zinc-900 dark:hover:bg-zinc-200";
-const secondary =
-  "block w-full rounded-md border border-zinc-300 px-4 py-2 text-center text-sm font-medium text-zinc-900 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-50 dark:hover:bg-zinc-800";
-
 type Props = { searchParams: Promise<{ reason?: string | string[] }> };
 
 // The card's wording depends on the URL, so it's read inside a Suspense
@@ -32,29 +28,23 @@ async function Message({ searchParams }: Props) {
   const text = reason === "expired" ? TEXT.expired : TEXT.invalid;
   return (
     <>
-      <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">{text.title}</h1>
-      <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">{text.body}</p>
+      <h1>{text.title}</h1>
+      <p>{text.body}</p>
     </>
   );
 }
 
 export default function AuthErrorPage({ searchParams }: Props) {
   return (
-    <main className="flex flex-1 items-center justify-center bg-zinc-50 px-4 py-12 dark:bg-zinc-950">
-      <div className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-sm dark:border-zinc-800 dark:bg-zinc-900">
+    <main className="ui-solo">
+      <div className="ui-sheet">
         <Suspense fallback={<div className="h-20" />}>
           <Message searchParams={searchParams} />
         </Suspense>
-        <div className="mt-6 space-y-3">
-          <Link href="/resend-confirmation" className={primary}>
-            Send a new confirmation link
-          </Link>
-          <Link href="/forgot-password" className={secondary}>
-            Send a new password-reset link
-          </Link>
-          <Link href="/login" className={secondary}>
-            Go to sign in
-          </Link>
+        <div className="mt-6 flex flex-col gap-2.5">
+          <ButtonLink href="/resend-confirmation">Send a new confirmation link</ButtonLink>
+          <ButtonLink href="/forgot-password" variant="secondary">Send a new password-reset link</ButtonLink>
+          <ButtonLink href="/login" variant="secondary">Go to sign in</ButtonLink>
         </div>
       </div>
     </main>

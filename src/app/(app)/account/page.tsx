@@ -40,10 +40,10 @@ async function Account({ searchParams }: { searchParams: Promise<{ notice?: stri
   const displayName = profile?.name || profile?.email || user.email || "You";
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="ui-page ui-narrow">
       <PageHeader title="Your account" description="Your profile, email notifications, password and signed-in devices." />
       {noticeText && (
-        <p role="status" className="rounded-md border border-success/40 bg-success-soft px-4 py-3 text-sm text-fg">
+        <p role="status" className="rounded-2xl bg-success-soft px-4 py-3 text-sm text-success">
           {noticeText}
         </p>
       )}
@@ -52,12 +52,12 @@ async function Account({ searchParams }: { searchParams: Promise<{ notice?: stri
         <div className="flex flex-wrap items-center gap-4 p-5 sm:p-6">
           <Avatar name={displayName} seed={user.id} size="lg" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-base font-semibold text-fg">{displayName}</p>
+            <p className="truncate text-[19px] font-semibold tracking-[-0.02em] text-fg">{displayName}</p>
             <p className="truncate text-sm text-muted">{profile?.email ?? user.email}</p>
           </div>
           {member && <Badge tone={member.role === "owner" || member.role === "admin" ? "accent" : "neutral"}>{ROLE_LABEL[member.role]}</Badge>}
         </div>
-        <dl className="grid gap-x-6 gap-y-3 border-t border-line px-5 py-4 text-sm sm:grid-cols-3 sm:px-6">
+        <dl className="grid gap-x-6 gap-y-3 px-5 pb-4 text-sm sm:grid-cols-3 sm:px-6">
           {[
             ["Workspace", workspace.name],
             ["Department", member?.departmentName ?? "None"],
@@ -120,7 +120,7 @@ async function Account({ searchParams }: { searchParams: Promise<{ notice?: stri
 export default function AccountPage({ searchParams }: { searchParams: Promise<{ notice?: string | string[] }> }) {
   return (
     <Suspense
-      fallback={<div className="max-w-3xl space-y-6"><Skeleton className="h-8 w-48" /><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-48 rounded-xl" /></div>}
+      fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-48" /><Skeleton className="h-40 rounded-[18px]" /><Skeleton className="h-48 rounded-[18px]" /></div>}
     >
       <Account searchParams={searchParams} />
     </Suspense>

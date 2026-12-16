@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 export const controlClass =
-  "block w-full rounded-lg border border-line bg-surface px-3 text-sm text-fg shadow-sm transition-[border-color,box-shadow] duration-150 placeholder:text-subtle hover:border-line-strong focus:border-accent focus:outline-none focus:ring-4 focus:ring-[var(--ring)] aria-invalid:border-danger disabled:cursor-not-allowed disabled:opacity-60";
+  "block w-full rounded-xl border border-transparent bg-surface-2 px-3.5 text-sm text-fg transition-[background-color,border-color,box-shadow] duration-200 placeholder:text-subtle hover:bg-surface-hover focus:border-accent focus:bg-surface focus:outline-none focus:ring-4 focus:ring-[var(--ring)] aria-invalid:border-danger disabled:cursor-not-allowed disabled:opacity-60";
 
 /** Label + control + hint/error, with the right aria wiring. */
 export function Field({
@@ -61,7 +61,7 @@ export function Input({
       id={id}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy(id, invalid, hasHint)}
-      className={cn(controlClass, "h-10", className)}
+      className={cn(controlClass, "h-10 pointer-coarse:h-11", className)}
       {...props}
     />
   );
@@ -98,7 +98,7 @@ export function Select({
       id={id}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy(id, invalid, hasHint)}
-      className={cn(controlClass, "h-10 pr-8", className)}
+      className={cn(controlClass, "h-10 pr-8 pointer-coarse:h-11", className)}
       {...props}
     >
       {children}

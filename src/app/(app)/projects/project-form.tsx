@@ -142,7 +142,7 @@ export function ProjectForm({
         </Field>
       </div>
 
-      <div className="flex flex-col-reverse gap-2 border-t border-line pt-5 sm:flex-row sm:justify-end">
+      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
         <ButtonLink href={cancelHref} variant="secondary">Cancel</ButtonLink>
         <Button type="submit" disabled={pending}>
           {pending ? "Saving…" : submitLabel}

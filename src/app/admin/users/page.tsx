@@ -20,7 +20,7 @@ async function UsersList({ searchParams }: { searchParams: Promise<Record<string
   const { rows, total } = await listUsersForAdmin(query);
 
   return (
-    <div className="space-y-6">
+    <div className="ui-page">
       <PageHeader title="Users" description="Suspending an account blocks it from every workspace. Each change needs a reason and is audited." />
       <AdminSearch q={query.q} status={query.status} placeholder="Search by name or email" />
       <Card className="overflow-hidden">
@@ -86,7 +86,7 @@ async function UsersList({ searchParams }: { searchParams: Promise<Record<string
 
 export default function AdminUsersPage(props: PageProps<"/admin/users">) {
   return (
-    <Suspense fallback={<div className="space-y-6"><Skeleton className="h-8 w-40" /><Skeleton className="h-10" /><Skeleton className="h-80 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page"><Skeleton className="h-8 w-40" /><Skeleton className="h-10" /><Skeleton className="h-80 rounded-[18px]" /></div>}>
       <UsersList searchParams={props.searchParams} />
     </Suspense>
   );

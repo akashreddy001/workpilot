@@ -20,7 +20,7 @@ function Entry({ a, link, last = false }: { a: ActivityItem; link: boolean; last
       {!last && <span aria-hidden className="absolute bottom-0 left-3 top-7 w-px bg-line" />}
       <Avatar name={a.actorName} seed={a.actorId ?? undefined} size="sm" className="relative mt-0.5" />
       <div className="min-w-0 flex-1 text-sm">
-        <p className="break-words text-fg">
+        <p className="break-words text-[14.5px] leading-snug text-fg">
           <span className="font-medium">{a.actorName}</span>{" "}
           {link && !deleted ? (
             <Link href={href} className="text-muted hover:text-fg hover:underline">{a.text}</Link>
@@ -28,7 +28,7 @@ function Entry({ a, link, last = false }: { a: ActivityItem; link: boolean; last
             <span className="text-muted">{a.text}</span>
           )}
         </p>
-        <time dateTime={a.createdAt} title={`${exact.format(at)} UTC`} className="text-xs text-subtle" suppressHydrationWarning>
+        <time dateTime={a.createdAt} title={`${exact.format(at)} UTC`} className="text-[12.5px] text-subtle" suppressHydrationWarning>
           {timeAgo(at)}
         </time>
       </div>
@@ -84,7 +84,7 @@ export function ActivityTimeline({ scope, initial, linkEntries = false }: { scop
             type="button"
             onClick={loadEarlier}
             disabled={pending}
-            className="inline-flex items-center gap-1.5 rounded-md text-sm font-medium text-accent hover:underline disabled:text-subtle"
+            className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-accent hover:underline disabled:text-subtle"
           >
             {pending && <LoaderCircle className="size-3.5 animate-spin" aria-hidden />}
             {pending ? "Loading…" : "Show earlier activity"}

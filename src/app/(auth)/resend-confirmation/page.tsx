@@ -24,7 +24,7 @@ export default function ResendConfirmationPage({ searchParams }: Props) {
       footer={
         <>
           Already confirmed?{" "}
-          <Link href="/login" className="font-medium text-zinc-900 underline dark:text-zinc-50">
+          <Link href="/login" className="font-medium text-accent underline underline-offset-2 hover:text-accent-hover">
             Sign in
           </Link>
         </>

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { readFixture } from "./fixture";
+import { interactive, readFixture } from "./fixture";
 
 // The main flows, in a real browser against a production build. Each test
 // signs in fresh, so they don't depend on each other's state.
@@ -13,6 +13,22 @@ async function signIn(page: Page, email: string) {
   await page.getByLabel("Password", { exact: true }).fill(f().password);
   await page.getByRole("button", { name: /sign in/i }).click();
   await expect(page).toHaveURL(/\/dashboard/);
+}
+
+/** A task's panel, on its own page or sliding over another one. */
+const panel = (p: Page) => p.locator(".wp-panel");
+const props = (p: Page) => panel(p).getByRole("region", { name: "Task details" });
+/** The short confirmation after a change. */
+const toast = (p: Page) => p.locator(".wp-toast");
+async function activity(p: Page) {
+  const list = p.getByRole("list", { name: /Activity/ });
+  if (!(await list.isVisible())) await panel(p).locator("summary", { hasText: "Activity" }).click();
+  return list;
+}
+/** Submit a task that still has open checklist items. */
+async function submitEarly(p: Page) {
+  await p.getByRole("button", { name: "Submit early" }).click();
+  await p.getByRole("dialog", { name: "Submit for review?" }).getByRole("button", { name: "Submit for review" }).click();
 }
 
 test.describe("platform", () => {
@@ -67,15 +83,15 @@ test.describe("working on a task", () => {
   test("employee starts work, comments with a mention; owner is notified and sees it in history", async ({ page, browser }) => {
     await signIn(page, f().employee.email);
     await page.goto(`/tasks/${f().taskId}`);
-    await page.getByRole("button", { name: /start work/i }).click();
-    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("changed the status from To do to In progress");
+    await page.getByRole("button", { name: "Start working" }).click();
+    await expect(await activity(page)).toContainText("changed the status from To do to In progress");
 
     const box = page.getByRole("combobox", { name: /add a comment/i });
     await box.fill("Draft is ready, ");
     await box.pressSequentially("@oli");
     await page.getByRole("option", { name: /Olive Owner/ }).click();
     await box.pressSequentially("can you review?");
-    await page.getByRole("button", { name: /^comment$/i }).click();
+    await page.getByRole("button", { name: "Send comment" }).click();
     await expect(page.getByRole("list", { name: "Comments" })).toContainText("@Olive Owner can you review?");
 
     // The owner, in a separate session, gets a mention notification.
@@ -83,7 +99,8 @@ test.describe("working on a task", () => {
     const owner = await ownerCtx.newPage();
     await signIn(owner, f().owner.email);
     await owner.goto("/notifications?filter=unread");
-    await expect(owner.getByRole("main")).toContainText(`Ezra Employee mentioned you on ${f().taskKey} Prepare launch notes`);
+    await expect(owner.getByRole("main")).toContainText("Ezra Employee mentioned you");
+    await expect(owner.getByRole("main")).toContainText("@Olive Owner can you review?");
     await owner.goto("/activity");
     await expect(owner.getByRole("main")).toContainText("Ezra Employee commented on");
     await ownerCtx.close();
@@ -91,79 +108,157 @@ test.describe("working on a task", () => {
 
   test("review: submitted, sent back with feedback, resubmitted, approved by another person (0015)", async ({ page, browser }) => {
     const url = `/tasks/${f().reviewTaskId}`;
-    const title = `${f().reviewTaskKey} Collect sign-offs`;
-    const review = (p: Page) => p.getByRole("complementary", { name: "Task details" });
+    const review = panel;
     // Employee: start and submit.
     await signIn(page, f().employee.email);
     await page.goto(url);
-    await page.getByRole("button", { name: "Start work" }).click();
+    await page.getByRole("button", { name: "Start working" }).click();
     await page.getByRole("button", { name: "Submit for review" }).click();
-    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("submitted this task for review");
-    await expect(review(page)).toContainText("An owner or admin will approve it or send it back with feedback.");
+    await expect(await activity(page)).toContainText("submitted this task for review");
+    await expect(review(page)).toContainText("Awaiting review. It’s locked until another reviewer responds.");
+    await expect(review(page).getByRole("button", { name: /Withdraw|Back to To do/ })).toHaveCount(0);
     await expect(review(page).getByRole("button", { name: "Approve" })).toHaveCount(0);
-
-    // Manager: can see it, can't approve it.
-    const mgrCtx = await browser.newContext();
-    const mgr = await mgrCtx.newPage();
-    await signIn(mgr, f().manager.email);
-    await mgr.goto(url);
-    await expect(review(mgr)).toContainText("Waiting for an owner or admin to review it.");
-    await expect(review(mgr).getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
-    await mgrCtx.close();
 
     // Admin: it's in their queue; sending it back needs feedback.
     const admCtx = await browser.newContext();
     const adm = await admCtx.newPage();
     await signIn(adm, f().admin.email);
-    await expect(adm.getByRole("main")).toContainText("Awaiting your review");
-    await expect(adm.getByRole("main").getByRole("link", { name: "Collect sign-offs" })).toBeVisible();
+    await expect(adm.getByRole("main")).toContainText("to review");
+    await expect(adm.getByRole("main").getByRole("link", { name: "Collect sign-offs", exact: true })).toBeVisible();
     await adm.goto(url);
     await review(adm).getByRole("button", { name: "Request changes" }).click();
     const feedback = review(adm).getByLabel("Feedback (required)");
-    await expect(feedback).toHaveAttribute("required", "");
+    await expect(review(adm).getByRole("button", { name: "Send back" })).toBeDisabled();
     await feedback.fill("Please attach the signed sign-off sheet");
     await review(adm).getByRole("button", { name: "Send back" }).click();
-    await expect(review(adm).getByRole("status")).toHaveText("Sent back with your feedback.");
-    await expect(review(adm)).toContainText("Changes requested");
+    await expect(toast(adm)).toHaveText("Sent back to Ezra, In progress");
+    await expect(review(adm).getByRole("region", { name: "Review history" })).toContainText("You asked for changes, back to In progress");
     // The admin's own submitted task: no review buttons for them.
     await adm.goto(`/tasks/${f().adminTaskId}`);
-    await expect(review(adm)).toContainText("You can't review a task assigned to you.");
+    await expect(review(adm)).toContainText("until another reviewer responds");
     await expect(review(adm).getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
     await admCtx.close();
 
     // Employee: sees the feedback (notification, dashboard, task) and resubmits.
     await page.goto("/notifications?filter=unread");
-    await expect(page.getByRole("main")).toContainText(`Ada Admin requested changes on ${title}`);
+    await expect(page.getByRole("main")).toContainText("Ada Admin asked for changes");
     await expect(page.getByRole("main")).toContainText("Please attach the signed sign-off sheet");
     await page.goto("/dashboard");
-    await expect(page.getByRole("main")).toContainText("Changes requested");
+    await expect(page.getByRole("main")).toContainText("Ada: Please attach the signed sign-off sheet");
     await page.goto(url);
     await expect(review(page).getByRole("note")).toContainText("Please attach the signed sign-off sheet");
     await page.getByRole("button", { name: "Submit for review" }).click();
-    await expect(page.getByText("Submitted. An owner or admin will approve it")).toBeVisible();
+    await expect(page.getByText("Awaiting review. It’s locked until another reviewer responds.")).toBeVisible();
 
     // Owner: approves.
     const ownCtx = await browser.newContext();
     const own = await ownCtx.newPage();
     await signIn(own, f().owner.email);
     await own.goto(url);
-    await review(own).getByRole("button", { name: "Approve" }).click();
-    await review(own).getByRole("button", { name: "Approve task" }).click();
-    await expect(review(own).getByRole("status")).toHaveText("Approved. The task is done.");
-    await expect(review(own)).toContainText("Completed. Use Reopen in the Review card to reopen it.");
+    await review(own).getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(toast(own)).toHaveText("Approved “Collect sign-offs”");
+    await expect(props(own)).toContainText("Done");
+    await expect(review(own).getByRole("button", { name: "Reopen", exact: true })).toBeVisible();
     await ownCtx.close();
 
     // Employee: told it was approved; history shows both decisions.
     await page.goto("/notifications?filter=unread");
-    await expect(page.getByRole("main")).toContainText(`Olive Owner approved ${title}`);
+    await expect(page.getByRole("main")).toContainText("Olive Owner approved your work");
     await page.goto(url);
-    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("approved this task");
-    await expect(page.getByRole("list", { name: /Activity/ })).toContainText("requested changes: “Please attach the signed sign-off sheet”");
+    await expect(await activity(page)).toContainText("approved this task");
+    await expect(await activity(page)).toContainText("requested changes: “Please attach the signed sign-off sheet”");
+  });
+
+  test("a manager reviews their department's work: changes to To do, resume, resubmit, approve (0024)", async ({ page, browser }) => {
+    const url = `/tasks/${f().managerReviewTaskId}`;
+    const side = panel;
+    const tick = (p: Page) => p.getByRole("checkbox", { name: "Compare the totals" });
+    const addFile = (p: Page) => p.locator('input[type="file"]');
+
+    // Employee: starts and submits; then everything is locked for them.
+    await signIn(page, f().employee.email);
+    await page.goto(url);
+    await page.getByRole("button", { name: "Start working" }).click();
+    await expect(page.getByRole("button", { name: "Submit early" })).toBeVisible();
+    await expect(tick(page)).toBeEnabled();
+    await expect(addFile(page)).toHaveCount(1);
+    await submitEarly(page);
+    await expect(side(page)).toContainText("Awaiting review. It’s locked until another reviewer responds.");
+    await expect(side(page).getByRole("button", { name: /^(?!Send comment)/ })).toHaveCount(0);
+    await expect(tick(page)).toBeDisabled();
+    await expect(addFile(page)).toHaveCount(0);
+    await page.goto("/tasks?layout=board");
+    const card = page.getByRole("region", { name: /^In review/ }).getByRole("listitem").filter({ hasText: "Check the budget" });
+    await expect(card).toContainText("Awaiting review");
+    await expect(card.getByRole("button")).toHaveCount(0);
+    await expect(card).toHaveAttribute("draggable", "false");
+
+    // Manager: told about it, finds it in their queue, returns it to To do.
+    const ctx = await browser.newContext();
+    const mgr = await ctx.newPage();
+    await signIn(mgr, f().manager.email);
+    await expect(mgr.getByRole("main")).toContainText("to review");
+    await expect(mgr.getByRole("main").getByRole("link", { name: "Check the budget", exact: true })).toBeVisible();
+    await mgr.goto("/tasks?view=review");
+    await expect(mgr.getByRole("main")).toContainText("Check the budget");
+    await mgr.goto(url);
+    await expect(mgr.getByRole("button", { name: /Edit|Delete/ })).toHaveCount(0);
+    await side(mgr).getByRole("button", { name: "Request changes" }).click();
+    await expect(side(mgr).getByRole("radio", { name: "In progress" })).toBeChecked();
+    await side(mgr).getByLabel("Feedback (required)").fill("Use the November totals");
+    await side(mgr).getByText("To do", { exact: true }).last().click();
+    await side(mgr).getByRole("button", { name: "Send back" }).click();
+    await expect(toast(mgr)).toHaveText("Sent back to Ezra, To do");
+    await expect(side(mgr)).toContainText("You asked for changes, back to To do");
+
+    // Employee: gets the feedback, everything unlocks, and they resubmit.
+    await page.goto("/notifications?filter=unread");
+    await expect(page.getByRole("main")).toContainText("Use the November totals");
+    await page.goto(url);
+    await expect(side(page).getByRole("note")).toContainText("Use the November totals");
+    await page.getByRole("button", { name: "Start working" }).click();
+    await expect(addFile(page)).toHaveCount(1);
+    await tick(page).check();
+    await page.getByRole("button", { name: "Submit for review" }).click();
+    await expect(tick(page)).toBeDisabled();
+
+    // Manager: approves. Reopening stays with owners and admins.
+    await mgr.goto(url);
+    await side(mgr).getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(toast(mgr)).toHaveText("Approved “Check the budget”");
+    await expect(side(mgr).getByRole("button", { name: /Reopen/ })).toHaveCount(0);
+    await ctx.close();
+  });
+
+  test("a manager with access to another department's project sees its submitted task but can't review it (0024)", async ({ page }) => {
+    await signIn(page, f().manager.email);
+    await page.goto("/tasks?view=review");
+    await expect(page.getByRole("main")).not.toContainText("Research findings");
+    await page.goto(`/tasks/${f().sharedReviewTaskId}`);
+    await expect(page.getByRole("heading", { name: "Research findings" })).toBeVisible();
+    const side = panel(page);
+    await expect(side).toContainText("Waiting for a reviewer.");
+    await expect(side.getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
+  });
+
+  test("a manager can't review an admin's task, even in their own department (0026)", async ({ page }) => {
+    await signIn(page, f().manager.email);
+    // Today: nothing for them to review; the task is only listed as waiting for someone else.
+    await expect(page.getByRole("main")).toContainText("No reviews waiting");
+    await page.goto("/tasks?view=review");
+    await expect(page.getByRole("heading", { name: "Tasks", level: 1 })).toBeVisible();
+    await expect(page.getByRole("main")).not.toContainText("Admin quarterly summary");
+    await page.goto(`/tasks/${f().adminTaskId}`);
+    await expect(page.getByRole("heading", { name: "Admin quarterly summary" })).toBeVisible();
+    const side = panel(page);
+    await expect(side).toContainText("Waiting for a reviewer.");
+    await expect(side.getByRole("button", { name: /Approve|Request changes/ })).toHaveCount(0);
   });
 
   test("attach a file (browser to Storage, allowed by the CSP) and download it", async ({ page }) => {
     await signIn(page, f().employee.email);
     await page.goto(`/tasks/${f().taskId}`);
+    await interactive(page.locator('input[type="file"]'));
     await page.locator('input[type="file"]').setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("launch notes v1") });
     const list = page.getByRole("list", { name: "Attachments" });
     await expect(list.getByRole("link", { name: "notes.txt", exact: true })).toBeVisible();
@@ -183,14 +278,11 @@ test.describe("working on a task", () => {
     await expect(page.getByRole("region", { name: /^In review, 1 task/ })).toContainText("Prepare launch notes");
   });
 
-  test("My week lists the task due tomorrow", async ({ page }) => {
+  test("the old My week address opens Today", async ({ page }) => {
     await signIn(page, f().employee.email);
     await page.goto("/my-week");
-    await expect(page.getByRole("heading", { name: "My week" })).toBeVisible();
-    // Tomorrow may fall in next week (on Sundays); check whichever week holds it.
-    const main = page.getByRole("main");
-    if (!(await main.getByText("Prepare launch notes").count())) await page.getByRole("link", { name: /next/i }).click();
-    await expect(main).toContainText("Prepare launch notes");
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole("main")).toContainText("Prepare launch notes");
   });
 });
 
@@ -233,13 +325,13 @@ test.describe("everyday workflows (Stage 9)", () => {
     const res = await page.goto("/no-such-page");
     expect(res?.status()).toBe(404);
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
-    await expect(page.getByRole("link", { name: "Go to your dashboard" })).toHaveAttribute("href", "/dashboard");
+    await expect(page.getByRole("link", { name: "Go to Today" })).toHaveAttribute("href", "/dashboard");
   });
 
   test("the getting-started checklist is gone once every step is done", async ({ page }) => {
     // The fixture has people, projects, tasks and (phase 3) departments: all four steps.
     await signIn(page, f().owner.email);
-    await expect(page.getByRole("heading", { name: /Welcome back/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^Good (morning|afternoon|evening), Olive$/ })).toBeVisible();
     await expect(page.getByRole("main").getByText("Get your workspace ready")).toHaveCount(0);
   });
 
@@ -285,7 +377,8 @@ test.describe("everyday workflows (Stage 9)", () => {
 test.describe("reports (Stage 10)", () => {
   test("the owner sees the reports: stats, chart, workload, projects and overdue work", async ({ page }) => {
     await signIn(page, f().owner.email);
-    await page.getByRole("link", { name: "Reports" }).first().click();
+    await page.locator("header button[aria-haspopup=menu]").click();
+    await page.getByRole("menuitem", { name: "Reports" }).click();
     await expect(page).toHaveURL(/\/reports$/);
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { level: 1 })).toHaveText("Reports");
@@ -300,8 +393,9 @@ test.describe("reports (Stage 10)", () => {
   test("filters go into the URL, and the CSV download keeps them", async ({ page }) => {
     await signIn(page, f().owner.email);
     await page.goto("/reports");
+    await page.getByRole("button", { name: /^Filter/ }).click();
     await page.getByLabel("Period").selectOption("4w");
-    await page.getByLabel("Project").selectOption({ label: "E2E · End to end" });
+    await page.getByRole("combobox", { name: "Project" }).selectOption({ label: "E2E · End to end" });
     await page.getByRole("button", { name: "Apply" }).click();
     await expect(page).toHaveURL(new RegExp(`project=${f().projectId}`));
     await expect(page).toHaveURL(/period=4w/);
@@ -353,6 +447,16 @@ test.describe("checklists and labels (Stage 11)", () => {
     await page.getByRole("menuitem", { name: "Delete" }).click();
     await expect(page.getByText("Write the intro", { exact: true })).toHaveCount(0);
 
+    // The board test submitted this task, and submitted work is locked for its
+    // assignee (0024): send it back first.
+    const side = panel(page);
+    if (await side.getByRole("button", { name: "Request changes" }).count()) {
+      await side.getByRole("button", { name: "Request changes" }).click();
+      await side.getByLabel("Feedback (required)").fill("Tick off the new items");
+      await side.getByRole("button", { name: "Send back" }).click();
+      await expect(toast(page)).toContainText("Sent back to Ezra");
+    }
+
     // The assignee ticks items off, but can't add, rename, reorder or delete.
     const ctx = await browser.newContext();
     const emp = await ctx.newPage();
@@ -380,7 +484,9 @@ test.describe("checklists and labels (Stage 11)", () => {
   test("phase 3: employees see only their own work; managers their department; emails stay private", async ({ page, browser }) => {
     // Employee: no People directory, no colleagues' tasks, no project description.
     await signIn(page, f().employee.email);
-    await expect(page.getByRole("navigation", { name: /main|workspace/i }).getByRole("link", { name: "People" })).toHaveCount(0);
+    // Both tab lists (desktop and phone) are in the page; neither may offer Team.
+    await expect(page.locator(".wp-seg a")).toHaveText(["Today", /^Inbox/, "Projects"]);
+    await expect(page.locator(".wp-tabbar a")).toHaveText(["Today", /^Inbox/, "Projects"]);
     await page.goto("/people");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
     await page.goto(`/projects/${f().otherProjectId}`);
@@ -408,16 +514,17 @@ test.describe("checklists and labels (Stage 11)", () => {
     const adm = await admCtx.newPage();
     await signIn(adm, f().admin.email);
     await adm.goto(`/projects/${f().otherProjectId}`);
+    await adm.getByText("Access from other departments").click();
     await adm.getByLabel("Manager").selectOption({ label: `${f().manager.name} (Delivery)` });
     await adm.getByRole("button", { name: "Give access" }).click();
-    await expect(adm.getByRole("status")).toHaveText("Access given.");
+    await expect(adm.getByRole("main").getByRole("status")).toHaveText("Access given.");
     await expect(adm.getByRole("list", { name: "Managers with access" })).toContainText(f().manager.name);
     await mgr.goto(`/projects/${f().otherProjectId}`);
     await expect(mgr.getByRole("heading", { name: "Research study", level: 1 })).toBeVisible();
     await expect(mgr.getByRole("link", { name: "Interview users", exact: true })).toBeVisible();
     // ...and takes it back.
     await adm.getByRole("button", { name: `Remove ${f().manager.name}'s access` }).click();
-    await expect(adm.getByRole("status")).toHaveText("Access removed.");
+    await expect(adm.getByRole("main").getByRole("status")).toHaveText("Access removed.");
     await mgr.goto(`/projects/${f().otherProjectId}`);
     await expect(mgr.getByRole("heading", { level: 1 })).toHaveText("Page not found");
     // The admin sees emails.
@@ -442,7 +549,8 @@ test.describe("checklists and labels (Stage 11)", () => {
     await expect(page.getByRole("main").getByText("Launch", { exact: true }).filter({ visible: true })).toHaveCount(1);
 
     await page.goto("/tasks?view=all");
-    await page.getByLabel("Label").selectOption({ label: "Launch" });
+    await page.getByRole("button", { name: /^Filter/ }).click();
+    await page.getByLabel("Label", { exact: true }).selectOption({ label: "Launch" });
     await expect(page).toHaveURL(/label=/);
     await expect(page.getByRole("main").getByRole("link", { name: "Prepare launch notes" })).toBeVisible();
     await expect(page.getByRole("main")).toContainText("1 task");
@@ -509,7 +617,10 @@ test.describe("regression (Stage 12)", () => {
     await p2.goto(new URL(link).pathname);
     await p2.getByRole("button", { name: /^Join / }).click();
     await expect(p2).toHaveURL(/\/dashboard/);
-    await expect(p2.getByRole("main")).toContainText(`E2E ${f().run}`);
+    // The workspace's name is in the account menu.
+    await interactive(p2.locator("header button[aria-haspopup=menu]"));
+    await p2.locator("header button[aria-haspopup=menu]").click();
+    await expect(p2.getByRole("menu")).toContainText(`E2E ${f().run}`);
     await ctx.close();
 
     await page.goto("/people");
@@ -562,7 +673,7 @@ test.describe("calendar and bulk edit (R3)", () => {
     await page.goto("/tasks?layout=calendar&cal=week");
     if (dueNextWeek()) await page.getByRole("link", { name: "Next week" }).click();
     await expect(page.locator("main").getByText("Prepare launch notes").last()).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => { window.scrollTo(100, 0); return window.scrollX; })).toBe(0);
   });
 
   test("an admin bulk-edits the priority of a selected task", async ({ page }) => {
@@ -595,14 +706,20 @@ test.describe("calendar and bulk edit (R3)", () => {
 });
 
 test.describe("role workflows (Stage 12)", () => {
-  const nav = (page: Page) => page.getByRole("navigation").first();
+  // Pages outside the main tabs are in the account menu.
+  const openMenu = async (page: Page) => {
+    await page.locator("header button[aria-haspopup=menu]").click();
+    await expect(page.getByRole("menuitem", { name: "Your account" })).toBeVisible();
+    return page.getByRole("menu");
+  };
 
   test("admin: settings without workspace deletion, invitations, reports and exports", async ({ page }) => {
     await signIn(page, f().admin.email);
-    for (const item of ["Reports", "Activity", "Settings"]) await expect(nav(page).getByRole("link", { name: item })).toBeVisible();
+    const menu = await openMenu(page);
+    for (const item of ["Reports", "Activity", "Settings"]) await expect(menu.getByRole("menuitem", { name: item })).toBeVisible();
     await page.goto("/settings");
     await expect(page.getByRole("main")).toContainText("Only the workspace owner can delete the workspace.");
-    await expect(page.getByRole("heading", { name: "Danger zone" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Delete workspace" })).toHaveCount(0);
     await page.goto("/people/invites");
     await expect(page.getByLabel("Email address")).toBeVisible();
     await page.goto("/reports");
@@ -613,8 +730,9 @@ test.describe("role workflows (Stage 12)", () => {
 
   test("manager: reports and the activity feed; no projects, labels, task editing, settings, invitations or exports (0013)", async ({ page }) => {
     await signIn(page, f().manager.email);
-    await expect(nav(page).getByRole("link", { name: "Reports" })).toBeVisible();
-    await expect(nav(page).getByRole("link", { name: "Settings" })).toHaveCount(0);
+    const menu = await openMenu(page);
+    await expect(menu.getByRole("menuitem", { name: "Reports" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: "Settings" })).toHaveCount(0);
     // These pages read the user inside a Suspense boundary, so Next.js has
     // already sent HTTP 200 when notFound() runs; what matters is that the
     // not-found page is shown and none of the page's content is.
@@ -642,7 +760,8 @@ test.describe("role workflows (Stage 12)", () => {
       await expect(page.getByRole("button", { name: control, exact: true }), control).toHaveCount(0);
     }
     await expect(page.getByLabel("New checklist item")).toHaveCount(0);
-    await expect(page.getByText("Only the person assigned to this task, or an owner or admin, can update its progress.")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Status|Due date|Priority)/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Start working|Submit/ })).toHaveCount(0);
   });
 
   test("employee: no project creation, label management or reports", async ({ page }) => {
@@ -679,7 +798,7 @@ test.describe("layout on phones", () => {
     await expect(email).toBeVisible();
     const fits = await email.evaluate((a) => {
       const cell = a.closest("dd")!.getBoundingClientRect();
-      const card = a.closest("main")!.querySelector("h1")!.closest("[class*='rounded']")!.getBoundingClientRect();
+      const card = a.closest("section")!.getBoundingClientRect();
       return cell.right <= card.right - 8;
     });
     expect(fits).toBe(true);

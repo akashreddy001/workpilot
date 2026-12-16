@@ -3,7 +3,8 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import type { ProjectHealth, TaskSummary } from "@/lib/dashboard/queries";
+import type { TaskPriority, TaskStatus } from "@/lib/dashboard/logic";
+import type { ProjectHealth } from "@/lib/dashboard/queries";
 
 import { addDays, type ReportQuery, type WeekCount, type WorkloadReportRow } from "./logic";
 
@@ -32,6 +33,19 @@ function taskFilters(q: ReportQuery): SQL {
   }
   return sql.join(parts, sql` `);
 }
+
+/** An overdue task; the page shows it as a full row (listByIds). */
+type TaskSummary = {
+  id: string;
+  number: number;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueDate: string | null;
+  projectKey: string;
+  projectName: string;
+  assigneeName: string | null;
+};
 
 export type ReportSummary = { open: number; overdue: number; dueThisWeek: number; unassigned: number; completed: number };
 

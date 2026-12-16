@@ -14,7 +14,7 @@ export function AdminSearch({
   placeholder: string;
 }) {
   return (
-    <form method="get" role="search" className="flex flex-col gap-3 sm:flex-row">
+    <form method="get" role="search" className="ui-card flex flex-col gap-3 p-3 sm:flex-row">
       <div className="relative flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle" aria-hidden />
         <label htmlFor="admin-q" className="sr-only">Search</label>
@@ -26,7 +26,7 @@ export function AdminSearch({
         <option value="active">Active</option>
         <option value="suspended">Suspended</option>
       </Select>
-      <Button type="submit" variant="secondary">Search</Button>
+      <Button type="submit">Search</Button>
     </form>
   );
 }

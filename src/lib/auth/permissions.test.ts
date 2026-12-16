@@ -29,6 +29,7 @@ import {
   canSetMemberStatus,
   canStepDown,
   canTickChecklist,
+  isSubmissionLocked,
   canUpdateComment,
   canUpdateProject,
   canUpdateTask,
@@ -169,11 +170,11 @@ describe("checklists and labels (0011)", () => {
     expect(canEditChecklist(owner, { assigneeId: null, reporterId: null })).toBe(true);
   });
   it("the assignee (and owners and admins) tick checklist items", () => {
-    expect(canTickChecklist(employee, { assigneeId: employee.userId, reporterId: null })).toBe(true);
-    expect(canTickChecklist(employee, { assigneeId: null, reporterId: employee.userId })).toBe(false);
-    expect(canTickChecklist(employee, { assigneeId: "someone", reporterId: null })).toBe(false);
-    expect(canTickChecklist(manager, { assigneeId: "someone", reporterId: null })).toBe(false);
-    expect(canTickChecklist(admin, { assigneeId: "someone", reporterId: null })).toBe(true);
+    expect(canTickChecklist(employee, { assigneeId: employee.userId, reporterId: null, status: "in_progress" })).toBe(true);
+    expect(canTickChecklist(employee, { assigneeId: null, reporterId: employee.userId, status: "in_progress" })).toBe(false);
+    expect(canTickChecklist(employee, { assigneeId: "someone", reporterId: null, status: "in_progress" })).toBe(false);
+    expect(canTickChecklist(manager, { assigneeId: "someone", reporterId: null, status: "in_progress" })).toBe(false);
+    expect(canTickChecklist(admin, { assigneeId: "someone", reporterId: null, status: "in_progress" })).toBe(true);
   });
   it("labels are managed by owners and admins (0013)", () => {
     expect(canManageLabels(employee)).toBe(false);
@@ -235,7 +236,7 @@ describe("tasks", () => {
   it("the assignee follows the work steps and never completes their own task", () => {
     expect(canChangeTaskStatus(employee, mine, "todo", "in_progress")).toBe(true);
     expect(canChangeTaskStatus(employee, mine, "in_progress", "in_review")).toBe(true);
-    expect(canChangeTaskStatus(employee, mine, "in_review", "in_progress")).toBe(true);
+    expect(canChangeTaskStatus(employee, mine, "in_review", "in_progress")).toBe(false); // locked until a reviewer responds (0024)
     expect(canChangeTaskStatus(employee, mine, "in_progress", "todo")).toBe(true);
     expect(canChangeTaskStatus(employee, mine, "in_review", "done")).toBe(false);
     expect(canChangeTaskStatus(employee, mine, "todo", "in_review")).toBe(false);
@@ -244,6 +245,7 @@ describe("tasks", () => {
     expect(canChangeTaskStatus(employee, someoneElses, "todo", "in_progress")).toBe(false);
     expect(canChangeTaskStatus(employee, reportedByMe, "todo", "in_progress")).toBe(false);
     expect(allowedStatuses(employee, mine, "in_progress")).toEqual(["todo", "in_review"]);
+    expect(allowedStatuses(employee, mine, "in_review")).toEqual([]);
     expect(WORK_STEPS.done).toEqual([]);
   });
 
@@ -267,6 +269,31 @@ describe("tasks", () => {
     expect(canChangeTaskStatus(admin, mine, "in_progress", "in_review")).toBe(true);
     expect(canChangeTaskStatus(admin, someoneElses, "todo", "cancelled")).toBe(true);
     expect(canChangeTaskStatus(admin, someoneElses, "cancelled", "todo")).toBe(true);
+  });
+
+  it("reviews: managers for their own department's work only, never their own task (0024)", () => {
+    const manager: Actor = { userId: "mgr-1", role: "manager" };
+    const submitted = (assigneeId: string | null, departmentReviewer: boolean) => ({ assigneeId, reporterId: null, status: "in_review" as const, departmentReviewer });
+    expect(canReviewTask(manager, submitted(employee.userId, true))).toBe(true);
+    expect(canReviewTask(manager, submitted(employee.userId, false))).toBe(false);
+    expect(canReviewTask(manager, submitted(manager.userId, true))).toBe(false);
+    expect(canReviewTask(manager, submitted(null, true))).toBe(false);
+    expect(canReviewTask(manager, { ...submitted(employee.userId, true), status: "in_progress" })).toBe(false);
+    // The flag means nothing for an employee, and owners and admins don't need it.
+    expect(canReviewTask(employee, submitted("someone", true))).toBe(false);
+    expect(canReviewTask(admin, submitted(employee.userId, false))).toBe(true);
+    // Reviewing gives a manager no other control over the task.
+    expect(allowedStatuses(manager, someoneElses, "in_review")).toEqual([]);
+  });
+
+  it("submitted work is locked, except for owners and admins (0024)", () => {
+    const manager: Actor = { userId: "mgr-1", role: "manager" };
+    for (const [who, locked] of [[employee, true], [manager, true], [admin, false], [owner, false]] as const) {
+      expect(isSubmissionLocked(who, { status: "in_review" })).toBe(locked);
+      expect(isSubmissionLocked(who, { status: "in_progress" })).toBe(false);
+      expect(canTickChecklist(who, { assigneeId: who.userId, reporterId: null, status: "in_review" })).toBe(!locked);
+      expect(canTickChecklist(who, { assigneeId: who.userId, reporterId: null, status: "todo" })).toBe(true);
+    }
   });
 
   it("reviews: owners and admins, never their own task, only In review and assigned", () => {
@@ -293,10 +320,10 @@ describe("tasks", () => {
   });
 
   it("only owners and admins assign; employees can't take tasks themselves (0013)", () => {
-    expect(canAssignTask(employee, unassigned, employee.userId)).toBe(false);
-    expect(canAssignTask(employee, mine, "emp-2")).toBe(false);
-    expect(canAssignTask(admin, mine, "emp-2")).toBe(true);
-    expect(canAssignTask(owner, unassigned, "emp-2")).toBe(true);
+    expect(canAssignTask(employee, unassigned)).toBe(false);
+    expect(canAssignTask(employee, mine)).toBe(false);
+    expect(canAssignTask(admin, mine)).toBe(true);
+    expect(canAssignTask(owner, unassigned)).toBe(true);
   });
 
   it("only admins and owners delete tasks", () => {
@@ -349,7 +376,7 @@ describe("manager", () => {
 
   it("can't edit, assign, create or delete tasks; works only on their own (0013)", () => {
     expect(canUpdateTask(manager, someoneElses)).toBe(false);
-    expect(canAssignTask(manager, someoneElses, "emp-1")).toBe(false);
+    expect(canAssignTask(manager, someoneElses)).toBe(false);
     expect(canCreateTask(manager)).toBe(false);
     expect(canDeleteTask(manager, someoneElses)).toBe(false);
     expect(canChangeTaskStatus(manager, someoneElses, "todo", "in_progress")).toBe(false);
@@ -429,5 +456,28 @@ describe("assertAllowed", () => {
     expect(() => assertAllowed(false)).toThrow(PermissionError);
     expect(() => assertAllowed(false, "nope")).toThrow("nope");
     expect(() => assertAllowed(true)).not.toThrow();
+  });
+});
+
+describe("managers create and assign in their own department (0025)", () => {
+  const manager: Actor = { userId: "m", role: "manager" };
+  const employee: Actor = { userId: "e", role: "member" };
+  const task = { assigneeId: "e", reporterId: "o" };
+
+  it("only where the database says they run the department", () => {
+    expect(canCreateTask(manager)).toBe(false);
+    expect(canCreateTask(manager, { managesDepartment: false })).toBe(false);
+    expect(canCreateTask(manager, { managesDepartment: true })).toBe(true);
+    expect(canCreateTask(employee, { managesDepartment: true })).toBe(false);
+  });
+
+  it("assign only work that is To do or In progress, and change nothing else", () => {
+    for (const status of ["todo", "in_progress", "in_review", "done", "cancelled"] as const) {
+      const ref = { ...task, status, managesDepartment: true };
+      expect(canAssignTask(manager, ref), status).toBe(status === "todo" || status === "in_progress");
+      expect(canAssignTask(manager, { ...ref, managesDepartment: false }), status).toBe(false);
+      expect(canAssignTask(employee, ref), status).toBe(false);
+      expect(canUpdateTask(manager, ref), status).toBe(false);
+    }
   });
 });

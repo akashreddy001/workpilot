@@ -1,4 +1,4 @@
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
@@ -15,22 +15,20 @@ async function Gate({ children }: { children: ReactNode }) {
   const admin = await requireSuperAdmin();
   return (
     <div className="min-h-dvh bg-bg">
-      <header className="sticky top-0 z-30 border-b border-line bg-surface/90 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+      <header className="sticky top-0 z-30 bg-bg/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-[58px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2">
             <span className="inline-flex size-7 items-center justify-center rounded-lg bg-fg text-bg">
               <ShieldCheck className="size-4" aria-hidden />
             </span>
             <span className="text-[15px] font-semibold tracking-tight text-fg">Admin console</span>
           </div>
-          <div className="flex items-center gap-3 text-sm">
+          <div className="flex items-center gap-3 text-[13px]">
             <span className="hidden max-w-64 truncate align-middle text-muted sm:inline-block" title={admin.email ?? undefined}>{admin.email}</span>
-            <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-muted hover:text-fg">
-              <ArrowLeft className="size-4" aria-hidden /> Back to app
-            </Link>
+            <Link href="/dashboard" className="td-btn sec sm">Back to WorkPilot</Link>
           </div>
         </div>
-        <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-6xl px-4 pb-2.5 sm:px-6 lg:px-8">
           <AdminTabs />
         </div>
       </header>
@@ -41,7 +39,7 @@ async function Gate({ children }: { children: ReactNode }) {
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-6xl space-y-4 p-8"><Skeleton className="h-10 w-64" /><Skeleton className="h-64 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="mx-auto max-w-6xl space-y-4 p-8"><Skeleton className="h-10 w-64" /><Skeleton className="h-64 rounded-[18px]" /></div>}>
       <Gate>{children}</Gate>
     </Suspense>
   );

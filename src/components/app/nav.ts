@@ -8,7 +8,6 @@ export type NavIcon =
   | "people"
   | "settings"
   | "activity"
-  | "week"
   | "reports"
   | "admin";
 
@@ -27,8 +26,7 @@ export type NavItem = {
  * exists, so the navigation never links to something that isn't built.
  */
 export const NAV_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/my-week", label: "My week", icon: "week" },
+  { href: "/dashboard", label: "Today", icon: "dashboard" },
   { href: "/tasks", label: "Tasks", icon: "tasks" },
   { href: "/projects", label: "Projects", icon: "projects" },
   // Employees have no directory (phase 3, D5): only the names their work needs.
@@ -59,4 +57,17 @@ export function navFor(
     ),
     platform: isSuperAdmin ? items.filter((i) => i.superAdminOnly) : [],
   };
+}
+
+/** The main tabs of the approved design. Everything else is in the account menu. */
+export type NavTab = { href: string; label: string; icon: "today" | "inbox" | "projects" | "team"; /** Addresses that light the tab up. */ match: string[] };
+
+export function tabsFor(role: Role): NavTab[] {
+  const tabs: NavTab[] = [
+    { href: "/dashboard", label: "Today", icon: "today", match: ["/dashboard"] },
+    { href: "/notifications", label: "Inbox", icon: "inbox", match: ["/notifications"] },
+    { href: "/projects", label: "Projects", icon: "projects", match: ["/projects", "/tasks"] },
+  ];
+  if (hasRole({ userId: "", role }, "manager")) tabs.push({ href: "/people", label: "Team", icon: "team", match: ["/people"] });
+  return tabs;
 }

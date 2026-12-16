@@ -1,10 +1,9 @@
-import { ArrowLeft, Ban, Crown, Eye, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import { Ban, Crown, RotateCcw } from "lucide-react";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ROLE_LABEL } from "@/components/app/nav";
-import { Badge, Card, CardHeader, Skeleton } from "@/components/ui/display";
+import { BackLink, Badge, Card, CardHeader, Skeleton } from "@/components/ui/display";
 import { recordWorkspaceView } from "@/lib/admin/mutations";
 import { getWorkspaceForAdmin } from "@/lib/admin/queries";
 import { requireSuperAdmin } from "@/lib/auth/platform";
@@ -29,24 +28,20 @@ async function WorkspaceDetail({ params }: { params: Promise<{ workspaceId: stri
   const activeOwners = members.filter((m) => m.role === "owner" && m.status === "active").length;
 
   return (
-    <div className="space-y-6">
-      <Link href="/admin/workspaces" className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> Workspaces
-      </Link>
-
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="ui-page">
+      <div className="td-head">
         <div>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight text-fg">{ws.name}</h1>
-            {ws.suspendedAt ? <Badge tone="danger">Suspended</Badge> : <Badge tone="success">Active</Badge>}
-          </div>
-          <p className="mt-1 text-sm text-muted">
+          <BackLink href="/admin/workspaces">Workspaces</BackLink>
+          <h1>{ws.name}</h1>
+          <p className="td-lead">
             workpilot/{ws.slug} · created {fmtDate(ws.createdAt)} · {counts.projects} projects · {counts.tasks} tasks ({counts.openTasks} open)
           </p>
-          <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-subtle">
-            <Eye className="size-3.5" aria-hidden /> This visit was recorded in the audit log. You have read-only access to its contents.
+          <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted">
+            {ws.suspendedAt ? <Badge tone="danger">Suspended</Badge> : <Badge tone="success">Active</Badge>}
+            This visit was recorded in the audit log. You have read-only access to its contents.
           </p>
         </div>
+        <div className="pj-acts ui-acts">
         {ws.suspendedAt ? (
           <ReasonDialog
             action={workspaceSuspensionAction}
@@ -71,15 +66,16 @@ async function WorkspaceDetail({ params }: { params: Promise<{ workspaceId: stri
             danger
           />
         )}
+        </div>
       </div>
 
       {ws.suspendedAt && (
-        <Card className="border-danger/30 bg-danger-soft p-4 text-sm text-danger">
+        <Card className="bg-danger-soft p-4 text-sm text-danger">
           Suspended {fmtDateTime(ws.suspendedAt)}{ws.suspendedReason ? `: ${ws.suspendedReason}` : ""}
         </Card>
       )}
       {activeOwners === 0 && (
-        <Card className="border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+        <Card className="bg-warning-soft p-4 text-sm text-warning">
           This workspace has no active owner. Use &ldquo;Make owner&rdquo; on a member below to recover ownership.
         </Card>
       )}
@@ -140,7 +136,7 @@ async function WorkspaceDetail({ params }: { params: Promise<{ workspaceId: stri
 
 export default function AdminWorkspacePage(props: PageProps<"/admin/workspaces/[workspaceId]">) {
   return (
-    <Suspense fallback={<div className="space-y-6"><Skeleton className="h-4 w-24" /><Skeleton className="h-10 w-72" /><Skeleton className="h-80 rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page"><Skeleton className="h-4 w-24" /><Skeleton className="h-10 w-72" /><Skeleton className="h-80 rounded-[18px]" /></div>}>
       <WorkspaceDetail params={props.params} />
     </Suspense>
   );

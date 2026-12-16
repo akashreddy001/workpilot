@@ -40,7 +40,7 @@ export function reportSearch(q: ReportQuery): string {
   return s ? `?${s}` : "";
 }
 
-// ---------- Weeks (UTC; due dates and "My week" use UTC too) ----------
+// ---------- Weeks (UTC; due dates use UTC too) ----------
 
 const DAY = 86_400_000;
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10);

@@ -1,0 +1,9 @@
+/* Reports: bars that grow in. Shared pieces: globals.css, today.css. */
+.rp-bar { width: 100%; max-width: 40px; border-radius: 7px 7px 2px 2px; background: var(--accent-solid); transform-origin: 50% 100%; animation: rp-up .9s calc(min(var(--i), 12) * 28ms) var(--ease-spring) backwards; }
+.rp-bar.now { background: color-mix(in srgb, var(--accent-solid) 45%, var(--surface)); }
+@keyframes rp-up { from { transform: scaleY(0); } }
+.rp-load { display: flex; gap: 2px; height: 6px; border-radius: 9px; background: var(--fill); overflow: hidden; }
+.rp-load i { border-radius: 2px; background: var(--accent-solid); animation: rp-wide .9s var(--ease-spring) backwards; }
+.rp-load i.late { background: var(--late); }
+@keyframes rp-wide { from { width: 0; } }
+@media (prefers-reduced-motion: reduce) { .rp-bar, .rp-load i { animation: none; } }

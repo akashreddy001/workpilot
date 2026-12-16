@@ -16,8 +16,8 @@ export function SignupForm() {
       <div className="space-y-4">
         <FormAlert tone="success">{state.message}</FormAlert>
         {state.email && (
-          <div className="border-t border-zinc-200 pt-4 dark:border-zinc-800">
-            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
+          <div className="border-t border-line pt-4">
+            <p className="mb-3 text-sm text-muted">
               Nothing after a few minutes? Check your spam folder, then:
             </p>
             <ResendConfirmationForm email={state.email} next={state.next ?? next} />

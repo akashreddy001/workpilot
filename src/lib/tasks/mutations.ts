@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { RlsTx } from "@/db/rls";
-import { projects, taskComments, tasks, type TaskReviewDecision } from "@/db/schema";
+import { projects, taskComments, tasks, type TaskReviewDecision, type TaskReviewReturn } from "@/db/schema";
 import {
   PermissionError,
   assertAllowed,
@@ -55,6 +55,8 @@ async function loadTask(tx: RlsTx, workspaceId: string, taskId: string) {
       reporterId: tasks.reporterId,
       status: tasks.status,
       completedAt: tasks.completedAt,
+      departmentReviewer: sql<boolean>`private.reviews_task_department(${tasks.id})`,
+      managesDepartment: sql<boolean>`private.manages_project(${tasks.projectId})`,
     })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
@@ -63,6 +65,8 @@ async function loadTask(tx: RlsTx, workspaceId: string, taskId: string) {
   if (!task) throw new UserFacingError("That task doesn't exist or you can't see it.");
   return task;
 }
+
+const OWN_DEPARTMENT_MESSAGE = "Managers can assign work only to people in their own department.";
 
 function expectOne(rows: unknown[]) {
   if (rows.length !== 1) throw new PermissionError();
@@ -74,18 +78,19 @@ const DEFINITION_MESSAGE = "Only owners and admins can change a task's details. 
 function statusMessage(actor: Actor, task: { assigneeId: string | null; status: Status }, to: Status): string {
   const admin = actor.role === "owner" || actor.role === "admin";
   if (to === "done" && task.assigneeId === actor.userId) {
-    return "You can't approve your own task. Submit it for review; another owner or admin completes it.";
+    return "You can't approve your own task. Submit it for review; another reviewer completes it.";
   }
   if (to === "done") {
     return admin
       ? "Tasks are completed by approving them. Open the task and use Approve while it's In review."
-      : "Submit the task for review; an owner or admin approves it.";
+      : "Submit the task for review; a reviewer approves it.";
   }
   if (task.status === "done") {
     return admin ? "Use Reopen on the task to reopen a completed task." : "Only owners and admins can reopen a completed task.";
   }
   if (admin && task.status === "in_review") return "To send submitted work back, use Request changes on the task and add feedback.";
   if (task.assigneeId !== actor.userId) return "Only the person assigned to this task, or an owner or admin, can change its status.";
+  if (task.status === "in_review") return "This task is being reviewed, so its status is locked until a reviewer responds.";
   return "Only owners and admins can make that status change.";
 }
 
@@ -95,14 +100,18 @@ export async function createTask(
   workspaceId: string,
   input: TaskCreateInput,
 ): Promise<{ id: string; number: number }> {
-  assertAllowed(canCreateTask(actor), "Only owners and admins can create tasks.");
-  if (input.assigneeId) assertAllowed(canAssignTask(actor), "Only owners and admins can assign tasks.");
   const [project] = await tx
-    .select({ id: projects.id })
+    .select({
+      id: projects.id,
+      managesDepartment: sql<boolean>`private.manages_project(${projects.id})`,
+      mayAssign: sql<boolean>`private.manager_can_assign(${projects.id}, ${input.assigneeId}::uuid)`,
+    })
     .from(projects)
     .where(and(eq(projects.workspaceId, workspaceId), eq(projects.id, input.projectId)))
     .limit(1);
   if (!project) throw new UserFacingError("That project doesn't exist or you can't see it.");
+  assertAllowed(canCreateTask(actor, project), "Only owners, admins and the managers of the project's department can create tasks.");
+  if (actor.role === "manager" && !project.mayAssign) throw new FieldError("assigneeId", OWN_DEPARTMENT_MESSAGE);
   await enforceRateLimit(tx, "task", actor.userId);
   try {
     const [row] = await tx
@@ -162,6 +171,8 @@ export async function setTaskStatus(
   }
 }
 
+const REVIEWERS_MESSAGE = "Only owners, admins and the managers of the task's department can approve or send back its work. Work assigned to an owner or admin is reviewed by owners and admins only.";
+
 /** Review database errors (0015's prepare_task_review) -> messages. */
 function translateReview(error: unknown): never {
   if (error instanceof PermissionError || error instanceof UserFacingError) throw error;
@@ -176,15 +187,15 @@ function translateReview(error: unknown): never {
     throw new FieldError("note", "Feedback must be 2,000 characters or fewer.");
   }
   if (code === "42501") {
-    if (/assigned to you/.test(message)) throw new PermissionError("You can't review a task assigned to you. Another owner or admin must review it.");
-    throw new PermissionError("Only owners and admins can review tasks.");
+    if (/assigned to you/.test(message)) throw new PermissionError("You can't review a task assigned to you. Another reviewer must review it.");
+    throw new PermissionError(REVIEWERS_MESSAGE);
   }
   throw error;
 }
 
 /**
  * Record a review decision. Approve (In review -> Done), request changes
- * (In review -> In progress, feedback required) or reopen (Done -> In
+ * (In review -> In progress, or To do if chosen; feedback required) or reopen (Done -> In
  * progress). The database checks the same rules again, locks the task,
  * records who and when, moves the task, writes history and notifies the
  * assignee. One task at a time: there is no bulk approval.
@@ -196,6 +207,7 @@ export async function reviewTask(
   taskId: string,
   decision: TaskReviewDecision,
   note: string | null,
+  returnTo: TaskReviewReturn | null = null,
 ): Promise<{ id: string }> {
   const task = await loadTask(tx, workspaceId, taskId);
   const text = note?.trim() ? note.trim() : null;
@@ -205,23 +217,23 @@ export async function reviewTask(
       actor.role === "owner" || actor.role === "admin" ? "Only a completed task can be reopened." : "Only owners and admins can reopen a completed task.",
     );
   } else {
-    if (task.assigneeId !== null && task.assigneeId === actor.userId && (actor.role === "owner" || actor.role === "admin")) {
-      throw new PermissionError("You can't review a task assigned to you. Another owner or admin must review it.");
+    if (task.assigneeId !== null && task.assigneeId === actor.userId && actor.role !== "member") {
+      throw new PermissionError("You can't review a task assigned to you. Another reviewer must review it.");
     }
-    if (actor.role !== "owner" && actor.role !== "admin") throw new PermissionError("Only owners and admins can approve or send back tasks.");
+    if (actor.role !== "owner" && actor.role !== "admin" && !(actor.role === "manager" && task.departmentReviewer)) throw new PermissionError(REVIEWERS_MESSAGE);
     if (task.status !== "in_review") throw new UserFacingError("This task is no longer waiting for review. Refresh to see its current status.");
     if (!task.assigneeId) throw new UserFacingError("Assign the task before reviewing it.");
-    assertAllowed(canReviewTask(actor, task), "Only owners and admins can approve or send back tasks.");
+    assertAllowed(canReviewTask(actor, task), REVIEWERS_MESSAGE);
   }
   if (decision === "rejected" && (!text || text.length < REVIEW_FEEDBACK_MIN)) {
     throw new FieldError("note", "Add feedback explaining what needs to change.");
   }
   if (text && text.length > REVIEW_NOTE_MAX) throw new FieldError("note", "Feedback must be 2,000 characters or fewer.");
   try {
-    // Only task, decision and note are granted (the database fills in the rest),
+    // Only task, decision, note and return status are granted (the database fills in the rest),
     // so list exactly those columns rather than letting the ORM send defaults.
     const rows = await tx.execute<{ id: string }>(
-      sql`insert into public.task_reviews (task_id, decision, note) values (${taskId}, ${decision}, ${text}) returning id`,
+      sql`insert into public.task_reviews (task_id, decision, note, return_to) values (${taskId}, ${decision}, ${text}, ${decision === "rejected" ? returnTo : null}) returning id`,
     );
     return { id: rows[0].id };
   } catch (e) {
@@ -246,7 +258,7 @@ export async function setTaskFields(
   }
 }
 
-/** Assign, reassign or unassign: owners and admins only. */
+/** Assign, reassign or unassign: owners, admins and (within their department, 0025) managers. */
 export async function assignTask(
   tx: RlsTx,
   actor: Actor,
@@ -256,7 +268,19 @@ export async function assignTask(
 ) {
   const task = await loadTask(tx, workspaceId, taskId);
   if (task.assigneeId === assigneeId) return;
-  assertAllowed(canAssignTask(actor, task, assigneeId), "Only owners and admins can assign tasks.");
+  assertAllowed(
+    canAssignTask(actor, task),
+    actor.role === "manager" && task.managesDepartment
+      ? "Only owners and admins can reassign work that is in review or finished."
+      : "Only owners, admins and the managers of the task's department can assign tasks.",
+  );
+  if (actor.role === "manager") {
+    const [{ ok }] = await tx
+      .select({ ok: sql<boolean>`private.manager_can_assign(${tasks.projectId}, ${assigneeId}::uuid)` })
+      .from(tasks)
+      .where(eq(tasks.id, taskId));
+    if (!ok) throw new PermissionError(OWN_DEPARTMENT_MESSAGE);
+  }
   try {
     expectOne(await tx.update(tasks).set({ assigneeId }).where(eq(tasks.id, taskId)).returning({ id: tasks.id }));
   } catch (e) {

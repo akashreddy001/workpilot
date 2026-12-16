@@ -6,7 +6,7 @@ import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import type { RlsTx } from "@/db/rls";
 import { projects, taskAttachments, tasks, users } from "@/db/schema";
-import { PermissionError, type Actor } from "@/lib/auth/permissions";
+import { PermissionError, isSubmissionLocked, type Actor } from "@/lib/auth/permissions";
 import { UserFacingError } from "@/lib/people/mutations";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 
@@ -15,6 +15,8 @@ import { BUCKET, MAX_PER_TASK, PENDING_TTL_HOURS, canAttach, canDeleteAttachment
 // Every Storage call takes the SIGNED-IN USER's Supabase client (their own
 // session), so the storage.objects policies from migration 0008 always apply.
 // There is no service-role key in this app.
+
+const LOCKED_MESSAGE = "This task is being reviewed, so its files are locked until a reviewer responds.";
 
 export type AttachmentView = {
   id: string;
@@ -60,8 +62,10 @@ async function loadAttachment(tx: RlsTx, workspaceId: string, id: string) {
       fileName: taskAttachments.fileName,
       uploadedBy: taskAttachments.uploadedBy,
       uploadedAt: taskAttachments.uploadedAt,
+      status: tasks.status,
     })
     .from(taskAttachments)
+    .innerJoin(tasks, eq(tasks.id, taskAttachments.taskId))
     .where(and(eq(taskAttachments.workspaceId, workspaceId), eq(taskAttachments.id, id)))
     .limit(1);
   return row ?? null;
@@ -85,12 +89,13 @@ export async function startUpload(
   if (!checked.ok) throw new UserFacingError(checked.error);
 
   const [task] = await tx
-    .select({ id: tasks.id, assigneeId: tasks.assigneeId })
+    .select({ id: tasks.id, assigneeId: tasks.assigneeId, status: tasks.status })
     .from(tasks)
     .innerJoin(projects, eq(projects.id, tasks.projectId))
     .where(and(eq(projects.workspaceId, workspaceId), eq(tasks.id, taskId)))
     .limit(1);
   if (!task) throw new UserFacingError("That task doesn't exist or you can't see it.");
+  if (isSubmissionLocked(actor, task)) throw new PermissionError(LOCKED_MESSAGE);
   if (!canAttach(actor, task)) throw new PermissionError("Only the person assigned to this task, or an owner or admin, can add files to it.");
   await enforceRateLimit(tx, "upload", actor.userId);
 
@@ -158,7 +163,8 @@ export async function deleteAttachment(
 ): Promise<{ taskId: string }> {
   const a = await loadAttachment(tx, workspaceId, id);
   if (!a) throw new UserFacingError("That attachment doesn't exist.");
-  if (!canDeleteAttachment(actor, a)) throw new PermissionError("Only the person who added a file, or an admin, can delete it.");
+  if (isSubmissionLocked(actor, a)) throw new PermissionError(LOCKED_MESSAGE);
+  if (!canDeleteAttachment(actor, a, a)) throw new PermissionError("Only the person who added a file, or an admin, can delete it.");
   const deleted = await tx.delete(taskAttachments).where(eq(taskAttachments.id, id)).returning({ id: taskAttachments.id });
   if (deleted.length !== 1) throw new PermissionError();
   // Storage reports a policy refusal as "nothing deleted", not as an error,

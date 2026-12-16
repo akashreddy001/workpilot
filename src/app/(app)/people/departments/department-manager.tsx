@@ -55,7 +55,7 @@ export function DepartmentRowControls({ dept }: { dept: Dept }) {
   const [deleteState, deleteAction, deleting] = useActionState(deleteDepartmentAction, undefined);
 
   return (
-    <div className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:px-6">
       {editing ? (
         <form action={renameAction} className="flex flex-1 items-center gap-2">
           <input type="hidden" name="id" value={dept.id} />
@@ -70,7 +70,7 @@ export function DepartmentRowControls({ dept }: { dept: Dept }) {
         </form>
       ) : (
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium text-fg">{dept.name}</p>
+          <p className="truncate text-[15px] font-medium text-fg">{dept.name}</p>
           <p className="text-xs text-muted">
             {dept.memberCount} active {dept.memberCount === 1 ? "member" : "members"}
           </p>

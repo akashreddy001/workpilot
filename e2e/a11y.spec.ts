@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { readFixture } from "./fixture";
+import { interactive, readFixture } from "./fixture";
 
 // Accessibility (Stage 12): axe with the WCAG 2.0-2.2 A/AA rules on every
 // page, signed out and as the owner and an employee, in light and dark.
@@ -23,6 +23,11 @@ async function signIn(page: Page, email: string) {
 async function scan(page: Page, path: string): Promise<string[]> {
   await page.goto(path);
   await page.waitForLoadState("networkidle");
+  // Sections fade in, and a half-faded button fails the contrast rule: check
+  // the page once its entrance animations are over.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().endTime === Infinity),
+  );
   const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   return violations.flatMap((v) =>
     v.nodes.slice(0, 3).map((n) => `${path} [${v.impact}] ${v.id}: ${v.help} -> ${n.target.join(" ")}`),
@@ -31,7 +36,7 @@ async function scan(page: Page, path: string): Promise<string[]> {
 
 const PUBLIC = ["/login", "/signup", "/forgot-password", "/resend-confirmation", "/auth/error?reason=expired", "/no-such-page", "/invite/not-a-real-token"];
 const APP = (fx: ReturnType<typeof f>) => [
-  "/dashboard", "/my-week", "/tasks", "/tasks?view=all&layout=board", `/tasks/${fx.taskId}`,
+  "/dashboard", "/tasks", "/tasks?view=all&layout=board", `/tasks/${fx.taskId}`,
   "/tasks?view=all&layout=calendar", "/tasks?view=all&layout=calendar&cal=week",
   "/projects", `/projects/${fx.projectId}`, "/people", `/people/${fx.employee.id}`, "/people/departments",
   "/labels", "/notifications", "/account", "/reports", "/activity",
@@ -79,6 +84,8 @@ test.describe("keyboard", () => {
     await signIn(page, f().owner.email);
     await page.goto("/dashboard");
 
+    await interactive(page.locator("header button[aria-haspopup=menu]"));
+
     // The first Tab reaches "Skip to content"; Enter jumps past the navigation.
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
@@ -89,7 +96,7 @@ test.describe("keyboard", () => {
     expect(insideMain).toBe(true);
 
     // Account menu: opens with Enter, arrow keys move, Escape closes and returns focus.
-    const accountButton = page.locator("aside button[aria-haspopup=menu]").first();
+    const accountButton = page.locator("header button[aria-haspopup=menu]");
     await accountButton.focus();
     await page.keyboard.press("Enter");
     await expect(page.getByRole("menuitem").first()).toBeFocused();

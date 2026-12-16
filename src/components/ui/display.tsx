@@ -1,4 +1,5 @@
-import type { LucideIcon } from "lucide-react";
+import { ChevronLeft, type LucideIcon } from "lucide-react";
+import Link from "next/link";
 import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "@/lib/cn";
@@ -8,12 +9,12 @@ import { cn } from "@/lib/cn";
 export type Tone = "neutral" | "accent" | "success" | "warning" | "danger" | "info";
 
 const toneClass: Record<Tone, string> = {
-  neutral: "bg-surface-2 text-muted ring-line",
-  accent: "bg-accent-soft text-accent-soft-fg ring-accent/20",
-  success: "bg-success-soft text-success ring-success/20",
-  warning: "bg-warning-soft text-warning ring-warning/20",
-  danger: "bg-danger-soft text-danger ring-danger/20",
-  info: "bg-info-soft text-info ring-info/20",
+  neutral: "bg-surface-2 text-muted",
+  accent: "bg-accent-soft text-accent-soft-fg",
+  success: "bg-success-soft text-success",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-danger-soft text-danger",
+  info: "bg-info-soft text-info",
 };
 
 export function Badge({
@@ -28,7 +29,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset [&_svg]:size-3",
+        "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium [&_svg]:size-3",
         toneClass[tone],
         className,
       )}
@@ -50,7 +51,7 @@ function initials(name: string) {
 
 // Stable colour per person, from a small accessible palette.
 const avatarTones = [
-  "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-200",
+  "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-200",
   "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-200",
   "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200",
   "bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-200",
@@ -97,7 +98,7 @@ export function Card({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "rounded-xl border border-line bg-surface shadow-sm",
+        "ui-card",
         className,
       )}
       {...props}
@@ -119,12 +120,12 @@ export function CardHeader({
   return (
     <div
       className={cn(
-        "flex items-start justify-between gap-4 border-b border-line px-5 py-4",
+        "flex items-start justify-between gap-4 px-5 pb-1 pt-[18px] sm:px-6",
         className,
       )}
     >
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-fg">{title}</h2>
         {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
@@ -134,36 +135,13 @@ export function CardHeader({
 
 // ---------- Stat ----------
 
-export function Stat({
-  label,
-  value,
-  icon: Icon,
-  hint,
-  tone = "neutral",
-}: {
-  label: string;
-  value: ReactNode;
-  icon: LucideIcon;
-  hint?: ReactNode;
-  tone?: Tone;
-}) {
+/** One figure. `late` turns it red. */
+export function Stat({ label, value, hint, late }: { label: string; value: ReactNode; hint?: ReactNode; late?: boolean }) {
   return (
     <Card className="p-5">
-      <div className="flex items-center justify-between">
-        <p className="text-sm font-medium text-muted">{label}</p>
-        <span
-          className={cn(
-            "inline-flex size-8 items-center justify-center rounded-lg ring-1 ring-inset [&_svg]:size-4",
-            toneClass[tone],
-          )}
-        >
-          <Icon aria-hidden />
-        </span>
-      </div>
-      <p className="mt-3 text-2xl font-semibold tracking-tight text-fg tabular-nums">
-        {value}
-      </p>
-      {hint && <p className="mt-1 text-xs text-muted">{hint}</p>}
+      <p className="text-[13px] font-medium text-muted">{label}</p>
+      <p className={cn("mt-2 text-[30px] font-semibold leading-none tracking-[-0.035em] tabular-nums", late ? "text-[var(--late)]" : "text-fg")}>{value}</p>
+      {hint && <p className="mt-2 text-[12.5px] text-muted">{hint}</p>}
     </Card>
   );
 }
@@ -190,10 +168,8 @@ export function EmptyState({
         className,
       )}
     >
-      <span className="inline-flex size-11 items-center justify-center rounded-xl bg-surface-2 text-muted ring-1 ring-inset ring-line [&_svg]:size-5">
-        <Icon aria-hidden />
-      </span>
-      <h3 className="mt-4 text-sm font-semibold text-fg">{title}</h3>
+      <Icon aria-hidden className="size-6 text-subtle" strokeWidth={1.7} />
+      <h3 className="mt-3 text-[17px] font-semibold tracking-[-0.015em] text-fg">{title}</h3>
       {description && (
         <p className="mt-1 max-w-sm text-sm text-muted">{description}</p>
       )}
@@ -208,34 +184,41 @@ export function Skeleton({ className }: { className?: string }) {
   return (
     <div
       aria-hidden
-      className={cn("animate-pulse rounded-md bg-surface-2", className)}
+      className={cn("animate-pulse rounded-lg bg-surface-2", className)}
     />
   );
 }
 
 // ---------- Page header ----------
 
+/** The way back to the page this one belongs to. */
+export function BackLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <Link href={href} className="pj-back">
+      <ChevronLeft aria-hidden /> {children}
+    </Link>
+  );
+}
+
 export function PageHeader({
   title,
   description,
   actions,
-  eyebrow,
+  back,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
-  eyebrow?: ReactNode;
+  back?: { href: string; label: string };
 }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        {eyebrow && <div className="mb-2">{eyebrow}</div>}
-        <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
-        {description && (
-          <p className="mt-1 text-sm text-muted">{description}</p>
-        )}
+    <div className="td-head">
+      <div>
+        {back && <BackLink href={back.href}>{back.label}</BackLink>}
+        <h1>{title}</h1>
+        {description && <p className="td-lead">{description}</p>}
       </div>
-      {actions && <div className="flex shrink-0 flex-wrap gap-2">{actions}</div>}
+      {actions && <div className="pj-acts ui-acts">{actions}</div>}
     </div>
   );
 }

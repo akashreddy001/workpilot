@@ -1,6 +1,4 @@
-import { ArrowLeft } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
@@ -41,11 +39,8 @@ async function EditProject({ params }: { params: Promise<{ projectId: string }> 
       : members;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      <Link href={`/projects/${project.id}`} className="inline-flex items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" aria-hidden /> {project.name}
-      </Link>
-      <PageHeader title="Edit project" />
+    <div className="ui-page ui-narrow">
+      <PageHeader title="Edit project" back={{ href: `/projects/${project.id}`, label: project.name }} />
       <Card className="p-5 sm:p-6">
         <ProjectForm
           action={updateProjectAction}
@@ -68,9 +63,9 @@ async function EditProject({ params }: { params: Promise<{ projectId: string }> 
       </Card>
 
       {canDeleteProject(actor) && (
-        <Card className="border-danger/30">
-          <CardHeader title="Danger zone" description="Deleting a project removes all of its tasks and comments." />
-          <div className="p-5">
+        <Card>
+          <CardHeader title="Delete project" description="Deleting a project removes all of its tasks and comments." />
+          <div className="p-5 sm:px-6">
             <DeleteProject projectId={project.id} projectKey={project.key} taskCount={project.total} />
           </div>
         </Card>
@@ -81,7 +76,7 @@ async function EditProject({ params }: { params: Promise<{ projectId: string }> 
 
 export default function EditProjectPage(props: PageProps<"/projects/[projectId]/edit">) {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-2xl space-y-6"><Skeleton className="h-8 w-48" /><Skeleton className="h-[30rem] rounded-xl" /></div>}>
+    <Suspense fallback={<div className="ui-page ui-narrow"><Skeleton className="h-8 w-48" /><Skeleton className="h-[30rem] rounded-[18px]" /></div>}>
       <EditProject params={props.params} />
     </Suspense>
   );

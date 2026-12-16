@@ -27,6 +27,8 @@ export type ProjectListItem = {
   done: number;
   cancelled: number;
   open: number;
+  inProgress: number;
+  inReview: number;
   overdue: number;
 };
 
@@ -46,16 +48,21 @@ const listColumns = (today: string) => ({
   done: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'done')`,
   cancelled: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'cancelled')`,
   open: sql<number>`count(${tasks.id}) filter (where ${OPEN_TASK})`,
+  inProgress: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'in_progress')`,
+  inReview: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'in_review')`,
   overdue: sql<number>`count(${tasks.id}) filter (where ${OPEN_TASK} and ${tasks.dueDate} < ${today})`,
 });
 
-function toItem(r: Omit<ProjectListItem, "total" | "done" | "cancelled" | "open" | "overdue"> & Record<"total" | "done" | "cancelled" | "open" | "overdue", unknown>): ProjectListItem {
+type Count = "total" | "done" | "cancelled" | "open" | "inProgress" | "inReview" | "overdue";
+function toItem(r: Omit<ProjectListItem, Count> & Record<Count, unknown>): ProjectListItem {
   return {
     ...r,
     total: Number(r.total),
     done: Number(r.done),
     cancelled: Number(r.cancelled),
     open: Number(r.open),
+    inProgress: Number(r.inProgress),
+    inReview: Number(r.inReview),
     overdue: Number(r.overdue),
   };
 }
@@ -135,9 +142,6 @@ export async function getProject(
       ...listColumns(today),
       createdAt: projects.createdAt,
       updatedAt: projects.updatedAt,
-      todo: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'todo')`,
-      inProgress: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'in_progress')`,
-      inReview: sql<number>`count(${tasks.id}) filter (where ${tasks.status} = 'in_review')`,
     })
     .from(projects)
     .leftJoin(tasks, eq(tasks.projectId, projects.id))
@@ -146,51 +150,20 @@ export async function getProject(
     .groupBy(projects.id, users.name)
     .limit(1);
   if (!row) return null;
-  const { todo, inProgress, inReview, createdAt, updatedAt, ...rest } = row;
+  const { createdAt, updatedAt, ...rest } = row;
   const item = toItem(rest);
   return {
     ...item,
     createdAt,
     updatedAt,
     byStatus: {
-      todo: Number(todo),
-      in_progress: Number(inProgress),
-      in_review: Number(inReview),
+      todo: item.open - item.inProgress - item.inReview,
+      in_progress: item.inProgress,
+      in_review: item.inReview,
       done: item.done,
       cancelled: item.cancelled,
     },
   };
-}
-
-/** All tasks in a project: open ones first (by due date), then finished ones. */
-export async function listProjectTasks(
-  tx: RlsTx,
-  workspaceId: string,
-  projectId: string,
-  limit = 100,
-) {
-  return tx
-    .select({
-      id: tasks.id,
-      number: tasks.number,
-      title: tasks.title,
-      status: tasks.status,
-      priority: tasks.priority,
-      dueDate: tasks.dueDate,
-      projectKey: projects.key,
-      projectName: projects.name,
-      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), case when ${users.id} is not null then 'Unnamed member' end)`,
-    })
-    .from(tasks)
-    .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .leftJoin(users, eq(users.id, tasks.assigneeId))
-    .where(and(eq(projects.workspaceId, workspaceId), eq(tasks.projectId, projectId)))
-    .orderBy(
-      sql`case when ${OPEN_TASK} then 0 else 1 end`,
-      sql`${tasks.dueDate} asc nulls last`,
-      asc(tasks.number),
-    )
-    .limit(limit);
 }
 
 export type MemberOption = { userId: string; name: string };
@@ -206,6 +179,33 @@ export async function listTaskAudience(tx: RlsTx, taskId: string): Promise<Membe
   );
   return [...rows];
 }
+
+/**
+ * Who the viewer may give this project's work to, with how many open tasks
+ * each already has (as far as the viewer can see). Owners and admins: every
+ * active member. Its department's managers: that department's people (0025).
+ */
+export async function listAssignees(tx: RlsTx, workspaceId: string, projectId: string, admin: boolean): Promise<AssigneeOption[]> {
+  const name = sql<string>`coalesce(nullif(btrim(${users.name}), ''), 'Unnamed member')`;
+  return tx
+    .select({
+      userId: workspaceMembers.userId,
+      name,
+      open: sql<number>`(select count(*)::int from public.tasks t join public.projects p on p.id = t.project_id
+        where p.workspace_id = ${workspaceId} and t.assignee_id = ${workspaceMembers.userId} and t.status in ('todo', 'in_progress', 'in_review'))`,
+    })
+    .from(workspaceMembers)
+    .innerJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        eq(workspaceMembers.status, "active"),
+        admin ? undefined : sql`private.manager_can_assign(${projectId}, ${workspaceMembers.userId})`,
+      ),
+    )
+    .orderBy(asc(sql`lower(${name})`));
+}
+export type AssigneeOption = MemberOption & { open: number };
 
 export async function listActiveMemberOptions(tx: RlsTx, workspaceId: string): Promise<MemberOption[]> {
   return tx

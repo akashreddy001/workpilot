@@ -166,37 +166,6 @@ export async function getProject(
   };
 }
 
-/** All tasks in a project: open ones first (by due date), then finished ones. */
-export async function listProjectTasks(
-  tx: RlsTx,
-  workspaceId: string,
-  projectId: string,
-  limit = 100,
-) {
-  return tx
-    .select({
-      id: tasks.id,
-      number: tasks.number,
-      title: tasks.title,
-      status: tasks.status,
-      priority: tasks.priority,
-      dueDate: tasks.dueDate,
-      projectKey: projects.key,
-      projectName: projects.name,
-      assigneeName: sql<string | null>`coalesce(nullif(btrim(${users.name}), ''), case when ${users.id} is not null then 'Unnamed member' end)`,
-    })
-    .from(tasks)
-    .innerJoin(projects, eq(projects.id, tasks.projectId))
-    .leftJoin(users, eq(users.id, tasks.assigneeId))
-    .where(and(eq(projects.workspaceId, workspaceId), eq(tasks.projectId, projectId)))
-    .orderBy(
-      sql`case when ${OPEN_TASK} then 0 else 1 end`,
-      sql`${tasks.dueDate} asc nulls last`,
-      asc(tasks.number),
-    )
-    .limit(limit);
-}
-
 export type MemberOption = { userId: string; name: string };
 
 /** Active members, for owner/assignee pickers. */

@@ -57,23 +57,6 @@ export const commentBodySchema = z
   .min(1, "Write a comment first.")
   .max(5000, "Use 5,000 characters or fewer.");
 
-/** Status a task moves to with the one-click "next step" button, if any. */
-export function nextStatus(status: (typeof TASK_STATUSES)[number]):
-  | { to: (typeof TASK_STATUSES)[number]; label: string }
-  | null {
-  switch (status) {
-    case "todo":
-      return { to: "in_progress", label: "Start work" };
-    case "in_progress":
-      return { to: "in_review", label: "Send for review" };
-    case "in_review":
-      return { to: "done", label: "Mark done" };
-    case "done":
-    case "cancelled":
-      return { to: "todo", label: "Reopen" };
-  }
-}
-
 /** completed_at follows the status: set when a task becomes done, cleared otherwise. */
 export function completedAtFor(
   status: (typeof TASK_STATUSES)[number],

@@ -202,7 +202,7 @@ export async function listTasks(
   return { rows, total: Number(count?.n ?? 0) };
 }
 
-// ---------- Board, My week, export (Phase 3 stage 5) ----------
+// ---------- Board, calendar, export (Phase 3 stage 5) ----------
 
 export type BoardCard = TaskListRow & { assigneeId: string | null; reporterId: string | null };
 export type BoardData = { columns: Record<BoardStatus, BoardCard[]>; counts: Record<BoardStatus, number> };
@@ -321,70 +321,6 @@ export async function listCalendarTasks(
     .orderBy(asc(tasks.dueDate), PRIORITY_ORDER, asc(projects.key), asc(tasks.number))
     .limit(CALENDAR_TASK_LIMIT + 1);
   return { rows: rows.slice(0, CALENDAR_TASK_LIMIT), capped: rows.length > CALENDAR_TASK_LIMIT };
-}
-
-export type WeekData = { overdue: TaskListRow[]; byDay: Record<string, TaskListRow[]>; doneThisWeek: number };
-
-/**
- * "My week": my open tasks due in the week (by day), my overdue open tasks
- * (only when the week includes today), and how many I finished this week.
- */
-export async function listWeekTasks(
-  tx: RlsTx,
-  workspaceId: string,
-  userId: string,
-  week: { start: string; end: string; days: string[] },
-  today: string,
-): Promise<WeekData> {
-  const columns = {
-    id: tasks.id,
-    number: tasks.number,
-    title: tasks.title,
-    status: tasks.status,
-    priority: tasks.priority,
-    dueDate: tasks.dueDate,
-    projectKey: projects.key,
-    projectName: projects.name,
-    assigneeName: displayName(assignee),
-  };
-  const mineOpen = and(eq(projects.workspaceId, workspaceId), eq(tasks.assigneeId, userId), inArray(tasks.status, [...OPEN]));
-  const includesToday = week.start <= today && today <= week.end;
-  const [due, overdue, [done]] = await Promise.all([
-    tx
-      .select(columns)
-      .from(tasks)
-      .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
-      .where(and(mineOpen, sql`${tasks.dueDate} between ${week.start} and ${week.end}`))
-      .orderBy(asc(tasks.dueDate), PRIORITY_ORDER, asc(tasks.createdAt))
-      .limit(500),
-    includesToday
-      ? tx
-          .select(columns)
-          .from(tasks)
-          .innerJoin(projects, eq(projects.id, tasks.projectId))
-          .leftJoin(assignee, eq(assignee.id, tasks.assigneeId))
-          .where(and(mineOpen, sql`${tasks.dueDate} < ${today}`))
-          .orderBy(asc(tasks.dueDate), PRIORITY_ORDER)
-          .limit(200)
-      : Promise.resolve([]),
-    tx
-      .select({ n: sql<number>`count(*)` })
-      .from(tasks)
-      .innerJoin(projects, eq(projects.id, tasks.projectId))
-      .where(
-        and(
-          eq(projects.workspaceId, workspaceId),
-          eq(tasks.assigneeId, userId),
-          eq(tasks.status, "done"),
-          sql`${tasks.completedAt} >= ${week.start}::date and ${tasks.completedAt} < ${week.end}::date + 1`,
-        ),
-      ),
-  ]);
-  const byDay = Object.fromEntries(week.days.map((d) => [d, [] as TaskListRow[]]));
-  // Overdue tasks inside this week (before today) show under Overdue, not their day.
-  for (const t of due) if (!(includesToday && t.dueDate! < today)) byDay[t.dueDate!]?.push(t);
-  return { overdue, byDay, doneThisWeek: Number(done?.n ?? 0) };
 }
 
 export const EXPORT_LIMIT = 10_000;

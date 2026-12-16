@@ -1,6 +1,6 @@
 // Pure helpers for the task calendar (no database, no framework), unit
 // tested. Dates are YYYY-MM-DD in UTC, like task due dates; weeks run Monday
-// to Sunday, as on My week and the reports.
+// to Sunday, as on Today and the reports.
 
 import { weekOf, type Week } from "./board";
 

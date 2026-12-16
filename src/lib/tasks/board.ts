@@ -1,4 +1,4 @@
-// Pure helpers for the task board and "My week" (no database, no framework),
+// Pure helpers for the task board and calendar (no database, no framework),
 // unit tested. Dates are YYYY-MM-DD in UTC, like task due dates.
 
 import type { TaskStatus } from "@/lib/dashboard/logic";

@@ -6,6 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/db";
 import { withRls } from "@/db/rls";
 import { departments, projectAccess, projects, taskAttachments, tasks, workspaceMembers, workspaces } from "@/db/schema";
+import { listMine, listToReview } from "@/lib/dashboard/today-queries";
 import { finishUpload, startUpload } from "@/lib/attachments/attachments";
 import type { SessionUser } from "@/lib/auth/dal";
 import { PermissionError, canReviewTask, type Actor, type Role } from "@/lib/auth/permissions";
@@ -15,7 +16,7 @@ import { listNotifications } from "@/lib/notifications/queries";
 
 import { addComment, reviewTask, setTaskStatus } from "./mutations";
 import { getTask, listBoardTasks, listTasks } from "./queries";
-import { listAwaitingReview, listChangesRequested, listTaskReviews } from "./reviews";
+import { listTaskReviews } from "./reviews";
 import { taskListQuerySchema } from "./schemas";
 
 // The review workflow through the app's own functions (migration 0024):
@@ -82,7 +83,7 @@ describe("a manager reviews their department's work", () => {
 
     const inbox = await as("mgr", (tx) => listNotifications(tx, U.mgr, ws));
     expect(inbox.find((n) => n.taskId === task && n.type === "task_submitted")).toMatchObject({ actorId: U.emp });
-    expect((await as("mgr", (tx) => listAwaitingReview(tx, ws))).items.map((t) => t.id)).toContain(task);
+    expect((await as("mgr", (tx) => listToReview(tx, ws))).tasks.map((t) => t.id)).toContain(task);
 
     await expect(review("mgr", "rejected", " ")).rejects.toMatchObject({ field: "note" });
     await review("mgr", "rejected", "Add the March figures", "in_progress");
@@ -90,7 +91,7 @@ describe("a manager reviews their department's work", () => {
 
     const back = await as("emp", (tx) => listNotifications(tx, U.emp, ws));
     expect(back.find((n) => n.taskId === task && n.type === "task_rejected")).toMatchObject({ actorId: U.mgr, preview: "Add the March figures" });
-    expect((await as("emp", (tx) => listChangesRequested(tx, ws, U.emp))).find((t) => t.id === task)).toMatchObject({ note: "Add the March figures" });
+    expect((await as("emp", (tx) => listMine(tx, ws, U.emp))).tasks.find((t) => t.id === task)?.sentBack).toEqual({ note: "Add the March figures", by: "Mona Manager" });
 
     await tick("emp", true);
     await move("emp", "in_review");
@@ -126,7 +127,7 @@ describe("a manager reviews their department's work", () => {
     await expect(review("otherMgr", "rejected", "Not my department")).rejects.toBeInstanceOf(PermissionError);
     // Past the app's check with a forged role, the database still refuses.
     await expect(as("otherMgr", (tx) => reviewTask(tx, { userId: U.otherMgr, role: "admin" }, ws, task, "approved", null))).rejects.toBeInstanceOf(PermissionError);
-    expect((await as("otherMgr", (tx) => listAwaitingReview(tx, ws))).items.map((t) => t.id)).not.toContain(task);
+    expect((await as("otherMgr", (tx) => listToReview(tx, ws))).tasks.map((t) => t.id)).not.toContain(task);
     expect((await as("otherMgr", (tx) => listNotifications(tx, U.otherMgr, ws))).filter((n) => n.taskId === task)).toEqual([]);
     expect(await status()).toBe("in_review");
   });

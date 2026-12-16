@@ -12,7 +12,7 @@ welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)).
   [docs/roles-and-permissions.md](docs/roles-and-permissions.md).
 - **Projects and tasks:**
   - task status, priority, assigned team member, and due dates
-  - list and board views
+  - list, board and calendar views
   - each project as a board or list, with its progress by status
   - quick create from any page ("N", or "+" on phones) and search (Ctrl+K)
   - checklists, labels, comments with @mentions, file attachments
@@ -68,7 +68,7 @@ accounts for every role.
 |---|---|
 | `npm test` | Unit tests |
 | `npm run test:integration` | Integration tests against the development database (marked fixtures, removed afterwards) |
-| `npm run db:test-rls` | Database security: 414 RLS cases, always rolled back |
+| `npm run db:test-rls` | Database security: 504 RLS cases, always rolled back |
 | `npm run db:audit` | Schema audit (RLS on every table, grants, functions, indexes) |
 | `npm run test:e2e` | Browser tests with Playwright and Microsoft Edge, including accessibility and layout |
 | `npx tsc --noEmit` and `npm run lint` | Types and lint |

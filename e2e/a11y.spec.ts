@@ -23,6 +23,11 @@ async function signIn(page: Page, email: string) {
 async function scan(page: Page, path: string): Promise<string[]> {
   await page.goto(path);
   await page.waitForLoadState("networkidle");
+  // Sections fade in, and a half-faded button fails the contrast rule: check
+  // the page once its entrance animations are over.
+  await page.waitForFunction(() =>
+    document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().endTime === Infinity),
+  );
   const { violations } = await new AxeBuilder({ page }).withTags(TAGS).analyze();
   return violations.flatMap((v) =>
     v.nodes.slice(0, 3).map((n) => `${path} [${v.impact}] ${v.id}: ${v.help} -> ${n.target.join(" ")}`),

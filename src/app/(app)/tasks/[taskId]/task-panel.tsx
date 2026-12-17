@@ -37,7 +37,7 @@ import { listSubmissions, listTaskReviews } from "@/lib/tasks/reviews";
 
 import { Attachments, type AttachmentItem } from "./attachments";
 import { Checklist, type ChecklistItemView } from "./checklist";
-import { Composer, Conversation, type CommentView } from "./comments";
+import { Composer, Conversation, SendingComments, type CommentView } from "./comments";
 import { SeenMark } from "./seen-mark";
 import { AssigneePicker, DueMenu, PriorityMenu, StatusMenu, TaskActions } from "./panel-controls";
 import { DetailsEditor, TaskMenu } from "./task-controls";
@@ -167,6 +167,7 @@ export async function TaskPanel({ params, inSheet = false }: { params: Promise<{
   );
 
   return (
+    <SendingComments>
     <div className="wp-panel">
       {unseen && <SeenMark taskId={task.id} />}
       <div className="wp-head">
@@ -300,9 +301,10 @@ export async function TaskPanel({ params, inSheet = false }: { params: Promise<{
           assigneeName={task.assigneeName}
           why={why}
         />
-        <Composer taskId={task.id} count={comments.length} names={names} mentionable={mentionable} />
+        <Composer taskId={task.id} names={names} mentionable={mentionable} />
       </section>
     </div>
+    </SendingComments>
   );
 }
 

@@ -48,6 +48,7 @@ export async function createProjectAction(_prev: ProjectFormState, fd: FormData)
   } catch (error) {
     return toState(error, values);
   }
+  refresh(); // pages the browser kept no longer hold
   redirect(`/projects/${id}`);
 }
 
@@ -64,6 +65,7 @@ export async function updateProjectAction(_prev: ProjectFormState, fd: FormData)
   } catch (error) {
     return toState(error, values);
   }
+  refresh(); // pages the browser kept no longer hold
   redirect(`/projects/${projectId}`);
 }
 
@@ -118,5 +120,6 @@ export async function deleteProjectAction(_prev: ProjectFormState, fd: FormData)
   }
   // The project's tasks (and their attachment rows) are gone; remove the files.
   await sweepWorkspaceFiles(await createClient(), workspace.id).catch((e) => console.error("attachment sweep failed", e));
+  refresh(); // pages the browser kept no longer hold
   redirect("/projects");
 }

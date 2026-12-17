@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import type { NavTab } from "./nav";
-import { QuickCreate, type ProjectRef } from "./quick-create";
+import { QuickCreate, loadCreateOptions, type ProjectRef } from "./quick-create";
 import { SearchDialog } from "./search-dialog";
 
 type Open = { what: "search" } | { what: "create"; project: ProjectRef | null } | null;
@@ -13,7 +13,7 @@ type Open = { what: "search" } | { what: "create"; project: ProjectRef | null } 
 const LauncherContext = createContext<{ search: () => void; create: ((project?: ProjectRef) => void) | undefined }>({ search: () => {}, create: undefined });
 
 /** Quick create (N) and search (Ctrl+K), available on every page. */
-export function Launcher({ tabs, canCreate, children }: { tabs: NavTab[]; canCreate: boolean; children: ReactNode }) {
+export function Launcher({ me, tabs, canCreate, children }: { me: string; tabs: NavTab[]; canCreate: boolean; children: ReactNode }) {
   const [open, setOpen] = useState<Open>(null);
   const pathname = usePathname();
   const projectId = pathname.match(/^\/projects\/([0-9a-f-]{36})$/)?.[1] ?? null;
@@ -25,6 +25,13 @@ export function Launcher({ tabs, canCreate, children }: { tabs: NavTab[]; canCre
     setAt(pathname);
     setOpen(null);
   }
+
+  // Once the page has settled, get what New task needs, so it opens ready.
+  useEffect(() => {
+    if (!canCreate) return;
+    const t = setTimeout(() => void loadCreateOptions().catch(() => {}), 1000);
+    return () => clearTimeout(t);
+  }, [me, canCreate]);
 
   const value = useMemo(
     () => ({
@@ -58,7 +65,7 @@ export function Launcher({ tabs, canCreate, children }: { tabs: NavTab[]; canCre
     <LauncherContext.Provider value={value}>
       {children}
       {open?.what === "search" && <SearchDialog tabs={tabs} newTask={value.create && (() => value.create?.())} onClosed={closed} />}
-      {open?.what === "create" && <QuickCreate project={open.project} projectId={projectId} onClosed={closed} />}
+      {open?.what === "create" && <QuickCreate me={me} project={open.project} projectId={projectId} onClosed={closed} />}
     </LauncherContext.Provider>
   );
 }

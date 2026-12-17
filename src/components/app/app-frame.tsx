@@ -79,7 +79,7 @@ export function AppFrame({ workspace, user, tabs, nav, unread, canCreate, panel,
 
   return (
     <ToastProvider>
-    <Launcher tabs={tabs} canCreate={canCreate}>
+    <Launcher me={user.id} tabs={tabs} canCreate={canCreate}>
     <div className="min-h-dvh bg-bg">
       <a
         href="#main"

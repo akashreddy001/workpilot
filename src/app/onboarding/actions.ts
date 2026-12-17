@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth/dal";
@@ -62,5 +63,6 @@ export async function createWorkspace(
     return { error: "Could not create the workspace. Try again.", name, slug };
   }
 
+  refresh(); // pages the browser kept no longer hold
   redirect("/dashboard");
 }

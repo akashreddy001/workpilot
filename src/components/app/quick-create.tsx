@@ -16,12 +16,24 @@ import { useAct } from "./toast";
 
 export type ProjectRef = { id: string; name: string };
 
+// What the dialog offers, loaded before it's first opened so it opens ready.
+// Every opening loads it again; the server checks the choice in any case.
+let loaded: CreateOptions | null = null;
+
+export async function loadCreateOptions(): Promise<CreateOptions> {
+  const r = await fetch("/tasks/options", { cache: "no-store" });
+  if (!r.ok || !r.headers.get("content-type")?.includes("application/json")) throw new Error(`options: ${r.status}`);
+  loaded = (await r.json()) as CreateOptions;
+  return loaded;
+}
+
 const AT = /(^|\s)@([\p{L}\p{N}]*)$/u;
 /** Due dates are calendar dates; "today" is the UTC date, as everywhere else. */
 const utcToday = () => new Date().toISOString().slice(0, 10);
 
 /** Create a task from anywhere: a title, then what matters as chips. */
-export function QuickCreate({ project, projectId, onClosed }: {
+export function QuickCreate({ me, project, projectId, onClosed }: {
+  me: string;
   /** Start in this project. */
   project: ProjectRef | null;
   /** The project on screen, if any. */
@@ -30,16 +42,16 @@ export function QuickCreate({ project, projectId, onClosed }: {
 }) {
   return (
     <Modal label="New task" onClosed={onClosed}>
-      <CreateForm project={project} projectId={projectId} />
+      <CreateForm me={me} project={project} projectId={projectId} />
     </Modal>
   );
 }
 
-function CreateForm({ project, projectId }: { project: ProjectRef | null; projectId: string | null }) {
+function CreateForm({ me, project, projectId }: { me: string; project: ProjectRef | null; projectId: string | null }) {
   const close = useCloseModal();
   const act = useAct();
   const title = useRef<HTMLInputElement>(null);
-  const [options, setOptions] = useState<CreateOptions | "failed" | null>(null);
+  const [options, setOptions] = useState<CreateOptions | "failed" | null>(() => (loaded?.me === me ? loaded : null));
   const [chosen, setChosen] = useState<ProjectRef | null>(project);
   const [assignee, setAssignee] = useState<AssigneeOption | null>(null);
   const [due, setDue] = useState("");
@@ -47,14 +59,14 @@ function CreateForm({ project, projectId }: { project: ProjectRef | null; projec
   const [details, setDetails] = useState(false);
   const [at, setAt] = useState<{ q: string; index: number } | null>(null);
   const [pending, start] = useTransition();
+  const busy = useRef(false); // two quick clicks create one task
   const today = utcToday();
 
   useEffect(() => {
     let on = true;
-    fetch("/tasks/options", { cache: "no-store" })
-      .then((r) => (r.ok ? (r.json() as Promise<CreateOptions>) : Promise.reject(r.status)))
+    loadCreateOptions()
       .then((o) => on && setOptions(o))
-      .catch(() => on && setOptions("failed"));
+      .catch(() => on && setOptions((had) => had ?? "failed"));
     return () => {
       on = false;
     };
@@ -97,12 +109,15 @@ function CreateForm({ project, projectId }: { project: ProjectRef | null; projec
   function create(form: HTMLFormElement) {
     const el = title.current!;
     if (!el.value.trim()) return el.focus();
-    if (!into || pending) return;
+    if (!into || busy.current) return;
+    busy.current = true;
     const fd = new FormData(form);
     const another = fd.get("another") === "on";
     for (const [k, v] of Object.entries({ projectId: into.id, assigneeId: assignee?.userId ?? "", dueDate: due, priority })) fd.set(k, v);
     start(async () => {
       const r = await act(() => createTaskAction(undefined, fd), assignee ? `Created for ${first(assignee.name)}` : "Created");
+      // Once created, only "Create another" may send again.
+      if (!r?.ok || another) busy.current = false;
       if (!r?.ok) return;
       if (!another) return close();
       form.reset();

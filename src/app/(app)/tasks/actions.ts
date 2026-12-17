@@ -170,6 +170,7 @@ export async function deleteTaskAction(_prev: TaskActionState, fd: FormData): Pr
     if (error || (data?.length ?? 0) < paths.length) console.error("removing a deleted task's files was incomplete", error?.message);
   }
   await sweepWorkspaceFiles(supabase, workspace.id).catch((e) => console.error("attachment sweep failed", e));
+  refresh(); // pages the browser kept no longer hold
   redirect(`/projects/${projectId}`);
 }
 

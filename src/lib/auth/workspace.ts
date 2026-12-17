@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { users, workspaceMembers, workspaces } from "@/db/schema";
 import { getUserWorkspaces, isUserSuspended } from "@/lib/workspaces";
 
-import { requireUser, type SessionUser } from "./dal";
+import { getVerifiedClaims, requireUser, type SessionUser } from "./dal";
 import { PermissionError, hasRole, type Actor, type Role } from "./permissions";
 
 export type WorkspaceContext = {
@@ -98,11 +98,13 @@ export async function requireWorkspaceRole(
  */
 // Memoized per request: the app layout and the page both call it.
 export const requireActiveWorkspace = cache(async (): Promise<WorkspaceContext> => {
+  // Looked up while the session is checked, to save waiting twice. Nothing is
+  // used (or returned) until requireUser() has confirmed the session is live.
+  const claims = await getVerifiedClaims();
+  const lookup = claims && Promise.all([isUserSuspended(claims.sub), getUserWorkspaces(claims.sub)]);
+  lookup?.catch(() => {}); // if requireUser() redirects first
   const user = await requireUser();
-  const [suspended, memberships] = await Promise.all([
-    isUserSuspended(user.id),
-    getUserWorkspaces(user.id),
-  ]);
+  const [suspended, memberships] = await (lookup || Promise.all([isUserSuspended(user.id), getUserWorkspaces(user.id)]));
   if (suspended) redirect("/suspended");
   if (memberships.length === 0) redirect("/onboarding");
   const active = memberships.find((m) => m.active);

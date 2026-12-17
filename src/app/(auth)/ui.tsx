@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { buttonClass } from "@/components/ui/button";
 import { controlClass } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
+import { LogoMark } from "@/components/brand/logo-mark";
 
 export function AuthCard({
   title,
@@ -33,7 +34,7 @@ export function AuthCard({
 export function Brand() {
   return (
     <Link href="/" className="ui-brand">
-      <span aria-hidden>W</span> WorkPilot
+      <LogoMark size={34} /> WorkPilot
     </Link>
   );
 }

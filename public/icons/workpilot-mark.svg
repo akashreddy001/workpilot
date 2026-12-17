@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 840">
+  <defs>
+    <linearGradient id="bg" x1="0.12" y1="0" x2="0.88" y2="1">
+      <stop offset="0" stop-color="#0A8FFF"/>
+      <stop offset="0.42" stop-color="#0057DB"/>
+      <stop offset="0.78" stop-color="#0634A8"/>
+      <stop offset="1" stop-color="#021A6B"/>
+    </linearGradient>
+    <radialGradient id="sheen" cx="0.22" cy="0.08" r="0.75">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4FD6FF"/>
+      <stop offset="1" stop-color="#00A2FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="840" rx="196" fill="url(#bg)"/>
+  <rect width="840" height="840" rx="196" fill="url(#sheen)"/>
+  <polyline points="198,358 300,548 403,358 508,548 606,335" fill="none" stroke="#fff" stroke-width="92" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M558 262 L708 196 Q720 191 718 204 L695 344 Q692 357 681 350 L558 274 Q549 268 558 262 Z" fill="url(#arrow)"/>
+</svg>

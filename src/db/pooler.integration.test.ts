@@ -29,4 +29,14 @@ describe("database client on the transaction pooler", () => {
     );
     expect(out).toEqual([100, 102, 104, 106]);
   }, 20_000);
+
+  // src/db/index.ts leaves the types of text and true/false values to the server.
+  it("values arrive as the type the query needs", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const odd = `it's "quoted" \\ ; -- é 🎉`;
+    const [row] = await db.execute<Record<string, unknown>>(sql`
+      select ${id}::uuid as id, ${odd}::text as text, ${"2026-12-16"}::date::text as day, ${JSON.stringify({ a: [1, odd] })}::jsonb->'a'->>1 as json,
+        ${true}::boolean as yes, ${false}::boolean as no, not ${true} as bare, ${null}::text as nothing, ${7}::int as number, ${"a"} = any(${"{a,b}"}::text[]) as list`);
+    expect(row).toMatchObject({ id, text: odd, day: "2026-12-16", json: odd, yes: true, no: false, bare: false, nothing: null, number: 7, list: true });
+  });
 });

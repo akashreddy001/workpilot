@@ -34,10 +34,11 @@ export async function withRls<T>(
     throw new Error("withRls: claims don't match the session user");
   }
   return db.transaction(async (tx) => {
+    // One statement, so one round trip; setting "role" locally is SET LOCAL ROLE.
+    // Awaited, so nothing can run before the switch.
     await tx.execute(
-      sql`select set_config('request.jwt.claims', ${JSON.stringify(user.claims)}, true)`,
+      sql`select set_config('request.jwt.claims', ${JSON.stringify(user.claims)}, true), set_config('role', 'authenticated', true)`,
     );
-    await tx.execute(sql`set local role authenticated`);
     return run(tx);
   });
 }

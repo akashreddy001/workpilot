@@ -37,4 +37,33 @@ if (process.env.NODE_ENV !== "production") {
   globalForDb.pgClient = client;
 }
 
-export const db = drizzle(client, { schema });
+// PostgreSQL's "unknown" type: the server works out the real one from the query.
+const UNKNOWN = 705;
+
+/**
+ * One round trip per query instead of two. Without prepared statements the
+ * driver first asks the server what type each text value is, waits, and only
+ * then runs the query. Marking them as "unknown" leaves that to the server, as
+ * for a quoted literal in SQL. Values are still sent separately from the SQL,
+ * so nothing changes about injection safety.
+ */
+function oneTrip<T extends object>(target: T): T {
+  return new Proxy(target, {
+    get(t, key) {
+      const value = Reflect.get(t, key) as (...args: unknown[]) => unknown;
+      if (key === "unsafe") {
+        return (query: string, params?: unknown[], options?: unknown) =>
+          value(query, params?.map((v) => (typeof v === "string" || typeof v === "boolean" ? client.typed(String(v) as never, UNKNOWN) : v)), options);
+      }
+      if (key === "begin" || key === "savepoint") {
+        return (...args: unknown[]) => {
+          const run = args.pop() as (tx: object) => unknown;
+          return value(...args, (tx: object) => run(oneTrip(tx)));
+        };
+      }
+      return value;
+    },
+  });
+}
+
+export const db = drizzle(oneTrip(client), { schema });

@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { requireUser } from "@/lib/auth/dal";
@@ -19,6 +20,7 @@ export async function acceptInviteAction(_prev: AcceptState, fd: FormData): Prom
     console.error("accept invite failed", error);
     return { error: "Something went wrong. Please try again." };
   }
+  refresh(); // pages the browser kept no longer hold
   redirect("/dashboard");
 }
 

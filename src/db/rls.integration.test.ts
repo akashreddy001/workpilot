@@ -59,6 +59,27 @@ describe("withRls", () => {
     expect(row.uid).toBe(ids.alice);
   });
 
+  it("has switched before any query runs, however many start together", async () => {
+    const rows = await withRls(asUser(ids.alice), (tx) =>
+      Promise.all(
+        Array.from({ length: 12 }, async (_, i) => {
+          // Half carry a value and half don't: the driver sends those differently.
+          const q = i % 2 ? sql`select current_user as role, auth.uid()::text as uid, ${"x"}::text as v` : sql`select current_user as role, auth.uid()::text as uid`;
+          const [row] = await tx.execute<{ role: string; uid: string }>(q);
+          return row;
+        }),
+      ),
+    );
+    expect(new Set(rows.map((r) => `${r.role} ${r.uid}`))).toEqual(new Set([`authenticated ${ids.alice}`]));
+  });
+
+  it("goes back to the connection's own role, also after an error", async () => {
+    await withRls(asUser(ids.alice), (tx) => tx.execute(sql`select 1 / 0`)).catch(() => {});
+    const [row] = await db.execute<{ role: string; claims: string | null }>(sql`select current_user as role, current_setting('request.jwt.claims', true) as claims`);
+    expect(row.role).not.toBe("authenticated");
+    expect(row.claims || "").toBe("");
+  });
+
   it("only returns the user's own workspace data", async () => {
     const seen = await withRls(asUser(ids.alice), (tx) =>
       tx.select({ name: projects.name }).from(projects),

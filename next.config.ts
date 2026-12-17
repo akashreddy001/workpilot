@@ -25,6 +25,10 @@ const nextConfig: NextConfig = {
   deploymentId: process.env.RAILWAY_GIT_COMMIT_SHA || undefined,
   cacheComponents: true,
   partialPrefetching: true,
+  // Keep a visited page in the browser for 30 seconds, so switching back to it
+  // is instant. Every action that changes something, and a changed unread count
+  // (useUnreadCount), clears them all.
+  experimental: { staleTimes: { dynamic: 30 } },
   // Don't advertise the framework in every response.
   poweredByHeader: false,
   turbopack: {

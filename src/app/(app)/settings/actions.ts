@@ -61,5 +61,6 @@ export async function deleteWorkspaceAction(_prev: SettingsState, fd: FormData):
     return failure(error);
   }
   // No workspace left: onboarding lets them create a new one.
+  refresh(); // pages the browser kept no longer hold
   redirect("/onboarding");
 }

@@ -2,14 +2,15 @@
 
 import { ArrowUpRight, MessageSquareText, MoreHorizontal, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useState, useTransition, type ReactNode } from "react";
+import { useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 
 import { useAct } from "@/components/app/toast";
 import { StatusDot } from "@/components/app/status-dot";
+import { PriorityIcon } from "@/components/app/work-items";
 import { Avatar } from "@/components/ui/display";
 import { Button } from "@/components/ui/button";
 import { PopItem, Popover } from "@/components/ui/popover";
-import { STATUS_LABEL } from "@/lib/dashboard/logic";
+import { PRIORITY_LABEL, STATUS_LABEL } from "@/lib/dashboard/logic";
 import type { AssigneeOption } from "@/lib/projects/queries";
 
 import { assignTaskAction, reviewTaskAction, setTaskFieldAction, setTaskStatusAction, type TaskActionState } from "../actions";
@@ -26,12 +27,27 @@ const form = (values: Record<string, string>) => {
 export const first = (name: string) => name.trim().split(/\s+/)[0];
 export const toStatus = (taskId: string, status: Status) => () => setTaskStatusAction(undefined, form({ taskId, status }));
 
-/** Run an action with a message; `pending` while it runs. */
+/**
+ * Run an action with a message; `pending` while it runs. One at a time: more
+ * clicks before it's done do nothing. `show` puts the new value on screen at
+ * once (useOptimistic); if the action fails, the old one comes back.
+ */
 export function useRun() {
   const act = useAct();
   const [pending, start] = useTransition();
-  const run = (call: () => Promise<TaskActionState>, done: string, undo?: () => Promise<TaskActionState>) =>
-    start(async () => void (await act(call, done, undo)));
+  const busy = useRef(false);
+  const run = (call: () => Promise<TaskActionState>, done: string, undo?: () => Promise<TaskActionState>, show?: () => void) => {
+    if (busy.current) return;
+    busy.current = true;
+    start(async () => {
+      show?.();
+      try {
+        await act(call, done, undo);
+      } finally {
+        busy.current = false;
+      }
+    });
+  };
   return [run, pending] as const;
 }
 
@@ -39,8 +55,9 @@ export function useRun() {
 
 export function StatusMenu({ taskId, status, options }: { taskId: string; status: Status; options: Status[] }) {
   const [run, pending] = useRun();
+  const [shown, show] = useOptimistic(status);
   return (
-    <Popover name="Status" field="Status" disabled={pending} triggerClassName="wp-pv" trigger={<><StatusDot status={status} /> {STATUS_LABEL[status]}</>}>
+    <Popover name="Status" field="Status" disabled={pending} triggerClassName="wp-pv" trigger={<><StatusDot status={shown} /> {STATUS_LABEL[shown]}</>}>
       {(close) => (
         <>
           <p className="wp-ttl">Status</p>
@@ -51,7 +68,7 @@ export function StatusMenu({ taskId, status, options }: { taskId: string; status
                 close();
                 // A submission can't be taken back by undoing; everything else here can.
                 const undoable = to !== "in_review" && status !== "in_review";
-                run(toStatus(taskId, to), to === "in_review" ? "Sent for review" : `Moved to ${STATUS_LABEL[to]}`, undoable ? toStatus(taskId, status) : undefined);
+                run(toStatus(taskId, to), to === "in_review" ? "Sent for review" : `Moved to ${STATUS_LABEL[to]}`, undoable ? toStatus(taskId, status) : undefined, () => show(to));
               }}
             >
               <StatusDot status={to} /> {STATUS_LABEL[to]}
@@ -108,13 +125,14 @@ export function AssigneePicker({ taskId, assignee, people, meId, profileLink, bu
   button?: { text: string; label: string; className: string };
 }) {
   const [run, pending] = useRun();
+  const [shown, show] = useOptimistic(assignee);
   const assign = (assigneeId: string) => () => assignTaskAction(undefined, form({ taskId, assigneeId }));
   // Undo only to someone this person may choose.
   const canUndo = !assignee || people.some((p) => p.userId === assignee.id);
   const pick = (close: () => void, to: { userId: string; name: string } | null) => {
     close();
     if ((to?.userId ?? null) === (assignee?.id ?? null)) return;
-    run(assign(to?.userId ?? ""), to ? `Assigned to ${first(to.name)}` : "Unassigned", canUndo ? assign(assignee?.id ?? "") : undefined);
+    run(assign(to?.userId ?? ""), to ? `Assigned to ${first(to.name)}` : "Unassigned", canUndo ? assign(assignee?.id ?? "") : undefined, () => show(to && { id: to.userId, name: to.name }));
   };
   return (
     <Popover
@@ -124,7 +142,7 @@ export function AssigneePicker({ taskId, assignee, people, meId, profileLink, bu
       label={button?.label}
       disabled={pending}
       triggerClassName={button?.className ?? "wp-pv"}
-      trigger={button ? button.text : assignee ? <><Avatar name={assignee.name} seed={assignee.id} size="sm" /> <span className="truncate">{assignee.name}</span></> : "Unassigned"}
+      trigger={button ? (shown ? first(shown.name) : button.text) : shown ? <><Avatar name={shown.name} seed={shown.id} size="sm" /> <span className="truncate">{shown.name}</span></> : "Unassigned"}
     >
       {(close) => (
         <>
@@ -174,13 +192,14 @@ export function DueList({ due, today, set }: { due: string | null; today: string
 
 export function DueMenu({ taskId, due, today, children }: { taskId: string; due: string | null; today: string; children: ReactNode }) {
   const [run, pending] = useRun();
+  const [shown, show] = useOptimistic(due);
   const set = (close: () => void, to: string) => {
     close();
     if (to === (due ?? "")) return;
-    run(() => setTaskFieldAction(taskId, { dueDate: to }), to ? `Due ${showDay(to)}` : "Due date removed", () => setTaskFieldAction(taskId, { dueDate: due ?? "" }));
+    run(() => setTaskFieldAction(taskId, { dueDate: to }), to ? `Due ${showDay(to)}` : "Due date removed", () => setTaskFieldAction(taskId, { dueDate: due ?? "" }), () => show(to || null));
   };
   return (
-    <Popover name="Due date" field="Due date" disabled={pending} triggerClassName="wp-pv" trigger={children}>
+    <Popover name="Due date" field="Due date" disabled={pending} triggerClassName="wp-pv" trigger={shown === due ? children : shown ? showDay(shown) : "None"}>
       {(close) => <DueList due={due} today={today} set={(to) => set(close, to)} />}
     </Popover>
   );
@@ -188,8 +207,9 @@ export function DueMenu({ taskId, due, today, children }: { taskId: string; due:
 
 export function PriorityMenu({ taskId, priority, children }: { taskId: string; priority: Priority; children: ReactNode }) {
   const [run, pending] = useRun();
+  const [shown, show] = useOptimistic(priority);
   return (
-    <Popover name="Priority" field="Priority" disabled={pending} triggerClassName="wp-pv" trigger={children}>
+    <Popover name="Priority" field="Priority" disabled={pending} triggerClassName="wp-pv" trigger={shown === priority ? children : <><PriorityIcon priority={shown} /> <span aria-hidden>{PRIORITY_LABEL[shown]}</span></>}>
       {(close) => (
         <>
           <p className="wp-ttl">Priority</p>
@@ -199,7 +219,7 @@ export function PriorityMenu({ taskId, priority, children }: { taskId: string; p
               checked={v === priority}
               onClick={() => {
                 close();
-                if (v !== priority) run(() => setTaskFieldAction(taskId, { priority: v }), `${l} priority`, () => setTaskFieldAction(taskId, { priority }));
+                if (v !== priority) run(() => setTaskFieldAction(taskId, { priority: v }), `${l} priority`, () => setTaskFieldAction(taskId, { priority }), () => show(v));
               }}
             >
               {l}

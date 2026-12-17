@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUp, Pencil, Trash2 } from "lucide-react";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { createContext, useActionState, useContext, useEffect, useMemo, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 
 import { Avatar } from "@/components/ui/display";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { timeAgo } from "@/lib/dashboard/logic";
 import { reducedMotion } from "@/lib/motion";
 import { splitMentions, type Mention } from "@/lib/notifications/mentions";
 
-import { addCommentAction, deleteCommentAction, editCommentAction } from "../actions";
+import { addCommentAction, deleteCommentAction, editCommentAction, type TaskActionState } from "../actions";
 import { MentionTextarea } from "./mention-textarea";
 
 type MentionProps = { names: Record<string, string>; mentionable: Mention[] };
@@ -118,18 +118,39 @@ function CommentItem({ c, mine, names, mentionable }: { c: CommentView; mine: bo
 
 const named = (names: Record<string, string>, mentionable: Mention[]) => ({ ...names, ...Object.fromEntries(mentionable.map((m) => [m.userId, m.name])) });
 
+// What you've sent that the server hasn't confirmed yet. The list and the box
+// are in different parts of the panel, so the panel provides this to both.
+const SendingContext = createContext<{ sending: string[]; show: (body: string) => void }>({ sending: [], show: () => {} });
+
+export function SendingComments({ children }: { children: ReactNode }) {
+  const [sending, show] = useOptimistic<string[], string>([], (list, body) => [...list, body]);
+  const value = useMemo(() => ({ sending, show }), [sending, show]);
+  return <SendingContext.Provider value={value}>{children}</SendingContext.Provider>;
+}
+
 export function Conversation({ comments, meId, names, mentionable }: { comments: CommentView[]; meId: string } & MentionProps) {
+  const { sending } = useContext(SendingContext);
   // Everyone we can name: people already mentioned plus current members.
   const all = named(names, mentionable);
   return (
     <section aria-label="Conversation" className="wp-sec">
       <h2 className="wp-sub">Conversation</h2>
-      {comments.length === 0 ? (
+      {comments.length + sending.length === 0 ? (
         <p className="text-[13px] text-muted">No comments yet.</p>
       ) : (
         <ol aria-label="Comments">
           {comments.map((c) => (
             <CommentItem key={`${c.id}-${c.body}`} c={c} mine={c.authorId === meId} names={all} mentionable={mentionable} />
+          ))}
+          {sending.map((body, i) => (
+            <li key={`sending-${i}`} className="wp-msg me">
+              <div className="min-w-0 max-w-[85%]">
+                <div className="wp-bub" data-sending>
+                  <small>You · Sending…</small>
+                  <CommentBody body={body} names={all} />
+                </div>
+              </div>
+            </li>
           ))}
         </ol>
       )}
@@ -138,17 +159,42 @@ export function Conversation({ comments, meId, names, mentionable }: { comments:
 }
 
 /** The comment box at the foot of the panel: Enter sends, Shift+Enter starts a new line. */
-export function Composer({ taskId, count, names, mentionable }: { taskId: string; count: number } & MentionProps) {
-  const [state, action, pending] = useActionState(addCommentAction, undefined);
+export function Composer({ taskId, names, mentionable }: { taskId: string } & MentionProps) {
+  const { sending, show } = useContext(SendingContext);
   const root = useRef<HTMLDivElement>(null);
-  const shown = useRef(count);
-  // Bring a comment you just sent into view.
+  const busy = useRef(false);
+  const [, start] = useTransition();
+  // A new box after each send: empty, or with the text again if it failed.
+  const [box, setBox] = useState<{ n: number; body: string; error?: string; invalid?: string }>({ n: 0, body: "" });
+
+  function send(fd: FormData) {
+    if (busy.current) return; // the text stays in the box
+    busy.current = true;
+    const body = String(fd.get("body") ?? "");
+    setBox((b) => ({ n: b.n + 1, body: "" }));
+    start(async () => {
+      show(body.trim());
+      let r: TaskActionState;
+      try {
+        r = await addCommentAction(undefined, fd);
+      } catch {
+        r = { error: "Couldn't reach WorkPilot. Check your connection and try again." };
+      } finally {
+        busy.current = false;
+      }
+      const invalid = r?.fieldErrors?.body;
+      const error = r?.error ?? invalid;
+      if (error) start(() => setBox((b) => ({ n: b.n + 1, body, error, invalid })));
+    });
+  }
+
+  // Bring the comment you just sent into view, and keep typing where you were.
   useEffect(() => {
-    if (count > shown.current && state?.ok) {
-      root.current?.closest(".wp-panel")?.querySelector("[aria-label=Comments] > li:last-child")?.scrollIntoView({ block: "end", behavior: "smooth" });
-    }
-    shown.current = count;
-  }, [count, state]);
+    if (sending.length > 0) root.current?.closest(".wp-panel")?.querySelector("[aria-label=Comments] > li:last-child")?.scrollIntoView({ block: "end", behavior: "smooth" });
+  }, [sending.length]);
+  useEffect(() => {
+    if (box.n > 0) document.getElementById("new-comment")?.focus({ preventScroll: true });
+  }, [box.n]);
   // Opened to reply: straight to the box, once the panel has slid in.
   useEffect(() => {
     if (window.location.hash !== "#new-comment") return;
@@ -157,8 +203,15 @@ export function Composer({ taskId, count, names, mentionable }: { taskId: string
   }, []);
   return (
     <div ref={root}>
-      {/* Keyed on the last result so it clears after posting but keeps text after an error. */}
-      <form key={state?.ok ? `ok-${count}` : "draft"} action={action} className="wp-compose">
+      <form
+        key={box.n}
+        action={send} // before the page is interactive, React keeps the submit for later
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(new FormData(e.currentTarget));
+        }}
+        className="wp-compose"
+      >
         <input type="hidden" name="taskId" value={taskId} />
         <label htmlFor="new-comment" className="sr-only">Add a comment</label>
         <MentionTextarea
@@ -166,14 +219,14 @@ export function Composer({ taskId, count, names, mentionable }: { taskId: string
           name="body"
           compact
           placeholder="Comment, or @mention someone"
-          defaultBody={state?.ok ? "" : state?.values?.body}
+          defaultBody={box.body}
           mentionable={mentionable}
           names={named(names, mentionable)}
-          invalid={state?.fieldErrors?.body}
+          invalid={box.invalid}
         />
-        <button type="submit" className="wp-send" aria-label="Send comment" disabled={pending}><ArrowUp aria-hidden /></button>
+        <button type="submit" className="wp-send" aria-label="Send comment"><ArrowUp aria-hidden /></button>
       </form>
-      <ActionMessage state={state?.error || state?.fieldErrors ? { error: state.error ?? state.fieldErrors?.body } : undefined} className="mt-2" />
+      <ActionMessage state={box.error ? { error: box.error } : undefined} className="mt-2" />
     </div>
   );
 }

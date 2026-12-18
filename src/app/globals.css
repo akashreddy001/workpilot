@@ -304,3 +304,30 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .ui-page > *, .ui-solo > *, .td-head > * { animation: none !important; }
 }
+
+/* Sign-in password line: blue on focus, red with a soft sag when refused,
+   green once the server has signed in. */
+.ui-pw { position: relative; }
+.ui-pw-line {
+  position: absolute; left: 12px; right: 12px; top: calc(100% - 3px);
+  width: calc(100% - 24px); height: 12px; overflow: visible; pointer-events: none;
+  fill: none; stroke: var(--accent-solid); stroke-width: 2px; stroke-linecap: round;
+  transform: scaleX(0); transform-origin: 50% 0; opacity: 0;
+  transition: transform .34s cubic-bezier(.2,.8,.2,1), opacity .2s ease, stroke .28s ease;
+}
+.ui-pw:not([data-state="idle"]) .ui-pw-line { transform: scaleX(1); opacity: 1; }
+.ui-pw[data-state="error"] .ui-pw-line { stroke: var(--danger); }
+.ui-pw[data-state="success"] .ui-pw-line { stroke: var(--success); }
+/* The line carries the colour; the box keeps only its soft glow. */
+.ui-pw input, .ui-pw input:focus { border-color: transparent; }
+.ui-pw input:focus-visible { outline: none; }
+.ui-pw[data-state="error"] { --ring: color-mix(in srgb, var(--danger) 24%, transparent); }
+.ui-pw[data-state="success"] { --ring: color-mix(in srgb, var(--success) 26%, transparent); }
+.ui-rise { animation: ui-rise .26s cubic-bezier(.2,.8,.2,1) .08s both; }
+@keyframes ui-rise { from { opacity: 0; transform: translateY(-3px); } }
+.ui-spin {
+  width: 15px; height: 15px; border-radius: 50%; flex: none;
+  border: 2px solid color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor;
+  animation: ui-spin .8s linear infinite;
+}
+@keyframes ui-spin { to { transform: rotate(360deg); } }

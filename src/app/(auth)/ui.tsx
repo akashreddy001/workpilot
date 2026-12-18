@@ -86,17 +86,22 @@ export function SubmitButton({
   pending,
   children,
   variant = "primary",
+  spinner,
 }: {
   pending: boolean;
   children: ReactNode;
   variant?: "primary" | "secondary";
+  /** Shown before the label while working. */
+  spinner?: ReactNode;
 }) {
   return (
     <button
       type="submit"
       disabled={pending}
+      aria-busy={pending || undefined}
       className={buttonClass(variant, "md", "h-11 w-full text-[15px]")}
     >
+      {pending && spinner}
       {children}
     </button>
   );

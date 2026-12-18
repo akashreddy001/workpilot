@@ -17,8 +17,10 @@ export type AuthFormState =
       name?: string;
       /** Sign-in refused because the email isn't confirmed yet: offer a resend. */
       needsConfirmation?: boolean;
-      /** Where to land after confirming, kept for a resend. */
+      /** Where to land after confirming, kept for a resend; or after signing in. */
       next?: string;
+      /** The server accepted the password and set the session. */
+      signedIn?: boolean;
     }
   | undefined;
 
@@ -76,7 +78,8 @@ export async function login(
   }
 
   failedLoginGuard.clear(guardKey);
-  redirect(safeNext(formData.get("next")));
+  // The form shows a short "signed in" moment, then opens this page.
+  return { signedIn: true, next: safeNext(formData.get("next")) };
 }
 
 export async function signup(

@@ -331,3 +331,56 @@ body {
   animation: ui-spin .8s linear infinite;
 }
 @keyframes ui-spin { to { transform: rotate(360deg); } }
+
+/* Sign-in password dots: the input's own text is hidden and dots are drawn
+   over it from its length only. */
+.ui-pw-input { color: transparent; caret-color: transparent; -webkit-text-fill-color: transparent; }
+.ui-pw-input::selection { background: transparent; }
+.ui-pw-input:-webkit-autofill { animation: ui-autofill 1ms; }
+@keyframes ui-autofill { from { opacity: 1; } }
+.ui-pw-dots { position: absolute; left: 14px; top: 0; bottom: 0; right: 14px; pointer-events: none; z-index: 2; }
+.ui-pw-slot { position: absolute; left: 0; top: 50%; width: 7px; height: 7px; margin-top: -3.5px; transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.ui-pw-dot {
+  display: block; width: 7px; height: 7px; border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, color-mix(in srgb, var(--fg) 45%, white) 0, var(--fg) 62%);
+  box-shadow: 0 1px 1.5px rgb(0 0 0 / .22);
+  animation: ui-dot-in .26s cubic-bezier(.2,.8,.2,1) both; will-change: transform, opacity;
+}
+@keyframes ui-dot-in {
+  0% { opacity: 0; transform: translateY(2px) scale(.3); }
+  60% { opacity: 1; transform: translateY(0) scale(1.14); }
+  100% { opacity: 1; transform: none; }
+}
+.ui-pw-caret { position: absolute; left: 0; top: 50%; width: 1.5px; height: 18px; margin-top: -9px; background: var(--accent-solid); border-radius: 1px; animation: ui-blink 1.06s steps(1) infinite; transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+@keyframes ui-blink { 50% { opacity: 0; } }
+.ui-pw-check { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); pointer-events: none; overflow: visible; opacity: 0; fill: none; stroke: var(--success); stroke-linecap: round; stroke-linejoin: round; }
+.ui-pw[data-phase="checking"] .ui-pw-check { opacity: 1; }
+.ui-pw-check circle { stroke-width: 1.6; opacity: .45; }
+.ui-pw-check path { stroke-width: 2.6; filter: drop-shadow(0 1px 1px color-mix(in srgb, var(--success) 35%, transparent)); }
+.ui-fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .32s cubic-bezier(.2,.8,.2,1), opacity .2s ease, margin .32s cubic-bezier(.2,.8,.2,1); }
+.ui-fold > * { min-height: 0; overflow: hidden; }
+.ui-fold[data-open="false"] { grid-template-rows: 0fr; opacity: 0; margin-bottom: 0; }
+/* Sign-in motion: the layer above the page that the dots fly on. */
+.ui-pw[data-handed-off] .ui-pw-dots, .ui-pw[data-handed-off] .ui-pw-line { visibility: hidden; }
+.ui-stage { position: fixed; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; }
+.ui-stage svg { position: absolute; inset: 0; overflow: visible; }
+.ui-stage-dot {
+  position: absolute; left: 0; top: 0; width: 16px; height: 16px; border-radius: 50%; will-change: transform, opacity;
+  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--fg) 62%, white) 0%, var(--fg) 58%, color-mix(in srgb, var(--fg) 82%, black) 100%);
+  box-shadow: 0 2px 3px color-mix(in srgb, var(--fg) 22%, transparent);
+}
+.ui-stage-line { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ui-stage-line.is-error { stroke: var(--danger); }
+.ui-stage-line.is-success { stroke: var(--success); stroke-width: 3.5; filter: drop-shadow(0 2px 6px color-mix(in srgb, var(--success) 30%, transparent)); }
+.ui-stage-comet { fill: none; stroke: white; stroke-width: 3; stroke-linecap: round; stroke-dasharray: .12 .88; opacity: 0; filter: drop-shadow(0 0 3px color-mix(in srgb, var(--success) 60%, transparent)); }
+.ui-stage-tick { fill: none; stroke: var(--fg); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; }
+.ui-solo[data-done] > :not(.ui-sheet), .ui-solo[data-done] .ui-sheet > :is(h1, p),
+.ui-solo[data-done] form > :not(.ui-keep) { opacity: 0; transition: opacity .28s cubic-bezier(.4,0,.2,1); }
+@property --wp-r { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.ui-rim { position: fixed; inset: 0; z-index: 61; pointer-events: none; background: var(--success); view-transition-name: wp-rim; }
+html.ui-reveal::view-transition-old(root), html.ui-reveal::view-transition-new(root),
+html.ui-reveal::view-transition-group(wp-rim), html.ui-reveal::view-transition-new(wp-rim) { animation: none; }
+html.ui-reveal::view-transition-new(wp-rim) {
+  mask: radial-gradient(circle at var(--wp-cx) var(--wp-cy), transparent calc(var(--wp-r) - 1.75px), black calc(var(--wp-r) - 1.25px), black calc(var(--wp-r) + 1.75px), transparent calc(var(--wp-r) + 2.25px));
+}
+.ui-fold[data-hold] { visibility: hidden; }

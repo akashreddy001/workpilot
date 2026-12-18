@@ -2,8 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { readFixture } from "./fixture";
 
-// The sign-in password line: blue on focus, red when refused, green only once
-// the server has signed the person in, and calm when motion is reduced.
+// The sign-in password motion: dots drawn from the length alone; a refusal
+// slings them off the page and then shows the message; a confirmed sign-in
+// curls them into a ring and a checkmark before the app opens. Green and the
+// checkmark come only after the server has signed the person in.
 
 const f = () => readFixture();
 const field = (p: Page) => p.locator(".ui-pw");
@@ -19,15 +21,25 @@ async function slowActions(page: Page) {
   });
 }
 
-/** Every state the line takes, with the page it was on at that moment. */
-async function recordLine(page: Page) {
-  await field(page).evaluate((el) => {
+/** Every line state, stage appearance and checkmark, with the page it was on. */
+async function record(page: Page) {
+  await page.evaluate(() => {
     const w = window as unknown as { seen: string[] };
     w.seen = [];
+    const el = document.querySelector(".ui-pw")!;
     new MutationObserver(() => w.seen.push(`${el.getAttribute("data-state")} ${location.pathname}`)).observe(el, {
       attributes: true,
       attributeFilter: ["data-state"],
     });
+    new MutationObserver((list) => {
+      for (const m of list)
+        for (const n of m.addedNodes)
+          if (n instanceof Element && n.classList.contains("ui-stage")) {
+            const value = (document.getElementById("password") as HTMLInputElement | null)?.value.length ?? 0;
+            w.seen.push(`stage dots=${n.querySelectorAll(".ui-stage-dot").length} field=${value} ${location.pathname}`);
+            if (n.querySelector(".ui-stage-tick")) w.seen.push(`tick ${location.pathname}`);
+          }
+    }).observe(document.body, { childList: true });
   });
   return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
 }
@@ -37,16 +49,28 @@ test.beforeEach(async ({ page }) => {
   await page.getByLabel("Email").fill(f().owner.email);
 });
 
-test("focus draws the blue line", async ({ page }) => {
+test("one dot per character, drawn without the characters", async ({ page }) => {
   await expect(field(page)).toHaveAttribute("data-state", "idle");
   await password(page).focus();
   await expect(field(page)).toHaveAttribute("data-state", "focus");
-  await expect(page.locator(".ui-pw-line")).toHaveCSS("opacity", "1");
+  await password(page).pressSequentially("secret-word");
+  await expect(page.locator(".ui-pw-dot")).toHaveCount(11);
+  await expect(page.locator(".ui-pw-dots")).toHaveText("");
+  // The real input keeps the value, for password managers and the form.
+  await expect(password(page)).toHaveValue("secret-word");
+  await expect(password(page)).toHaveAttribute("type", "password");
+  await password(page).press("Backspace");
+  await expect(page.locator(".ui-pw-dot")).toHaveCount(10);
 });
 
-test("a refusal shows the spinner, then a red line and the message", async ({ page }) => {
+test("a filled-in password gets its dots too", async ({ page }) => {
+  await password(page).fill("filled-by-a-manager");
+  await expect(page.locator(".ui-pw-dot")).toHaveCount(19);
+});
+
+test("a refusal flings the dots away, then clears the field and shows the message", async ({ page }) => {
   await slowActions(page);
-  const seen = await recordLine(page);
+  const seen = await record(page);
   await password(page).fill("definitely-not-it");
   await button(page).click();
   await expect(button(page)).toHaveAttribute("aria-busy", "true");
@@ -55,8 +79,13 @@ test("a refusal shows the spinner, then a red line and the message", async ({ pa
 
   await expect(page.getByRole("main").getByRole("alert")).toHaveText(/Incorrect email or password/);
   await expect(field(page)).toHaveAttribute("data-state", "error");
-  await expect(button(page).locator(".ui-spin")).toHaveCount(0);
-  expect((await seen()).some((s) => s.startsWith("success"))).toBe(false);
+  await expect(page.locator(".ui-stage")).toHaveCount(0);
+  await expect(password(page)).toHaveValue("");
+
+  const states = await seen();
+  // The dots took off while the field still held the password; it was emptied after.
+  expect(states, states.join(" | ")).toContain("stage dots=17 field=17 /login");
+  expect(states.some((s) => s.startsWith("success") || s.startsWith("tick"))).toBe(false);
 
   // Typing again takes it back to blue.
   await password(page).pressSequentially("x");
@@ -69,34 +98,40 @@ test("an empty password is refused in red without asking the server", async ({ p
   await expect(field(page)).toHaveAttribute("data-state", "error");
 });
 
-test("green comes only after the server signs in, then the app opens", async ({ page }) => {
+test("the checkmark comes only after the server signs in, then the app opens", async ({ page }) => {
   await slowActions(page);
-  const seen = await recordLine(page);
+  const seen = await record(page);
   await password(page).fill(f().password);
   await button(page).click();
   await expect(button(page).locator(".ui-spin")).toBeVisible();
   await expect(field(page)).not.toHaveAttribute("data-state", "success");
+  await expect(page.locator(".ui-stage")).toHaveCount(0);
 
+  await expect(page.locator(".ui-stage-tick")).toHaveCount(1);
   await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page.locator(".ui-stage")).toHaveCount(0);
   const states = await seen();
   const green = states.indexOf("success /login");
   expect(green, states.join(" | ")).toBeGreaterThanOrEqual(0);
-  // Nothing turned green before the answer, and it was green while still on the sign-in page.
-  expect(states.slice(0, green).some((s) => s.startsWith("success"))).toBe(false);
+  // Nothing turned green or drew a check before the answer, and both happened on the sign-in page.
+  expect(states.slice(0, green).some((s) => s.startsWith("success") || s.startsWith("tick"))).toBe(false);
+  expect(states).toContain("tick /login");
 });
 
 test.describe("with reduced motion", () => {
   test.use({ reducedMotion: "reduce" });
 
-  test("no sag animation, and sign-in goes straight on", async ({ page }) => {
-    await expect(page.locator(".ui-pw animate")).toHaveCount(0);
+  test("nothing flies, and sign-in goes straight on", async ({ page }) => {
+    const seen = await record(page);
     await password(page).fill("definitely-not-it");
     await button(page).click();
+    await expect(page.getByRole("main").getByRole("alert")).toHaveText(/Incorrect email or password/);
     await expect(field(page)).toHaveAttribute("data-state", "error");
-    await expect(page.locator(".ui-pw animate")).toHaveCount(0);
+    await expect(password(page)).toHaveValue("");
 
     await password(page).fill(f().password);
     await button(page).click();
     await expect(page).toHaveURL(/\/dashboard/);
+    expect((await seen()).some((s) => s.startsWith("stage"))).toBe(false);
   });
 });

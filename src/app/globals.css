@@ -282,7 +282,6 @@ body {
 .ui-solo > :nth-child(2) { animation-delay: .05s; }
 .ui-solo > :nth-child(3) { animation-delay: .1s; }
 .ui-brand { display: flex; align-items: center; justify-content: center; gap: 10px; margin-bottom: 28px; font-size: 19px; font-weight: 600; letter-spacing: -.02em; }
-.ui-brand span { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: var(--accent-solid); color: #fff; font-size: 17px; font-weight: 700; }
 .ui-sheet { padding: 30px 28px; border-radius: 24px; background: var(--surface); box-shadow: var(--card-hi); }
 .ui-sheet h1 { font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -.028em; overflow-wrap: anywhere; }
 .ui-sheet h1 + p { margin-top: 6px; font-size: 15px; line-height: 1.45; color: var(--muted); }

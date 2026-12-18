@@ -26,6 +26,7 @@ import type { NavIcon, NavItem, NavTab } from "./nav";
 import { ToastHost, ToastProvider } from "./toast";
 import { NavTabs } from "./nav-tabs";
 import { useUnreadCount } from "./use-unread-count";
+import { LogoMark } from "@/components/brand/logo-mark";
 
 const ICONS: Record<NavIcon, LucideIcon> = {
   dashboard: LayoutDashboard,
@@ -55,9 +56,7 @@ export type FrameProps = {
 function Logo() {
   return (
     <span className="flex items-center gap-2">
-      <span aria-hidden className="inline-flex size-7 items-center justify-center rounded-lg bg-accent-solid text-sm font-bold text-accent-fg shadow-sm">
-        W
-      </span>
+      <LogoMark size={28} className="drop-shadow-sm" />
       <span className="text-[15px] font-semibold tracking-tight text-fg">WorkPilot</span>
     </span>
   );

@@ -135,3 +135,83 @@ test.describe("with reduced motion", () => {
     expect((await seen()).some((s) => s.startsWith("stage"))).toBe(false);
   });
 });
+
+test.describe("signing out", () => {
+  /** Watch for the sign-in motion from the moment any page loads. */
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { flew: boolean };
+      w.flew = false;
+      new MutationObserver(() => {
+        w.flew ||= Boolean(document.querySelector(".ui-stage, .ui-pw[data-state=success]"));
+      }).observe(document, { childList: true, subtree: true, attributes: true });
+    });
+  });
+
+  async function signInFully(page: Page) {
+    await page.getByLabel("Email").fill(f().owner.email);
+    await password(page).fill(f().password);
+    await button(page).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+  }
+
+  async function signOutAndCheck(page: Page) {
+    // Only what happens from here on counts (the sign-in itself did fly).
+    await page.evaluate(() => ((window as unknown as { flew: boolean }).flew = false));
+    await page.locator("header").getByRole("button", { name: /account menu/ }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(field(page)).toBeVisible();
+    // It stays on a fresh sign-in page: no checkmark, no trip back to the app.
+    for (let i = 0; i < 8; i++) {
+      await page.waitForTimeout(250);
+      expect(new URL(page.url()).pathname).toBe("/login");
+      expect(await page.evaluate(() => (window as unknown as { flew: boolean }).flew)).toBe(false);
+    }
+    await expect(field(page)).toHaveAttribute("data-state", "idle");
+    await expect(password(page)).toHaveValue("");
+    await expect(page.locator(".ui-pw-dot")).toHaveCount(0);
+  }
+
+  test("goes to a fresh sign-in page, with no checkmark, cycle after cycle", async ({ page }) => {
+    // beforeEach of the file already filled the email on /login.
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await signInFully(page);
+      // The sign-in page left behind no longer holds the password.
+      expect(await page.evaluate(() => [...document.querySelectorAll<HTMLInputElement>("#password")].map((i) => i.value))).not.toContain(
+        f().password,
+      );
+      await signOutAndCheck(page);
+    }
+  });
+
+  test("right after the app opens", async ({ page }) => {
+    await page.getByLabel("Email").fill(f().owner.email);
+    await password(page).fill(f().password);
+    await button(page).click();
+    await expect(page).toHaveURL(/\/dashboard/);
+    await signOutAndCheck(page);
+    // And signing in again still plays the full success motion.
+    await page.getByLabel("Email").fill(f().owner.email);
+    await password(page).fill(f().password);
+    await button(page).click();
+    await expect(page.locator(".ui-stage-tick")).toHaveCount(1);
+    await expect(page).toHaveURL(/\/dashboard/);
+  });
+
+  test("works on a phone", async ({ browser }) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      const w = window as unknown as { flew: boolean };
+      w.flew = false;
+      new MutationObserver(() => {
+        w.flew ||= Boolean(document.querySelector(".ui-stage, .ui-pw[data-state=success]"));
+      }).observe(document, { childList: true, subtree: true, attributes: true });
+    });
+    await page.goto("/login");
+    await signInFully(page);
+    await signOutAndCheck(page);
+    await ctx.close();
+  });
+});

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
-import { signOut } from "@/app/(auth)/actions";
+import { SignOutForm } from "@/app/(auth)/sign-out-form";
 import { Brand } from "@/app/(auth)/ui";
 import { requireUser } from "@/lib/auth/dal";
 import { WORKSPACE_CREATION_CLOSED_MESSAGE } from "@/lib/security/workspace-creation";
@@ -28,10 +28,10 @@ async function OnboardingGate() {
       <div role="status" className="rounded-2xl bg-surface-2 p-4 text-sm text-muted">
         <p className="font-medium text-fg">You’re signed in, but not part of a workspace yet.</p>
         <p className="mt-1">{WORKSPACE_CREATION_CLOSED_MESSAGE}</p>
-        <form action={signOut} className="mt-3">
+        <SignOutForm className="mt-3">
           Signed in with the wrong account?{" "}
           <button type="submit" className="font-medium text-accent underline">Sign out</button>
-        </form>
+        </SignOutForm>
       </div>
     );
   }

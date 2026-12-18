@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
-import { signOut } from "@/app/(auth)/actions";
+import { SignOutForm } from "@/app/(auth)/sign-out-form";
 import { Button } from "@/components/ui/button";
 import { requireUser } from "@/lib/auth/dal";
 import { getUserWorkspaces, isUserSuspended } from "@/lib/workspaces";
@@ -50,9 +50,9 @@ export default function SuspendedPage() {
         <Suspense fallback={<div className="h-16" />}>
           <SuspendedReason />
         </Suspense>
-        <form action={signOut} className="mt-6">
+        <SignOutForm className="mt-6">
           <Button type="submit">Sign out</Button>
-        </form>
+        </SignOutForm>
       </div>
     </main>
   );

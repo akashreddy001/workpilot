@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { startTransition, useActionState, useCallback, useEffect, useState } from "react";
+import { startTransition, useActionState, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { login } from "../actions";
 import { ResendConfirmationForm } from "../resend-form";
@@ -15,7 +15,20 @@ const NOTICES: Record<string, { tone: "error" | "success"; text: string }> = {
   "password-reset": { tone: "success", text: "Your password was changed. Sign in with the new one." },
 };
 
+/**
+ * Next keeps a page you leave alive but hidden, with its state. After a
+ * sign-in that state says "signed in", and showing the page again (after
+ * signing out, say) would replay the checkmark and open the app again. So
+ * once a sign-in has finished and the page is hidden, a fresh form replaces
+ * it. That also drops the typed password from the hidden page.
+ */
 export function LoginForm() {
+  const [round, setRound] = useState(0);
+  const renew = useCallback(() => setRound((r) => r + 1), []);
+  return <SignInForm key={round} onLeft={renew} />;
+}
+
+function SignInForm({ onLeft }: { onLeft: () => void }) {
   const params = useSearchParams();
   const next = params.get("next") ?? "/dashboard";
   const notice = NOTICES[params.get("notice") ?? ""];
@@ -44,17 +57,33 @@ export function LoginForm() {
 
   // The checkmark first, then open the app. Only reached after the server signed in.
   const target = state?.signedIn ? state.next : undefined;
+  // Opening the app happens once per sign-in, never again from a page shown later.
+  const opened = useRef(false);
   const open = useCallback(() => {
-    if (target) router.replace(target);
+    if (!target || opened.current) return;
+    opened.current = true;
+    router.replace(target);
   }, [target, router]);
   // Should the animation be cut short, open the app anyway.
   useEffect(() => {
-    if (!target) return;
+    if (!target || opened.current) return;
     // Load the app while the checkmark plays, so it can open without a wait.
     router.prefetch(target);
-    const t = window.setTimeout(() => router.replace(target), 4000);
+    const t = window.setTimeout(open, 4000);
     return () => window.clearTimeout(t);
-  }, [target, router]);
+  }, [target, router, open]);
+
+  // Leaving after a sign-in (the page is hidden or goes away): start over next time.
+  const finished = useRef(false);
+  useEffect(() => {
+    if (signedIn) finished.current = true;
+  }, [signedIn]);
+  useLayoutEffect(
+    () => () => {
+      if (finished.current) onLeft();
+    },
+    [onLeft],
+  );
 
   // Submit without the automatic form reset, so the dots stay until they have fallen.
   const submit = (e: React.FormEvent<HTMLFormElement>) => {

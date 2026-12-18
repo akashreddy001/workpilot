@@ -204,8 +204,14 @@ export async function resendConfirmation(
   };
 }
 
-export async function signOut() {
+/** Ends this browser's session. The caller then loads the sign-in page. */
+export async function endSession() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+}
+
+/** Sign-out without JavaScript: end the session, then go to sign-in. */
+export async function signOut() {
+  await endSession();
   redirect("/login");
 }

@@ -16,7 +16,7 @@ import {
 import Link from "next/link";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 
-import { signOut } from "@/app/(auth)/actions";
+import { SignOutForm } from "@/app/(auth)/sign-out-form";
 import { Avatar } from "@/components/ui/display";
 import { Menu, MenuLabel, MenuSeparator, menuItemClass } from "@/components/ui/menu";
 import { cn } from "@/lib/cn";
@@ -126,12 +126,12 @@ export function AppFrame({ workspace, user, tabs, nav, unread, canCreate, panel,
               <UserRound aria-hidden />
               Your account
             </Link>
-            <form action={signOut}>
+            <SignOutForm>
               <button type="submit" role="menuitem" className={menuItemClass}>
                 <LogOut aria-hidden />
                 Sign out
               </button>
-            </form>
+            </SignOutForm>
           </Menu>
         </div>
       </header>

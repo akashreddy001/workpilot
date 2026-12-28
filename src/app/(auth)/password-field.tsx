@@ -6,6 +6,7 @@ import { controlClass } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 
 import { playFailure, playSuccess, revealFrom } from "./password-motion";
+import { PasswordToggleButton } from "./password-toggle";
 
 /**
  * What the server said about the last attempt. `n` changes on every answer,
@@ -60,6 +61,7 @@ export function PasswordField({
 
   const [count, setCount] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [visible, setVisible] = useState(false);
   const [width, setWidth] = useState(0);
   // The answer whose fallen dots have been cleared away.
   const [settled, setSettled] = useState(-1);
@@ -183,12 +185,19 @@ export function PasswordField({
         Password
       </label>
       <style>{NO_REVEAL}</style>
-      <div ref={box} className="ui-pw mt-1.5" data-state={lineState} data-phase={phase} data-handed-off={handedOff || undefined}>
+      <div
+        ref={box}
+        className="ui-pw mt-1.5"
+        data-state={lineState}
+        data-phase={phase}
+        data-handed-off={handedOff || undefined}
+        data-revealed={visible || undefined}
+      >
         <input
           ref={input}
           id="password"
           name="password"
-          type="password"
+          type={visible ? "text" : "password"}
           autoComplete="current-password"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? "password-error" : undefined}
@@ -200,24 +209,31 @@ export function PasswordField({
             if (outcome) setEditedAfter(outcome.n);
           }}
           onChange={sync}
-          className={cn(controlClass, "ui-pw-input h-11")}
+          className={cn(controlClass, "ui-pw-input h-11 pr-11")}
         />
-        <div aria-hidden className="ui-pw-dots">
-          {shown.map((i) => (
-            <span key={i} className="ui-pw-slot" style={{ transform: `translateX(${(i - first) * PITCH}px)` }}>
-              <span
-                className="ui-pw-dot"
-                ref={(el) => {
-                  if (el) dotEls.current.set(i, el);
-                  else dotEls.current.delete(i);
-                }}
-              />
-            </span>
-          ))}
-          {focused && phase === "typing" && (
-            <span className="ui-pw-caret" style={{ transform: `translateX(${(count - first) * PITCH}px)` }} />
-          )}
-        </div>
+        {!visible && (
+          <div aria-hidden className="ui-pw-dots">
+            {shown.map((i) => (
+              <span key={i} className="ui-pw-slot" style={{ transform: `translateX(${(i - first) * PITCH}px)` }}>
+                <span
+                  className="ui-pw-dot"
+                  ref={(el) => {
+                    if (el) dotEls.current.set(i, el);
+                    else dotEls.current.delete(i);
+                  }}
+                />
+              </span>
+            ))}
+            {focused && phase === "typing" && (
+              <span className="ui-pw-caret" style={{ transform: `translateX(${(count - first) * PITCH}px)` }} />
+            )}
+          </div>
+        )}
+        <PasswordToggleButton
+          visible={visible}
+          onToggle={() => setVisible((v) => !v)}
+          disabled={phase === "checking"}
+        />
         {reduced && (
           <svg aria-hidden className="ui-pw-check" viewBox="-16 -16 32 32" width="32" height="32">
             <circle r="14" />

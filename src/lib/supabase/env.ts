@@ -10,5 +10,20 @@ export function getSupabaseEnv() {
     );
   }
 
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL in .env.local is not a valid URL. Replace the placeholder with your Supabase project URL (e.g. https://your-project-ref.supabase.co).",
+    );
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL in .env.local must start with https:// or http://.",
+    );
+  }
+
   return { url, publishableKey };
 }

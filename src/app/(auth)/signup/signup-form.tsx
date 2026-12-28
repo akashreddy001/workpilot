@@ -1,15 +1,20 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
+
+import { controlClass } from "@/components/ui/field";
+import { cn } from "@/lib/cn";
 
 import { signup } from "../actions";
+import { PasswordToggleButton } from "../password-toggle";
 import { ResendConfirmationForm } from "../resend-form";
 import { Field, FormAlert, SubmitButton } from "../ui";
 
 export function SignupForm() {
   const next = useSearchParams().get("next") ?? "/dashboard";
   const [state, action, pending] = useActionState(signup, undefined);
+  const [showPassword, setShowPassword] = useState(false);
 
   if (state?.message) {
     return (
@@ -46,13 +51,32 @@ export function SignupForm() {
         defaultValue={state?.email}
         error={state?.fieldErrors?.email}
       />
-      <Field
-        label="Password"
-        name="password"
-        type="password"
-        autoComplete="new-password"
-        error={state?.fieldErrors?.password}
-      />
+      <div>
+        <label htmlFor="password" className="block text-sm font-medium text-fg">
+          Password
+        </label>
+        <div className="relative mt-1.5">
+          <input
+            id="password"
+            name="password"
+            type={showPassword ? "text" : "password"}
+            autoComplete="new-password"
+            aria-invalid={state?.fieldErrors?.password ? true : undefined}
+            aria-describedby={state?.fieldErrors?.password ? "password-error" : undefined}
+            className={cn(controlClass, "h-11 pr-11")}
+          />
+          <PasswordToggleButton
+            visible={showPassword}
+            onToggle={() => setShowPassword((v) => !v)}
+            disabled={pending}
+          />
+        </div>
+        {state?.fieldErrors?.password && (
+          <p id="password-error" className="mt-1 text-sm text-danger">
+            {state.fieldErrors.password}
+          </p>
+        )}
+      </div>
       <SubmitButton pending={pending}>
         {pending ? "Creating account…" : "Create account"}
       </SubmitButton>

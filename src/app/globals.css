@@ -336,6 +336,8 @@ body {
    over it from its length only. */
 .ui-pw-input { color: transparent; caret-color: transparent; -webkit-text-fill-color: transparent; }
 .ui-pw-input::selection { background: transparent; }
+.ui-pw[data-revealed] .ui-pw-input { color: var(--fg); caret-color: var(--accent-solid); -webkit-text-fill-color: var(--fg); }
+.ui-pw[data-revealed] .ui-pw-input::selection { background: var(--accent-soft); }
 .ui-pw-input:-webkit-autofill { animation: ui-autofill 1ms; }
 @keyframes ui-autofill { from { opacity: 1; } }
 .ui-pw-dots { position: absolute; left: 14px; top: 0; bottom: 0; right: 14px; pointer-events: none; z-index: 2; }
